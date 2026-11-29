@@ -1,0 +1,149 @@
+"""Adult Swim web client: free episodes and the NGTV playback chain.
+
+Read off adultswim.com and its player (asvp.js) from GitHub's runners; see
+docs/recon.md. In short:
+
+* Shows: /videos is a Next.js page; __NEXT_DATA__ props.pageProps.shows[]
+  {title, url, poster}.
+* Episodes: a show page's props.pageProps.__APOLLO_STATE__ holds "Video:<id>"
+  entries; auth == False marks the free ones (the rest need a TV-provider
+  login, which this add-on does not do).
+* Playback (the old api/shows/v1 stream URLs on turner.com are dead):
+    video id -> NGTV media id (api/shows/v1/videos/<id>?fields=mediaid)
+    -> https://medium.ngtv.io/media/<mediaId>/desktop (stream variants; the
+       'bulkaes' one is AES-128 HLS, which Kodi plays without DRM)
+    -> https://token.ngtv.io/token/token_spe?path=<dir>/*&videoId=&appId=
+       (an Akamai 'hdnts' token, 5 minutes) appended to the playlist URL.
+  appId is the website player's public NGTV app id; it is read from asvp.js
+  rather than hard-coded, so a rotation does not break the add-on.
+
+No Kodi imports, so tools/ can drive it from plain Python.
+"""
+
+import json
+import re
+import time
+import urllib.parse
+
+import requests
+
+BASE = "https://www.adultswim.com"
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+      "Chrome/131.0.0.0 Safari/537.36")
+MEDIA_URL = "https://medium.ngtv.io/media/%s/desktop"
+TOKEN_URL = "https://token.ngtv.io/token/token_spe"
+APPID_TTL = 24 * 3600
+# Stream variants in order of preference: AES-128 or clear HLS first; the
+# fairplay/widevine/primetime entries are for DRM players.
+PREFERRED = ("bulkaes", "unprotected", "aes", "widevine", "primetime", "fairplay")
+
+
+class ApiError(Exception):
+    pass
+
+
+def _next_data(html):
+    m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.+?)</script>', html, re.S)
+    if not m:
+        raise ApiError("page has no __NEXT_DATA__")
+    return json.loads(m.group(1))
+
+
+class AdultSwim(object):
+    """state: a dict persisted by the caller between runs (appId cache)."""
+
+    def __init__(self, state=None, session=None, log=None):
+        self.state = state if state is not None else {}
+        self.s = session or requests.Session()
+        self.s.headers.update({"User-Agent": UA, "Origin": BASE, "Referer": BASE + "/"})
+        self.log = log or (lambda msg: None)
+
+    def _page(self, path):
+        r = self.s.get(BASE + path, timeout=20)
+        r.raise_for_status()
+        return r.text
+
+    # -- catalogue ----------------------------------------------------------
+
+    def shows(self):
+        pp = _next_data(self._page("/videos")).get("props", {}).get("pageProps", {})
+        out = []
+        for s in pp.get("shows") or []:
+            if s.get("title") and s.get("url"):
+                out.append({"title": s["title"], "url": s["url"], "poster": s.get("poster") or ""})
+        return out
+
+    def episodes(self, show_url, free_only=True):
+        """A show's episodes, in season/episode order: the API's Video dicts."""
+        path = show_url if show_url.startswith("/") else "/" + show_url
+        st = (_next_data(self._page(path)).get("props", {}).get("pageProps", {})
+              .get("__APOLLO_STATE__") or {})
+        vids = [v for k, v in st.items() if k.startswith("Video:") and isinstance(v, dict)]
+        vids = [v for v in vids if v.get("type", "EPISODE") == "EPISODE" and v.get("id")]
+        if free_only:
+            vids = [v for v in vids if v.get("auth", True) is False]
+        seen, out = set(), []
+        for v in sorted(vids, key=lambda v: (v.get("seasonNumber") or 0, v.get("episodeNumber") or 0)):
+            if v["id"] not in seen:
+                seen.add(v["id"])
+                out.append(v)
+        return out
+
+    # -- playback -----------------------------------------------------------
+
+    def media_id(self, video_id):
+        r = self.s.get(BASE + "/api/shows/v1/videos/%s" % video_id,
+                       params={"fields": "title,mediaid"}, timeout=20)
+        r.raise_for_status()
+        v = ((r.json() or {}).get("data") or {}).get("video") or {}
+        mid = v.get("mediaid") or v.get("mediaID") or v.get("media_id")
+        if not mid:
+            raise ApiError("no media id for video %s" % video_id)
+        return mid
+
+    def app_id(self, refresh=False):
+        now = time.time()
+        if not refresh and self.state.get("app_id") and now - self.state.get("app_id_at", 0) < APPID_TTL:
+            return self.state["app_id"]
+        html = self._page("/videos")
+        srcs = [urllib.parse.urljoin(BASE, s) for s in re.findall(r'<script[^>]+src="([^"]+)"', html)]
+        srcs = [s for s in srcs if "asvp" in s] or ["https://static.cdn.adultswim.com/lib/asvp@^6.4.0/asvp.js"]
+        for src in srcs:
+            js = self.s.get(src, timeout=30).text
+            m = re.search(r'companyId:"[^"]+",appId:"([^"]+)"', js) or \
+                re.search(r'appId:"(eyJ[^"]+)"', js)
+            if m:
+                self.state.update(app_id=m.group(1), app_id_at=now)
+                return m.group(1)
+        raise ApiError("player app id not found")
+
+    def media(self, mid):
+        j = self.s.get(MEDIA_URL % mid, timeout=20).json()
+        if (j or {}).get("error"):
+            raise ApiError("NGTV: %s" % j["error"].get("error"))
+        return j
+
+    def _token(self, path, mid):
+        for attempt in (0, 1):
+            r = self.s.get(TOKEN_URL, params={"path": path, "videoId": mid,
+                                              "appId": self.app_id(refresh=bool(attempt))}, timeout=20)
+            m = re.search(r"<token>([^<]+)</token>", r.text)
+            if m:
+                return m.group(1)
+            self.log("token_spe refused (%s); refreshing app id" % r.text[:200])
+        raise ApiError("token service refused: %s" % re.sub(r"<[^>]+>", " ", r.text).strip()[:120])
+
+    def stream(self, video_id):
+        """(playlist url, media JSON) for a free episode."""
+        mid = self.media_id(video_id)
+        j = self.media(mid)
+        variants = ((j.get("media") or {}).get("desktop") or {})
+        pick = next((variants[k] for k in PREFERRED if k in variants), None) or \
+            next(iter(variants.values()), None)
+        if not pick:
+            raise ApiError("no stream for media %s" % mid)
+        url = pick.get("secureUrl") or pick.get("url")
+        if pick.get("playlistProtection") == "spe":
+            path = re.sub(r"[^/]+$", "*", urllib.parse.urlsplit(url).path)
+            url += ("&" if "?" in url else "?") + "hdnts=" + self._token(path, mid)
+        return url, j
