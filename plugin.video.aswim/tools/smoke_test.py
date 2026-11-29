@@ -156,7 +156,7 @@ for want in ("12 oz Mouse", "Smiling Friends", "Aqua Teen Hunger Force"):
         print("NOTE  show %s not listed" % want)
         continue
     eps = step("  " + want, q(hit[0][0]))
-    if eps and not played:
+    if eps:
         check_play("  play " + eps[0][1].label[:26], q(eps[0][0]))
         played = True
 if not played:
