@@ -355,10 +355,18 @@ progs = [e for v in guide.values() for e in v]
 check("IPTV guide for featured channels", len(guide) == len(featured) and len(progs) > len(featured) * 5,
       "%d programmes, %.1fs" % (len(progs), _time.time() - t0))
 check("IPTV guide entries well-formed", all(e["start"] < e["stop"] and e["title"] for e in progs), progs[:1])
-first = sorted(guide[iptv.channel_id(featured[0])], key=lambda e: e["start"])
+# A single channel can have a gap in Plex's grid (issue #94: the first
+# featured channel's day started at 16:29 when the check ran at 15:51), so
+# judge the guide across the featured channels rather than one of them.
 now_iso = iptv._iso(_time.time())
-check("IPTV guide reaches ahead", first and first[0]["start"] <= now_iso and first[-1]["stop"] > iptv._iso(_time.time() + 12 * 3600),
-      first and (first[0]["start"], first[-1]["stop"]))
+ahead_iso = iptv._iso(_time.time() + 12 * 3600)
+per_channel = [sorted(v, key=lambda e: e["start"]) for v in guide.values() if v]
+covers_now = [v for v in per_channel if any(e["start"] <= now_iso < e["stop"] for e in v)]
+reaches = [v for v in per_channel if v[-1]["stop"] > ahead_iso]
+check("IPTV guide covers now on most channels", len(covers_now) >= len(per_channel) // 2,
+      "%d/%d" % (len(covers_now), len(per_channel)))
+check("IPTV guide reaches 12 h ahead on most channels", len(reaches) >= len(per_channel) // 2,
+      "%d/%d, latest %s" % (len(reaches), len(per_channel), max((v[-1]["stop"] for v in per_channel), default=None)))
 # round trip over a socket the way IPTV Manager receives it
 srv = _socket.socket()
 srv.bind(("127.0.0.1", 0))
