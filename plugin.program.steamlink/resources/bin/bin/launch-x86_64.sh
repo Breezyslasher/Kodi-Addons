@@ -160,7 +160,7 @@ PULSE_CONFIG="$PULSE_DIR/steamlink.pa"
 } > "$PULSE_CONFIG"
 
 echo "Starting PulseAudio (device: ${AUDIO_DEVICE:-auto})"
-XDG_RUNTIME_DIR="$PULSE_DIR/runtime" pulseaudio -n -F "$PULSE_CONFIG" --exit-idle-time=-1 --daemonize=no --log-target=stderr &
+XDG_RUNTIME_DIR="$PULSE_DIR/runtime" pulseaudio -n -F "$PULSE_CONFIG" --exit-idle-time=-1 --daemonize=no --log-target=stderr --log-level=notice &
 PULSE_PID=$!
 
 cleanup() {

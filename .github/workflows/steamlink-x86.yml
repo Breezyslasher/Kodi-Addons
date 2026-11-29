@@ -67,7 +67,8 @@ jobs:
           set +e
           docker exec steamlink flatpak info --system com.valvesoftware.SteamLink
           docker exec steamlink flatpak info --system --show-permissions com.valvesoftware.SteamLink
-          docker exec steamlink ps -eo pid,user,args
+          docker exec steamlink sh -c 'for p in /proc/[0-9]*; do printf "%s %s\n" "${p#/proc/}" "$(tr "\0" " " < $p/cmdline)"; done'
+          docker logs steamlink 2>&1 | grep -iE 'pulse|^[EW]: ' | tail -n 40
           # Steam Link must have reached PulseAudio (the root daemon)
           docker exec steamlink sh -c 'PULSE_SERVER=unix:/tmp/steamlink-pulse/socket/native runuser -u steamlink -- pactl info' \
             || { echo "::error::PulseAudio not reachable for the steamlink user"; exit 1; }
@@ -76,6 +77,7 @@ jobs:
             || echo "::warning::screenshot failed"
 
       - name: Wait for the test to finish
+        if: always()
         run: |
           status=$(docker wait steamlink)
           docker logs steamlink > steamlink.log 2>&1
