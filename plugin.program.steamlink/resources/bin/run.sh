@@ -59,7 +59,27 @@ if [ -d "$ADDON_PROFILE_PATH/steamlink" ]; then
   rm -rf "$ADDON_PROFILE_PATH/steamlink"
 fi
 
-if [ -z "$(docker ps -a -q -f name=steamlink 2> /dev/null)" ]; then
+# The entrypoint inside the container: the Raspberry Pi image runs Valve's
+# apt package, x86_64 runs the Flathub build (see libreelec/docker.sh).
+DOCKER_LAUNCH="${DOCKER_LAUNCH:-launch.sh}"
+
+# Tell the container which audio device Kodi uses, so Steam Link plays on the
+# same output (x86_64 only; the Raspberry Pi path ignores it).
+echo "${KODI_AUDIO_DEVICE:-}" > "$ADDON_PROFILE_PATH/data/.kodi-audio-device"
+
+# A container created by an earlier version may use a different image (before
+# x86_64 support it always got the ARM Raspberry Pi OS image, which can never
+# run on x86_64) or entrypoint. Re-create it so it matches this platform.
+if [ -n "$(docker ps -a -q -f name=^steamlink$ 2> /dev/null)" ]; then
+  CURRENT_IMAGE="$(docker inspect -f '{{.Config.Image}}' steamlink 2> /dev/null || true)"
+  CURRENT_CMD="$(docker inspect -f '{{join .Config.Cmd " "}}' steamlink 2> /dev/null || true)"
+  if [ "$CURRENT_IMAGE" != "$DOCKER_BASE" ] || [ "$CURRENT_CMD" != "/data/bin/$DOCKER_LAUNCH" ]; then
+    echo "Existing container uses '$CURRENT_IMAGE' ($CURRENT_CMD), expected '$DOCKER_BASE' (/data/bin/$DOCKER_LAUNCH); re-creating it"
+    docker rm -f steamlink
+  fi
+fi
+
+if [ -z "$(docker ps -a -q -f name=^steamlink$ 2> /dev/null)" ]; then
   echo "###STATUS(102):Creating SteamLink container"
   docker create \
     --privileged \
@@ -71,8 +91,8 @@ if [ -z "$(docker ps -a -q -f name=steamlink 2> /dev/null)" ]; then
     --volume "$ADDON_PROFILE_PATH/data:/data" \
     --name steamlink \
     --entrypoint /bin/bash \
-    $DOCKER_BASE \
-    /data/bin/launch.sh
+    "$DOCKER_BASE" \
+    "/data/bin/$DOCKER_LAUNCH"
 fi
 
 if [ -f "$TOP/$PLATFORM_ID/kodi-start.sh" ]; then
@@ -87,7 +107,7 @@ stop_container()
 
 on_error()
 {
-  LASTERROR = $?
+  LASTERROR=$?
   echo "###ERROR($LASTERROR)"
 }
 

@@ -28,6 +28,15 @@ def launch(addon):
     # Append addon path
     systemd_args.append(f'--setenv=ADDON_PROFILE_PATH="{get_addon_data_path()}"')
 
+    # Pass Kodi's ALSA output device so Steam Link plays on the same output
+    # (used by the x86_64 container, which runs its own PulseAudio)
+    try:
+        service, device_name = get_kodi_audio_device()
+        if service == 'ALSA' and device_name:
+            systemd_args.append(f'--setenv=KODI_AUDIO_DEVICE="{device_name}"')
+    except Exception as e:
+        xbmc.log(f'steamlink: could not read Kodi audio device: {e}', xbmc.LOGWARNING)
+
     # Create command to launch steamlink
     launch_command = 'systemd-run {} {}'.format(' '.join(systemd_args), steamlink_command)
 
@@ -117,7 +126,7 @@ def launch(addon):
 
                 return
 
-            match = re.search("###STATUS\((\d+)\):(.+)", line);
+            match = re.search(r"###STATUS\((\d+)\):(.+)", line);
             if match is not None:
                 match match.group(1): # Bump the progress along at certain milestones
                     case '110': # Steamlink dependencies (check and possibly installing)
@@ -130,7 +139,7 @@ def launch(addon):
                 message = match.group(2)
                 sub_message = ''
             else:
-                match = re.search("^(Step \d+/\d+|Get:\d+|Unpacking |Setting up |Downloading update|Unpacking update)", line);
+                match = re.search(r"^(Step \d+/\d+|Get:\d+|Unpacking |Setting up |Downloading update|Unpacking update)", line);
                 if match is not None:
                     sub_message = line
 

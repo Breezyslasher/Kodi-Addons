@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.program.steamlink" name="Steamlink" version="0.1.0" provider-name="meekys">
+<addon id="plugin.program.steamlink" name="Steamlink" version="0.2.0" provider-name="meekys, Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="service.system.docker" optional="false" version="9.80.11.133"/>
@@ -22,6 +22,12 @@
         <website>https://github.com/meekys/plugin.program.steamlink</website>
         <source>https://github.com/meekys/plugin.program.steamlink</source>
         <news>
+v0.2.0
+- Fixed: LibreELEC x86_64 (Generic) - it pulled the ARM Raspberry Pi OS image, which cannot run there
+- x86_64 now runs the Flathub Steam Link in a Debian container, on a kiosk Wayland compositor (cage) over DRM/KMS
+- Audio follows Kodi's ALSA output device on x86_64
+- A container left over from an older version is re-created when its image does not match the platform
+- Fixed error trap in run.sh
 v0.1.0
 - Re-wrote to run in docker container (Less custom code)
 - Improved start-up progress/status

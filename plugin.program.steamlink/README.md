@@ -16,7 +16,7 @@ And for more general info about Steamlink:
 https://steamcommunity.com/app/353380
 
 ## Prerequisites:
-- [Raspberry Pi](https://libreelec.tv/downloads/raspberry/) with LibreELEC (Omega) 12+ installed
+- [Raspberry Pi](https://libreelec.tv/downloads/raspberry/) or a [Generic x86_64 PC](https://libreelec.tv/downloads/generic/) (Intel/AMD graphics) with LibreELEC (Omega) 12+ installed
 - Device is connected to a local network via ethernet (preferred) or Wi-Fi
 - Gaming PC with Steam installed, connected to local network via ethernet (preferred) or Wi-Fi
 - Enough temporary storage space on your LibreELEC device to install Steamlink (about 500 MB is needed)
@@ -58,9 +58,17 @@ When the pairing is finished you can use Steamlink to adjust settings for stream
 ### Raspberry 4/5 on LibreELEC
 Essentially the plugin uses Docker to contain a side-by-side installation of Raspbian OS, in which steamlink is installed and executed
 
+### Generic x86_64 on LibreELEC
+Valve's `steamlink` package only exists for the Raspberry Pi, so on x86_64 the plugin runs a Debian container instead and installs
+the official [Flathub build of Steam Link](https://flathub.org/apps/com.valvesoftware.SteamLink) in it (the first start downloads about 1 GB).
+Once Kodi has stopped, Steam Link runs full screen inside [cage](https://github.com/cage-kiosk/cage), a small kiosk Wayland compositor
+that drives the display directly, and sound goes to the ALSA device Kodi was set to use. Quitting Steam Link brings Kodi back.
+
+If you used an earlier version on x86_64, its (ARM) container is replaced automatically on the next start.
+
 ## Known problems
 
-None at this time
+- x86_64: NVIDIA's proprietary driver is not supported (the Flatpak uses Mesa); Intel and AMD graphics work.
 
 ### Help, it still doesn't work
 You can always open an issue if Steamlink doesn't launch/update or the game menu doesn't work.

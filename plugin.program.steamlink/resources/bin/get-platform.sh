@@ -28,7 +28,7 @@ if [ -d "$TOP/$DISTRO/$ARCH" ]; then
   PLATFORM_ID="$DISTRO/$ARCH"
 elif [ -d "$TOP/$DISTRO" ]; then
   PLATFORM_ID="$DISTRO"
-elif [ -d "$$TOP/ARCH" ]; then
+elif [ -d "$TOP/$ARCH" ]; then
   PLATFORM_ID="$ARCH"
 else
   PLATFORM_ID="generic"
