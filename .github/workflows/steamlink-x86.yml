@@ -89,7 +89,11 @@ jobs:
             || echo "::warning::screenshot failed"
 
       - name: Press the exit hotkey (${{ matrix.exit_with }})
-        run: docker exec steamlink python3 /data/test/press_exit_hotkey.py ${{ matrix.exit_with }}
+        # The container stops as soon as the hotkey works, which can cut this
+        # exec short while it is still releasing the keys - that's a pass.
+        run: |
+          docker exec steamlink python3 /data/test/press_exit_hotkey.py ${{ matrix.exit_with }} \
+            || [ "$(docker inspect -f '{{.State.Running}}' steamlink)" = "false" ]
 
       - name: Steam Link must close
         if: always()
