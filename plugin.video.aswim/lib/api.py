@@ -92,14 +92,32 @@ class AdultSwim(object):
     # -- playback -----------------------------------------------------------
 
     def media_id(self, video_id):
-        r = self.s.get(BASE + "/api/shows/v1/videos/%s" % video_id,
-                       params={"fields": "title,mediaid"}, timeout=20)
-        r.raise_for_status()
-        v = ((r.json() or {}).get("data") or {}).get("video") or {}
-        mid = v.get("mediaid") or v.get("mediaID") or v.get("media_id")
-        if not mid:
-            raise ApiError("no media id for video %s" % video_id)
-        return mid
+        """The NGTV media id (40 hex characters) for an Adult Swim video id.
+
+        The REST API names the field differently depending on what is asked
+        for, so ask a few ways and take the first 40-hex id under a media-id
+        key; then try the site's GraphQL endpoint.
+        """
+        pat = re.compile(r'"media_?[iI][dD]"\s*:\s*"([0-9a-f]{40})"')
+        for fields in ("mediaid", "mediaID", "media_id", None):
+            params = {"fields": fields} if fields else None
+            try:
+                r = self.s.get(BASE + "/api/shows/v1/videos/%s" % video_id, params=params, timeout=20)
+            except requests.RequestException as exc:
+                self.log("media id lookup (%s): %s" % (fields, exc))
+                continue
+            m = pat.search(r.text)
+            if m:
+                return m.group(1)
+        q = '{video(id:"%s"){id mediaID}}' % video_id
+        for ep in ("/api/search", "/api/graphql"):
+            try:
+                m = pat.search(self.s.post(BASE + ep, json={"query": q}, timeout=20).text)
+            except requests.RequestException:
+                m = None
+            if m:
+                return m.group(1)
+        raise ApiError("no media id for video %s" % video_id)
 
     def app_id(self, refresh=False):
         now = time.time()

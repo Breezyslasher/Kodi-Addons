@@ -29,6 +29,10 @@ try:
         checked += 1
         ep = eps[0]
         print(" first free: S%sE%s %s (%s)" % (ep.get("seasonNumber"), ep.get("episodeNumber"), ep.get("title"), ep["id"]))
+        for f in ("mediaid", "mediaID", "media_id", None):
+            r = a.s.get("https://www.adultswim.com/api/shows/v1/videos/%s" % ep["id"],
+                        params={"fields": f} if f else None, timeout=20)
+            print("  fields=%s -> %s %s" % (f, r.status_code, r.text[:260]))
         url, media = a.stream(ep["id"])
         print(" stream:", url[:140])
         print(" variants:", list(media["media"]["desktop"]))
