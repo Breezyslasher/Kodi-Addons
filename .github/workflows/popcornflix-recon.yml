@@ -1,16 +1,17 @@
 name: Popcornflix recon
 
-# plugin.video.popcornflix development helper. The cloud dev container cannot
-# reach popcornflix.com or its API; GitHub's runners can. Runs the recon probe
-# (and, once present, the smoke test) on pushes to the add-on.
+# plugin.video.popcornflix research helper. The cloud dev container cannot
+# reach popcornflix.com or its API; GitHub's runners can. Probes the old
+# unreel.me API the Kodi-repository add-on used and what the site runs on now
+# (tools/recon.py, tools/recon_ft.py; see docs/recon.md). Run by hand; the
+# add-on's own check (smoke test + endpoint spec) is in ft-siblings.yml.
 
 on:
   workflow_dispatch:
   push:
     paths:
       - '.github/workflows/popcornflix-recon.yml'
-      - 'plugin.video.popcornflix/**'
-      - 'plugin.video.ifoodtv/lib/api.py'
+      - 'plugin.video.popcornflix/tools/recon*.py'
 
 concurrency:
   group: popcornflix-recon-${{ github.ref }}
@@ -32,7 +33,3 @@ jobs:
           python3 plugin.video.popcornflix/tools/recon.py 2>&1 | tee recon.txt || true
           python3 plugin.video.popcornflix/tools/recon_ft.py 2>&1 | tee -a recon.txt || true
           { echo '```'; head -c 900000 recon.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Smoke test (the add-on's own code against the live API)
-        run: |
-          [ -f plugin.video.popcornflix/tools/smoke_test.py ] || exit 0
-          python3 plugin.video.popcornflix/tools/smoke_test.py

@@ -21,7 +21,7 @@ SITE = "https://popcornflix.com/"
 SITE_ID = "1518"
 
 spec = importlib.util.spec_from_file_location(
-    "ftapi", os.path.join(REPO, "plugin.video.ifoodtv", "lib", "api.py"))
+    "ftapi", os.path.join(REPO, "plugin.video.popcornflix", "lib", "api.py"))
 ft = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ft)
 

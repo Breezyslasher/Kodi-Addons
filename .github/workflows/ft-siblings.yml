@@ -1,7 +1,8 @@
 name: Future Today siblings
 
-# plugin.video.ifoodtv: the Fawesome add-on with another Future Today site's
-# constants (more siblings can join the matrix the same way). The cloud dev container cannot reach
+# plugin.video.ifoodtv and plugin.video.popcornflix: the Fawesome add-on with
+# another Future Today site's constants (more siblings can join the matrix the
+# same way). The cloud dev container cannot reach
 # these sites; GitHub's runners can.
 #   check -- drives each add-on's own router against the live service (Kodi
 #            stubbed) and runs its endpoint spec; fails the job on error.
@@ -18,6 +19,10 @@ on:
       - 'plugin.video.ifoodtv/service.py'
       - 'plugin.video.ifoodtv/lib/**'
       - 'plugin.video.ifoodtv/tools/**'
+      - 'plugin.video.popcornflix/default.py'
+      - 'plugin.video.popcornflix/service.py'
+      - 'plugin.video.popcornflix/lib/**'
+      - 'plugin.video.popcornflix/tools/**'
       - 'script.module.skipbuttons/lib/**'
 
 concurrency:
@@ -32,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        addon: [plugin.video.ifoodtv]
+        addon: [plugin.video.ifoodtv, plugin.video.popcornflix]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

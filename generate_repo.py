@@ -23,6 +23,7 @@ ADDON_FOLDERS = [
     "plugin.video.starz",
     "plugin.video.fawesome",
     "plugin.video.ifoodtv",
+    "plugin.video.popcornflix",
     "script.module.skipbuttons",
     "plugin.program.steamlink",
     "plugin.video.frndlytv"
