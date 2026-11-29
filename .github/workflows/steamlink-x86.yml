@@ -1,0 +1,102 @@
+name: Steam Link x86_64 container
+
+# plugin.program.steamlink: runs the add-on's x86_64 container entrypoint
+# (resources/bin/bin/launch-x86_64.sh) on a GitHub runner, as LibreELEC
+# would: a privileged debian:bookworm container with the add-on data mounted at
+# /data. It installs the dependencies and the Flathub Steam Link, starts it
+# under cage on a headless (off-screen) backend instead of the real display and
+# checks that it is still running after a while. A screenshot and the log are
+# uploaded as an artifact.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/steamlink-x86.yml'
+      - 'plugin.program.steamlink/resources/bin/**'
+
+concurrency:
+  group: steamlink-x86-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare add-on data dir (as run.sh does)
+        run: |
+          BIN=plugin.program.steamlink/resources/bin
+          mkdir -p data/bin
+          cp $BIN/bin/*.sh $BIN/bin/*.py data/bin/
+          cp plugin.program.steamlink/resources/splash.png data/
+          echo "" > data/.kodi-audio-device
+
+      # flatpak's bwrap needs unprivileged user namespaces, which Ubuntu
+      # runners restrict through AppArmor (LibreELEC has no AppArmor).
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Start the container
+        run: |
+          docker run -d --name steamlink --privileged --network host \
+            --volume "$PWD/data:/data" \
+            --env STEAMLINK_HEADLESS_TEST=90 \
+            --entrypoint /bin/bash \
+            debian:bookworm /data/bin/launch-x86_64.sh
+
+      - name: Wait for Steam Link to start
+        run: |
+          for i in $(seq 1 120); do
+            if docker logs steamlink 2>&1 | grep -q '^EXEC '; then break; fi
+            if [ "$(docker inspect -f '{{.State.Running}}' steamlink)" != "true" ]; then
+              docker logs steamlink; echo "::error::container stopped before Steam Link started"; exit 1
+            fi
+            sleep 10
+          done
+          docker logs steamlink 2>&1 | grep -q '^EXEC ' || { docker logs steamlink; echo "::error::Steam Link did not start in time"; exit 1; }
+          sleep 45
+
+      - name: Inspect the running container
+        run: |
+          set +e
+          docker exec steamlink flatpak info --system com.valvesoftware.SteamLink
+          docker exec steamlink flatpak info --system --show-permissions com.valvesoftware.SteamLink
+          docker exec steamlink sh -c 'for p in /proc/[0-9]*; do printf "%s %s\n" "${p#/proc/}" "$(tr "\0" " " < $p/cmdline)"; done'
+          docker logs steamlink 2>&1 | grep -iE 'pulse|^[EW]: ' | tail -n 40
+          # Steam Link must have reached PulseAudio (the root daemon)
+          docker exec steamlink sh -c 'PULSE_SERVER=unix:/tmp/steamlink-pulse/socket/native runuser -u steamlink -- pactl info' \
+            || { echo "::error::PulseAudio not reachable for the steamlink user"; exit 1; }
+          docker exec steamlink sh -c 'apt-get install -y --no-install-recommends grim >/dev/null && \
+            XDG_RUNTIME_DIR=/tmp/steamlink-runtime WAYLAND_DISPLAY=wayland-0 grim /data/screenshot.png' \
+            || echo "::warning::screenshot failed"
+
+      - name: Wait for the test to finish
+        if: always()
+        run: |
+          status=$(docker wait steamlink)
+          docker logs steamlink > steamlink.log 2>&1
+          tail -n 150 steamlink.log
+          { echo '```'; tail -n 60 steamlink.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # launch-x86_64.sh exits 0 when Steam Link was still running at the timeout.
+          [ "$status" = "0" ] || { echo "::error::container exited with $status"; exit 1; }
+          # Steam Link itself must have started (its Qt UI logs the hardware it found)
+          grep -q '^Hardware: ' steamlink.log || { echo "::error::Steam Link UI did not start"; exit 1; }
+          if grep -q 'PulseAudio: Unable to connect' steamlink.log; then
+            echo "::error::Steam Link could not reach PulseAudio"; exit 1
+          fi
+
+      - name: Upload log and screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: steamlink-x86
+          path: |
+            steamlink.log
+            data/screenshot.png
+          if-no-files-found: ignore
