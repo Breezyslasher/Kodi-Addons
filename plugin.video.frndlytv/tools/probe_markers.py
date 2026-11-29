@@ -65,7 +65,11 @@ NEEDLES = (
     "creditStart", "creditsStart", "endcredit", "endCredit", "skipCredits",
     "creditMarker", "outro", "recap", "skipRecap",
     "cuePoint", "cuepoint", "chapter", "markerType", "playbackMarker",
-    "binge", "upNext", "nextEpisode", "autoplayNext",
+    # upNextVideo/nextVideosList, not "upNext": the identifier-boundary rule
+    # means a needle has to be the whole identifier, and the site's own names
+    # are the longer ones. The short spellings stay as negative probes.
+    "binge", "upNextVideo", "nextVideosList", "upNext", "nextEpisode",
+    "autoplayNext",
     "playerSettings", "fieldCode", "seekPositionInMillis", "streamPollKey",
 )
 
@@ -232,8 +236,9 @@ def main():
     # grep is reading player code), and the neighbouring features that are not
     # skip markers -- Up Next, and the chapter support any JW Player build has.
     CONTROLS = ("playerSettings", "fieldCode", "seekPositionInMillis",
-                "streamPollKey", "upNext", "nextEpisode", "autoplayNext",
-                "binge", "markerType", "chapter")
+                "streamPollKey", "upNextVideo", "nextVideosList", "upNext",
+                "nextEpisode", "autoplayNext", "binge", "markerType",
+                "chapter")
     markers = [n for n in NEEDLES
                if n in in_site_code and n not in CONTROLS]
     elsewhere = [n for n in NEEDLES
