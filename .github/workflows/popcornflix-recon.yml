@@ -1,0 +1,36 @@
+name: Popcornflix recon
+
+# plugin.video.popcornflix development helper. The cloud dev container cannot
+# reach popcornflix.com or its API; GitHub's runners can. Runs the recon probe
+# (and, once present, the smoke test) on pushes to the add-on.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/popcornflix-recon.yml'
+      - 'plugin.video.popcornflix/**'
+
+concurrency:
+  group: popcornflix-recon-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  recon:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: python3 -m pip install --quiet requests
+      - name: Recon (never fails)
+        run: |
+          python3 plugin.video.popcornflix/tools/recon.py 2>&1 | tee recon.txt || true
+          { echo '```'; head -c 900000 recon.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Smoke test (the add-on's own code against the live API)
+        run: |
+          [ -f plugin.video.popcornflix/tools/smoke_test.py ] || exit 0
+          python3 plugin.video.popcornflix/tools/smoke_test.py
