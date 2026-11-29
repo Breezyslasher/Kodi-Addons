@@ -9,13 +9,17 @@ docs/recon.md. In short:
   entries; auth == False marks the free ones (the rest need a TV-provider
   login, which this add-on does not do).
 * Playback (the old api/shows/v1 stream URLs on turner.com are dead):
-    video id -> NGTV media id (api/shows/v1/videos/<id>?fields=mediaid)
+    video id -> NGTV media id (api/shows/v1/videos/<id>?fields=media_id)
     -> https://medium.ngtv.io/media/<mediaId>/desktop (stream variants; the
        'bulkaes' one is AES-128 HLS, which Kodi plays without DRM)
     -> https://token.ngtv.io/token/token_spe?path=<dir>/*&videoId=&appId=
        (an Akamai 'hdnts' token, 5 minutes) appended to the playlist URL.
   appId is the website player's public NGTV app id; it is read from asvp.js
-  rather than hard-coded, so a rotation does not break the add-on.
+  rather than hard-coded, so a rotation does not break the add-on. The
+  segments and the AES-128 key need no token: Kodi only gets the playlist.
+* Live: /streams lists the 24/7 marathon channels (__REDUX_STATE__.streams);
+  each one's api/shows/v1 asset is a plain HLS URL on
+  adultswim-vodlive.cdn.turner.com.
 
 No Kodi imports, so tools/ can drive it from plain Python.
 """
@@ -99,7 +103,7 @@ class AdultSwim(object):
         key; then try the site's GraphQL endpoint.
         """
         pat = re.compile(r'"media_?[iI][dD]"\s*:\s*"([0-9a-f]{40})"')
-        for fields in ("mediaid", "mediaID", "media_id", None):
+        for fields in ("media_id", "mediaid", "mediaID", None):
             params = {"fields": fields} if fields else None
             try:
                 r = self.s.get(BASE + "/api/shows/v1/videos/%s" % video_id, params=params, timeout=20)
@@ -165,3 +169,20 @@ class AdultSwim(object):
             path = re.sub(r"[^/]+$", "*", urllib.parse.urlsplit(url).path)
             url += ("&" if "?" in url else "?") + "hdnts=" + self._token(path, mid)
         return url, j
+
+    # -- live ---------------------------------------------------------------
+
+    def live_streams(self):
+        """The 24/7 channels: [{id, title, description, poster, stream}]."""
+        props = _next_data(self._page("/streams")).get("props", {})
+        red = props.get("__REDUX_STATE__") or props.get("pageProps", {}).get("__REDUX_STATE__") or {}
+        return [s for s in red.get("streams") or [] if s.get("stream") and s.get("title")]
+
+    def live_url(self, stream_id):
+        r = self.s.get(BASE + "/api/shows/v1/videos/%s" % stream_id, params={"fields": "title,stream"}, timeout=20)
+        r.raise_for_status()
+        v = ((r.json() or {}).get("data") or {}).get("video") or {}
+        for a in ((v.get("stream") or {}).get("assets") or []):
+            if a.get("mime_type") == "application/x-mpegURL" and a.get("url"):
+                return a["url"]
+        raise ApiError("no stream for live channel %s" % stream_id)
