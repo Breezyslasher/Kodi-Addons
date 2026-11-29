@@ -2468,6 +2468,45 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 		</news>
 	</extension>
 </addon>
+<addon id="plugin.video.aswim" name="Adult Swim" version="2026.11.29.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free Adult Swim episodes and the 24/7 live streams (unofficial)</summary>
+		<description lang="en_GB">Browse Adult Swim's shows and play the episodes it offers free on adultswim.com, plus its 24/7 live marathon streams (Rick and Morty, Aqua Teen Hunger Force, The Venture Bros., Robot Chicken, Samurai Jack and more). Streams are AES-128 HLS through InputStream Adaptive; no DRM module is needed.
+
+Only the free episodes are listed: the rest of the catalogue needs a TV provider login, which this add-on does not do. Adult Swim's site is US-only.
+
+This add-on uses Adult Swim's undocumented website API and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Adult Swim or Warner Bros. Discovery.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>
+2026.11.29 (.1) - Steadier playback
+- The CDN's playback cookie is now handed to Kodi with the stream, so
+  episodes no longer depend on the player keeping cookies between requests.
+2026.11.29 - Working again
+- Rebuilt for the current adultswim.com. Version 4.0.0 (from the Kodi
+  repository) asked for "//videos", which now 404s, and played stream URLs
+  on turner.com hosts that no longer exist. Playback now follows the
+  website's own player: NGTV media, a CDN token, then AES-128 HLS.
+- New: the 24/7 live streams.
+- No t1mlib dependency.
+		</news>
+	</extension>
+</addon>
 <addon id="plugin.program.steamlink" name="Steamlink" version="0.2.2" provider-name="meekys, Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
