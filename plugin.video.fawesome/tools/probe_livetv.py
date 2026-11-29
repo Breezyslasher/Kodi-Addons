@@ -116,41 +116,56 @@ def main():
     if not chans:
         print("  body:", short(json.dumps(root), 600))
         return
-    live = [c for c in chans if re.search(r"live", str(c.get("title") or c.get("name")), re.I)
-            or c.get("feed_type") == "live"]
-    print("\nlive entries:", [c.get("title") for c in live])
-    total, samples, seen = 0, [], set()
-    for entry in live[:2]:
-        st, cat = get(entry["url"])
+    # Every section's rows: which carry row_type / feed_type "live"?
+    total, samples, seen, live_rows = 0, [], set(), []
+    for c in chans:
+        if c.get("feed_type") != "category":
+            continue
+        st, cat = get(c["url"])
         rows = cat.get("channels") or []
-        print("\n== %s: HTTP %s %d rows" % (entry.get("title"), st, len(rows)))
-        for row in rows[:12]:
-            print("  row %-28s row_type=%-8s feed_type=%-8s url=%s" % (
-                short(row.get("title"), 28), row.get("row_type"), row.get("feed_type"), short(row.get("url"), 80)))
-        for row in [r for r in rows if r.get("row_type") == "live"][:5] or rows[:3]:
+        types = {}
+        for row in rows:
+            types[str(row.get("row_type"))] = types.get(str(row.get("row_type")), 0) + 1
+            if re.search(r"live", "%s %s %s %s" % (row.get("row_type"), row.get("feed_type"),
+                                                    row.get("title"), row.get("rowstyle")), re.I):
+                live_rows.append(row)
+        print("\n== %s: HTTP %s %d rows, row_types=%s" % (c.get("title"), st, len(rows), types))
+        for row in rows[:4]:
+            print("  row %-30s row_type=%-8s feed_type=%-8s style=%s url=%s" % (
+                short(row.get("title"), 30), row.get("row_type"), row.get("feed_type"),
+                row.get("rowstyle"), short(row.get("url"), 70)))
+    # The "Live" section's own items, whatever they are
+    lv_sec = [c for c in chans if str(c.get("title")).lower() == "live"]
+    if lv_sec:
+        st, cat = get(lv_sec[0]["url"])
+        for row in (cat.get("channels") or [])[:2]:
             st, vods = get(row["url"])
-            res = vods.get("results") or []
-            if isinstance(res, dict):
-                res = list(res.values())
-            lv = [x for x in res if x.get("feed_type") == "live" or x.get("actiontype") == "live"]
-            total += len(lv)
-            print("\n  -- row %s: HTTP %s count=%s results=%d live=%d drm=%d epg_types=%s" % (
-                row.get("title"), st, vods.get("count"), len(res), len(lv),
-                sum(1 for x in lv if str(x.get("drm")) == "1"),
-                sorted(set(str(x.get("epg_type")) for x in lv))))
-            if res and not lv:
-                print("     first item keys:", sorted(res[0])[:40])
-            for x in lv[:3]:
-                print("     ch %-30s id=%s node_id=%s drm=%s epg_type=%s lang=%s" % (
-                    short(x.get("title"), 30), x.get("id"), x.get("node_id"), x.get("drm"),
-                    x.get("epg_type"), x.get("content_language")))
-            if lv:
-                print("     keys:", sorted(lv[0]))
-            for x in lv:
-                key = (x.get("epg_type"), str(x.get("drm")))
-                if key not in seen and len(samples) < 4:
-                    seen.add(key)
-                    samples.append(x)
+            for x in (vods.get("results") or [])[:6]:
+                print("  Live item %-30s feed_type=%s actiontype=%s type=%s url=%s hls=%s" % (
+                    short(x.get("title"), 30), x.get("feed_type"), x.get("actiontype"), x.get("type"),
+                    short(x.get("url"), 70), short(x.get("video_hls_url"), 70)))
+    print("\nlive-looking rows: %d" % len(live_rows))
+    for row in live_rows[:6]:
+        st, vods = get(row["url"])
+        res = vods.get("results") or []
+        if isinstance(res, dict):
+            res = list(res.values())
+        lv = [x for x in res if x.get("feed_type") == "live" or x.get("actiontype") == "live"]
+        total += len(lv)
+        print("\n  -- row %s (row_type=%s): HTTP %s count=%s results=%d live=%d drm=%d epg_types=%s" % (
+            row.get("title"), row.get("row_type"), st, vods.get("count"), len(res), len(lv),
+            sum(1 for x in lv if str(x.get("drm")) == "1"), sorted(set(str(x.get("epg_type")) for x in lv))))
+        for x in (lv or res)[:3]:
+            print("     ch %-30s id=%s node_id=%s feed_type=%s drm=%s epg_type=%s" % (
+                short(x.get("title"), 30), x.get("id"), x.get("node_id"), x.get("feed_type"),
+                x.get("drm"), x.get("epg_type")))
+        if lv:
+            print("     keys:", sorted(lv[0]))
+        for x in lv:
+            key = (x.get("epg_type"), str(x.get("drm")))
+            if key not in seen and len(samples) < 4:
+                seen.add(key)
+                samples.append(x)
     print("\nlive channels seen: %d" % total)
     for ch in samples:
         print("\n== sample %s (epg_type=%s drm=%s)" % (ch.get("title"), ch.get("epg_type"), ch.get("drm")))
