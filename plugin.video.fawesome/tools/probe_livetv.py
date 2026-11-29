@@ -141,36 +141,26 @@ def main():
         "title", "node_id", "actionkey", "actiontype", "type", "item_type", "video_url", "video_format",
         "tp_url", "ssaiName", "squareIcon", "main_picture", "content_logo", "primary_genre",
         "dynamic_image", "epg_url")})
-    # One sample per epg_type: the EPG, its streamUrl, and the playlist
-    seen = set()
+    hosts = {}
     for x in lineup:
-        et = str(x.get("epg_type"))
-        if et in seen or len(seen) >= 4:
+        h = urllib.parse.urlparse(x.get("video_url") or "").netloc
+        h = re.sub(r"^[^.]*\.", "*.", h) if "amagi" in h or "wurl" in h else h
+        hosts[h] = hosts.get(h, 0) + 1
+    print("  video_url hosts:", sorted(hosts.items(), key=lambda kv: -kv[1]))
+    macros = {}
+    for x in lineup:
+        for m in re.findall(r"\[[A-Za-z_:]+\]|%5B[A-Za-z_:]+%5D|\{[A-Za-z_]+\}", x.get("video_url") or ""):
+            macros[m] = macros.get(m, 0) + 1
+    print("  video_url macros:", sorted(macros.items(), key=lambda kv: -kv[1]))
+    # One channel per host: does video_url play?
+    done = set()
+    for x in lineup:
+        h = urllib.parse.urlparse(x.get("video_url") or "").netloc.split(".", 1)[-1]
+        if h in done or len(done) >= 6:
             continue
-        seen.add(et)
-        print("\n== %s (epg_type=%s)" % (x.get("title"), et))
-        try:
-            count[0] += 1
-            r = s.get(x["epg_url"], timeout=20)
-            data = r.json()
-        except Exception as exc:  # noqa: BLE001
-            print("    epg error %r" % (exc,))
-            continue
-        ch = data.get("channel") or {}
-        epg = data.get("epg") or data.get("entities") or []
-        print("    epg HTTP %s keys=%s programmes=%d channel keys=%s" % (
-            r.status_code, list(data), len(epg), sorted(ch)))
-        if epg:
-            first, last = epg[0], epg[-1]
-            print("    first: %s" % short(json.dumps(first), 400))
-            if first.get("start_time"):
-                import time
-                print("    span : %s .. %s (now %s)" % (time.strftime("%Y-%m-%d %H:%M", time.gmtime(int(first["start_time"]))),
-                      time.strftime("%Y-%m-%d %H:%M", time.gmtime(int(last["start_time"]) + int(last.get("duration") or 0))),
-                      time.strftime("%Y-%m-%d %H:%M", time.gmtime())))
-        su = ch.get("streamUrl") or x.get("url") or ""
-        print("    streamUrl raw: %s" % su)
-        check_stream({"url": su})
+        done.add(h)
+        print("\n== %s (node %s)" % (x.get("title"), x.get("node_id")))
+        check_stream({"url": x.get("video_url") or ""})
     print("\n%d requests. DONE" % count[0])
 
 
