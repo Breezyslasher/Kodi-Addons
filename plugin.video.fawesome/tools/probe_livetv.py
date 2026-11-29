@@ -108,10 +108,10 @@ def check_epg(ch):
 
 def main():
     st, root = get("index.php")
-    home = [c for c in root.get("channels") or [] if str(c.get("title")).lower() == "home"]
+    home = [c for c in root.get("channels") or [] if str(c.get("title") or c.get("name")).lower() == "home"]
     st, cat = get(home[0]["url"])
     row = [r for r in cat.get("channels") or [] if r.get("row_type") == "live"][0]
-    print("live row: %s url=%s" % (row.get("title"), short(row.get("url"), 160)))
+    print("live row: %s url=%s" % (row.get("title") or row.get("name"), short(row.get("url"), 160)))
     lineup, page = [], 0
     while page < 15:
         st, vods = get(row["url"], **{"start-index": page})
