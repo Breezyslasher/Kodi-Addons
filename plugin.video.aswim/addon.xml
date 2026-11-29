@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.aswim" name="Adult Swim" version="2026.11.29" provider-name="Breezyslasher">
+<addon id="plugin.video.aswim" name="Adult Swim" version="2026.11.29.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -25,6 +25,9 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2026.11.29 (.1) - Steadier playback
+- The CDN's playback cookie is now handed to Kodi with the stream, so
+  episodes no longer depend on the player keeping cookies between requests.
 2026.11.29 - Working again
 - Rebuilt for the current adultswim.com. Version 4.0.0 (from the Kodi
   repository) asked for "//videos", which now 404s, and played stream URLs
