@@ -203,10 +203,12 @@ check("watchlist add + list", any(m.get("ratingKey") == rk for m in wl), len(wl)
 check("watchlist keys (Remove offered in any listing)", rk in api.watchlist_keys())
 api.action("removeFromWatchlist", rk)
 import time as _time
-for _ in range(5):  # the watchlist list can lag a removal by a moment
+# The watchlist list is eventually consistent: a removal has taken over 5 s
+# to show up (2026-11-29 run), so give it up to ~20 s before failing.
+for wait in (1, 1, 2, 2, 3, 3, 4, 4):
     if not any(m.get("ratingKey") == rk for m in api.watchlist()[0]):
         break
-    _time.sleep(1)
+    _time.sleep(wait)
 check("watchlist remove", not any(m.get("ratingKey") == rk for m in api.watchlist()[0]))
 sim = api.related(rk)
 cast = api.related(rk, "more-from-credits")
