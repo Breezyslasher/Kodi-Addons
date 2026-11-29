@@ -37,6 +37,11 @@ jobs:
           cp plugin.program.steamlink/resources/splash.png data/
           echo "" > data/.kodi-audio-device
 
+      # flatpak's bwrap needs unprivileged user namespaces, which Ubuntu
+      # runners restrict through AppArmor (LibreELEC has no AppArmor).
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
       - name: Start the container
         run: |
           docker run -d --name steamlink --privileged --network host \

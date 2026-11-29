@@ -8,6 +8,11 @@
 # XWayland for X11 clients). PulseAudio is started on the ALSA device Kodi
 # was using.
 #
+# cage refuses to run as root, so Steam Link runs as the unprivileged user
+# 'steamlink': seatd (root) hands it the DRM and input devices, PulseAudio
+# (root) owns the sound card, and the user joins the host groups of the GPU
+# render node and other devices it opens itself.
+#
 # Status lines (###STATUS / ###ACTION) are read by steamlink.py and run.sh, as
 # on the Raspberry Pi path.
 #
@@ -16,6 +21,8 @@
 set -e
 
 APP=com.valvesoftware.SteamLink
+RUN_USER=steamlink
+USER_HOME=/data/home
 
 echo "###STATUS(104):Preparing to start SteamLink"
 
@@ -27,7 +34,7 @@ chmod +x $HOME/bin/*.sh $HOME/bin/*.py
 # --- Dependencies -----------------------------------------------------------
 echo "APT::Get::Assume-Yes \"true\";" > /etc/apt/apt.conf.d/90assumeyes
 
-deps='ca-certificates flatpak cage xwayland dbus pulseaudio python3-pil python3-numpy'
+deps='ca-certificates flatpak cage seatd xwayland dbus pulseaudio python3-pil python3-numpy'
 
 missing_deps=''
 for dep in $deps; do
@@ -54,15 +61,34 @@ fi
 
 echo "###STATUS(110):Checking SteamLink dependencies"
 
+# --- User -------------------------------------------------------------------
+if ! id "$RUN_USER" >/dev/null 2>&1; then
+  useradd --home-dir "$USER_HOME" --no-create-home --shell /bin/bash --user-group "$RUN_USER"
+fi
+mkdir -p "$USER_HOME"
+# Steam Link keeps its settings/pairing in $USER_HOME/.var/app
+[ "$(stat -c %U "$USER_HOME")" = "$RUN_USER" ] || chown -R "$RUN_USER:$RUN_USER" "$USER_HOME"
+
+# Device nodes carry the host's group ids, which mean nothing in this image:
+# add the user to a group with each one (render node, input, hidraw, sound).
+for dev in /dev/dri/* /dev/input/event* /dev/hidraw* /dev/snd/*; do
+  [ -e "$dev" ] || continue
+  gid="$(stat -c %g "$dev")"
+  [ "$gid" = "0" ] && continue
+  group="$(getent group "$gid" | cut -d: -f1)"
+  if [ -z "$group" ]; then
+    group="host$gid"
+    groupadd -g "$gid" "$group"
+  fi
+  id -nG "$RUN_USER" | tr ' ' '\n' | grep -qx "$group" || usermod -aG "$group" "$RUN_USER"
+done
+
 # --- Runtime environment ----------------------------------------------------
 # /run is the host's (bind-mounted), so keep our sockets in a private dir.
 export XDG_RUNTIME_DIR=/tmp/steamlink-runtime
 rm -rf "$XDG_RUNTIME_DIR"
-mkdir -p -m 0700 "$XDG_RUNTIME_DIR"
-
-# Root in a privileged container: open DRM/input devices directly instead of
-# going through logind/seatd, neither of which exists here.
-export LIBSEAT_BACKEND=noop
+mkdir -p -m 0700 "$XDG_RUNTIME_DIR/pulse"
+chown -R "$RUN_USER:$RUN_USER" "$XDG_RUNTIME_DIR"
 
 if [ -n "$STEAMLINK_HEADLESS_TEST" ]; then
   export WLR_BACKENDS=headless
@@ -88,6 +114,22 @@ else
   wait # Let the splash finish writing to the framebuffer before KMS takes over
 fi
 
+# --- Seat -------------------------------------------------------------------
+# seatd opens DRM/input devices as root and passes them to cage. Its socket
+# lives in the host's /run, LibreELEC doesn't run seatd itself.
+rm -f /run/seatd.sock
+seatd -g "$RUN_USER" &
+SEATD_PID=$!
+for i in $(seq 1 50); do
+  [ -S /run/seatd.sock ] && break
+  sleep 0.1
+done
+if [ -S /run/seatd.sock ]; then
+  export LIBSEAT_BACKEND=seatd
+else
+  echo "seatd did not start"
+fi
+
 # --- Audio ------------------------------------------------------------------
 # Kodi's setting looks like 'ALSA:hdmi:CARD=PCH,DEV=0' (steamlink.py passes
 # the part after 'ALSA:'). Kodi uses '@' as a placeholder for its own device
@@ -98,7 +140,8 @@ AUDIO_DEVICE="${AUDIO_DEVICE/#@:/plughw:}"
 PULSE_CONFIG="$XDG_RUNTIME_DIR/steamlink.pa"
 {
   echo ".fail"
-  echo "load-module module-native-protocol-unix"
+  # Runs as root, so let the Steam Link user in without a cookie
+  echo "load-module module-native-protocol-unix auth-anonymous=1 socket=$XDG_RUNTIME_DIR/pulse/native"
   echo ".nofail"
   if [ -n "$AUDIO_DEVICE" ] && [ "$AUDIO_DEVICE" != "default" ]; then
     echo "load-module module-alsa-sink device=\"$AUDIO_DEVICE\" sink_name=kodi"
@@ -114,14 +157,21 @@ pulseaudio -n -F "$PULSE_CONFIG" --exit-idle-time=-1 --daemonize=no --log-target
 PULSE_PID=$!
 
 cleanup() {
-  kill "$PULSE_PID" 2>/dev/null || true
+  kill "$PULSE_PID" "$SEATD_PID" 2>/dev/null || true
+  rm -f /run/seatd.sock
 }
 trap cleanup EXIT
 
 # --- Run --------------------------------------------------------------------
 # cage exits when Steam Link exits, which ends this container and lets run.sh
 # start Kodi again.
-RUN=(dbus-run-session -- cage -d -- flatpak run --system "$APP")
+USER_ENV=(HOME="$USER_HOME" USER="$RUN_USER" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR")
+# Only pass what is set: an empty WLR_BACKENDS/LIBSEAT_BACKEND is an error.
+for var in LIBSEAT_BACKEND WLR_BACKENDS WLR_RENDERER WLR_LIBINPUT_NO_DEVICES; do
+  if [ -n "${!var}" ]; then USER_ENV+=("$var=${!var}"); fi
+done
+RUN=(runuser -u "$RUN_USER" -- env "${USER_ENV[@]}" \
+  dbus-run-session -- cage -d -- flatpak run --system "$APP")
 
 echo "EXEC ${RUN[*]}"
 if [ -n "$STEAMLINK_HEADLESS_TEST" ]; then
