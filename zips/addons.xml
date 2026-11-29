@@ -2030,6 +2030,30 @@ Features:
 - Profiles, parental controls with the PIN asked at play time, and device management</news>
 	</extension>
 </addon>
+<addon id="script.module.skipbuttons" name="Skip Buttons" version="1.0.2" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.0"/>
+	</requires>
+	<extension point="xbmc.python.module" library="lib"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Skip recap, Skip intro and Next episode buttons for video add-ons</summary>
+		<description lang="en_GB">A shared module for video add-ons: shows Skip recap and Skip intro buttons over the video while those parts play, and at the credits a Next episode countdown with Watch credits. The add-on supplies the times (for example from its service's metadata). Used by the Starz add-on.</description>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<news>v1.0.2
+- Paused video: the Next episode countdown and the Skip buttons wait instead of running on
+
+v1.0.1
+- A click or tap anywhere but the buttons dismisses the pop-up
+
+v1.0.0
+- First release: Skip recap, Skip intro, Next episode countdown and Watch credits</news>
+		<assets>
+			<icon>icon.png</icon>
+		</assets>
+	</extension>
+</addon>
 <addon id="script.module.skipbuttons" name="Skip Buttons" version="1.0.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
@@ -2041,23 +2065,18 @@ Features:
 		<platform>all</platform>
 		<license>GPL-3.0-or-later</license>
 		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
-		<news>v1.0.1
-- A click or tap anywhere but the buttons dismisses the pop-up
-
-v1.0.0
-- First release: Skip recap, Skip intro, Next episode countdown and Watch credits</news>
 		<assets>
 			<icon>icon.png</icon>
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.11.20.12" provider-name="Breezyslasher">
+<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.11.24" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
 		<import addon="inputstream.adaptive" version="21.0.0"/>
 		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
-		<import addon="script.module.skipbuttons" version="1.0.1"/>
+		<import addon="script.module.skipbuttons" version="1.0.2"/>
 	</requires>
 	<extension point="xbmc.python.pluginsource" library="default.py">
 		<provides>video</provides>
@@ -2082,7 +2101,16 @@ Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>v2026.11.20.12
+		<news>v2026.11.24
+- A title whose playback never started is no longer reported to Plex (or counted down) when the next, unrelated video plays
+- Pausing at the credits pauses the Next episode countdown (Skip Buttons 1.0.2)
+- Paused playback is reported to Plex as paused
+- No connection: an error message instead of a broken menu
+- A revoked Plex sign-in falls back to anonymous with a notice instead of failing every call
+- Android on Kodi 21: Widevine titles ask for the secure decoder the way InputStream Adaptive 21 expects
+- Live TV: a channel without an id no longer breaks IPTV Manager
+
+v2026.11.20.12
 - Live TV channels are never marked as watched (no resume prompt either)
 - What's on later: a channel's context menu lists the next 24 hours
 
@@ -2163,6 +2191,39 @@ v2026.11.19
 - Continue Watching, resume points and watched marks shared with Plex
 - Subtitles on DRM titles too; trailers from the context menu
 - Next episode countdown at the credits (Skip Buttons), autoplay setting</news>
+	</extension>
+</addon>
+<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.11.20.12" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="21.0.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+		<import addon="script.module.skipbuttons" version="1.0.1"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Plex's free, ad-supported Movies &amp; Shows and Live TV (unofficial)</summary>
+		<description lang="en_GB">Browse and play the free on-demand movies and TV shows Plex streams from its own cloud. No Plex Media Server and no account needed; signing in with plex.tv/link is optional and only syncs watch progress to your Plex account.
+
+Live TV: Plex's free live channels (about 700 in the US) by genre, with what's on now and next, and in Kodi's TV guide through IPTV Manager (optional).
+
+Clear titles play as HLS; Widevine-protected titles play as DASH through InputStream Adaptive (SD on most L3 devices).
+
+The catalogue is region-limited (mainly the US). Plex refuses some titles from VPN or datacenter addresses. This add-on does not play Plex's ads. Rentals and purchases made on Plex's own apps or site play here once you sign in; renting is not possible from Kodi.
+
+Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
+		<disclaimer lang="en_GB">Unofficial client. Plex is a trademark of Plex, Inc. Content availability is decided by Plex and its licensors.</disclaimer>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.fawesome" name="Fawesome" version="2026.11.29" provider-name="Breezyslasher">
