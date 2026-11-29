@@ -110,9 +110,15 @@ class LiveApi(object):
         return FALLBACK_ROW
 
     def _fetch_lineup(self):
-        url, out, seen = self._row_url(), [], set()
+        url, out, seen, size = self._row_url(), [], set(), 0
         for page in range(MAX_PAGES):
-            data = self._get(url, **{"start-index": page})
+            try:
+                data = self._get(url, **{"start-index": page})
+            except LiveError:
+                # Past the last page the API answers "No Recipe found".
+                if page:
+                    break
+                raise
             items = data.get("results") or []
             if isinstance(items, dict):
                 items = list(items.values())
@@ -121,7 +127,9 @@ class LiveApi(object):
                 if ch and ch["id"] not in seen:
                     seen.add(ch["id"])
                     out.append(ch)
-            if not items or (page + 1) * max(len(items), 1) >= _num(data.get("count")):
+            # Page size from the first page (the last one is short).
+            size = size or len(items)
+            if not items or (page + 1) * max(size, 1) >= _num(data.get("count")):
                 break
         if not out:
             raise LiveError("no live channels")
