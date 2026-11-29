@@ -108,71 +108,69 @@ def check_epg(ch):
 
 def main():
     st, root = get("index.php")
-    chans = root.get("channels") or []
-    print("root: HTTP %s status=%s %d entries" % (st, root.get("status"), len(chans)))
-    for c in chans:
-        print("  - %-22s feed_type=%-10s actiontype=%-10s url=%s" % (
-            short(c.get("title") or c.get("name"), 22), c.get("feed_type"), c.get("actiontype"), short(c.get("url"), 90)))
-    if not chans:
-        print("  body:", short(json.dumps(root), 600))
-        return
-    # Every section's rows: which carry row_type / feed_type "live"?
-    total, samples, seen, live_rows = 0, [], set(), []
-    for c in chans:
-        if c.get("feed_type") != "category":
-            continue
-        st, cat = get(c["url"])
-        rows = cat.get("channels") or []
-        types = {}
-        for row in rows:
-            types[str(row.get("row_type"))] = types.get(str(row.get("row_type")), 0) + 1
-            if re.search(r"live", "%s %s %s %s" % (row.get("row_type"), row.get("feed_type"),
-                                                    row.get("title"), row.get("rowstyle")), re.I):
-                live_rows.append(row)
-        print("\n== %s: HTTP %s %d rows, row_types=%s" % (c.get("title"), st, len(rows), types))
-        for row in rows[:4]:
-            print("  row %-30s row_type=%-8s feed_type=%-8s style=%s url=%s" % (
-                short(row.get("title"), 30), row.get("row_type"), row.get("feed_type"),
-                row.get("rowstyle"), short(row.get("url"), 70)))
-    # The "Live" section's own items, whatever they are
-    lv_sec = [c for c in chans if str(c.get("title")).lower() == "live"]
-    if lv_sec:
-        st, cat = get(lv_sec[0]["url"])
-        for row in (cat.get("channels") or [])[:2]:
-            st, vods = get(row["url"])
-            for x in (vods.get("results") or [])[:6]:
-                print("  Live item %-30s feed_type=%s actiontype=%s type=%s url=%s hls=%s" % (
-                    short(x.get("title"), 30), x.get("feed_type"), x.get("actiontype"), x.get("type"),
-                    short(x.get("url"), 70), short(x.get("video_hls_url"), 70)))
-    print("\nlive-looking rows: %d" % len(live_rows))
-    for row in live_rows[:6]:
-        st, vods = get(row["url"])
+    home = [c for c in root.get("channels") or [] if str(c.get("title")).lower() == "home"]
+    st, cat = get(home[0]["url"])
+    row = [r for r in cat.get("channels") or [] if r.get("row_type") == "live"][0]
+    print("live row: %s url=%s" % (row.get("title"), short(row.get("url"), 160)))
+    lineup, page = [], 0
+    while page < 15:
+        st, vods = get(row["url"], **{"start-index": page})
         res = vods.get("results") or []
         if isinstance(res, dict):
             res = list(res.values())
-        lv = [x for x in res if x.get("feed_type") == "live" or x.get("actiontype") == "live"]
-        total += len(lv)
-        print("\n  -- row %s (row_type=%s): HTTP %s count=%s results=%d live=%d drm=%d epg_types=%s" % (
-            row.get("title"), row.get("row_type"), st, vods.get("count"), len(res), len(lv),
-            sum(1 for x in lv if str(x.get("drm")) == "1"), sorted(set(str(x.get("epg_type")) for x in lv))))
-        for x in (lv or res)[:3]:
-            print("     ch %-30s id=%s node_id=%s feed_type=%s drm=%s epg_type=%s" % (
-                short(x.get("title"), 30), x.get("id"), x.get("node_id"), x.get("feed_type"),
-                x.get("drm"), x.get("epg_type")))
-        if lv:
-            print("     keys:", sorted(lv[0]))
-        for x in lv:
-            key = (x.get("epg_type"), str(x.get("drm")))
-            if key not in seen and len(samples) < 4:
-                seen.add(key)
-                samples.append(x)
-    print("\nlive channels seen: %d" % total)
-    for ch in samples:
-        print("\n== sample %s (epg_type=%s drm=%s)" % (ch.get("title"), ch.get("epg_type"), ch.get("drm")))
-        print("    art        : %s" % {k: short(ch.get(k), 70) for k in ("main_picture", "squareIcon", "hero_image")})
-        print("    dynamic    : %s" % short(ch.get("dynamic_image"), 120))
-        check_stream(ch)
-        check_epg(ch)
+        lineup += res
+        print("  page %d: HTTP %s count=%s got=%d params=%s" % (page, st, vods.get("count"), len(res),
+                                                              short(json.dumps(vods.get("params")), 160)))
+        if not res or len(lineup) >= int(vods.get("count") or 0):
+            break
+        page += 1
+    ids = [x.get("node_id") for x in lineup]
+    print("channels: %d (unique %d)" % (len(lineup), len(set(ids))))
+    tally = {}
+    for x in lineup:
+        k = "epg_type=%s drm=%s url=%s video_url=%s hls=%s" % (
+            x.get("epg_type"), x.get("drm"), "set" if x.get("url") else "empty",
+            "set" if x.get("video_url") else "empty", "set" if x.get("video_hls_url") else "empty")
+        tally[k] = tally.get(k, 0) + 1
+    for k, v in sorted(tally.items(), key=lambda kv: -kv[1]):
+        print("  %3d  %s" % (v, k))
+    print("  languages:", sorted(set(str(x.get("content_language")) for x in lineup)))
+    print("  genres   :", sorted(set(str(x.get("primary_genre")) for x in lineup))[:30])
+    x = lineup[0]
+    print("  sample fields:", {k: short(x.get(k), 90) for k in (
+        "title", "node_id", "actionkey", "actiontype", "type", "item_type", "video_url", "video_format",
+        "tp_url", "ssaiName", "squareIcon", "main_picture", "content_logo", "primary_genre",
+        "dynamic_image", "epg_url")})
+    # One sample per epg_type: the EPG, its streamUrl, and the playlist
+    seen = set()
+    for x in lineup:
+        et = str(x.get("epg_type"))
+        if et in seen or len(seen) >= 4:
+            continue
+        seen.add(et)
+        print("\n== %s (epg_type=%s)" % (x.get("title"), et))
+        try:
+            count[0] += 1
+            r = s.get(x["epg_url"], timeout=20)
+            data = r.json()
+        except Exception as exc:  # noqa: BLE001
+            print("    epg error %r" % (exc,))
+            continue
+        ch = data.get("channel") or {}
+        epg = data.get("epg") or data.get("entities") or []
+        print("    epg HTTP %s keys=%s programmes=%d channel keys=%s" % (
+            r.status_code, list(data), len(epg), sorted(ch)))
+        if epg:
+            first, last = epg[0], epg[-1]
+            print("    first: %s" % short(json.dumps(first), 400))
+            if first.get("start_time"):
+                import time
+                print("    span : %s .. %s (now %s)" % (time.strftime("%Y-%m-%d %H:%M", time.gmtime(int(first["start_time"]))),
+                      time.strftime("%Y-%m-%d %H:%M", time.gmtime(int(last["start_time"]) + int(last.get("duration") or 0))),
+                      time.strftime("%Y-%m-%d %H:%M", time.gmtime())))
+        su = ch.get("streamUrl") or x.get("url") or ""
+        print("    streamUrl raw: %s" % su)
+        check_stream({"url": su})
     print("\n%d requests. DONE" % count[0])
 
 
