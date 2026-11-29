@@ -185,10 +185,21 @@ RUN=(runuser -u "$RUN_USER" -- env "${USER_ENV[@]}" \
   dbus-run-session -- cage -d -- flatpak run --system "$APP")
 
 # The desktop Steam Link has no Exit button and cage has no window controls,
-# so exit-hotkey.py watches for Ctrl+Alt+Backspace or a held L1+R1+Select+Start
-# and signals this script. Exiting ends the container; run.sh restarts Kodi.
+# so exit-hotkey.py watches for Ctrl+Alt+Backspace and/or a held gamepad
+# combination (both set in the add-on settings) and signals this script. Exiting ends the container; run.sh restarts Kodi.
 trap 'echo "Exit hotkey pressed, closing Steam Link"; exit 0' USR1
-python3 "$HOME/bin/exit-hotkey.py" "$$" &
+EXIT_KEYBOARD=1 EXIT_GAMEPAD=l1r1 EXIT_HOLD=1
+# Written by run.sh from the add-on settings: plain KEY=value lines
+if [ -f /data/.exit-hotkey ]; then
+  while IFS='=' read -r key value; do
+    case "$key" in
+      EXIT_KEYBOARD|EXIT_GAMEPAD|EXIT_HOLD) printf -v "$key" '%s' "$value" ;;
+    esac
+  done < /data/.exit-hotkey
+fi
+echo "Exit hotkey: keyboard=$EXIT_KEYBOARD gamepad=$EXIT_GAMEPAD hold=${EXIT_HOLD}s"
+python3 "$HOME/bin/exit-hotkey.py" --keyboard "$EXIT_KEYBOARD" --gamepad "$EXIT_GAMEPAD" \
+  --hold "$EXIT_HOLD" "$$" &
 HOTKEY_PID=$!
 
 if [ -n "$STEAMLINK_HEADLESS_TEST" ]; then

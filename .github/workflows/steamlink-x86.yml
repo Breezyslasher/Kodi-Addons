@@ -31,7 +31,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        exit_with: [keyboard, gamepad]
+        include:
+          # Default settings: either hotkey closes Steam Link
+          - exit_with: keyboard
+            settings: ''
+            closes: true
+          - exit_with: gamepad
+            settings: ''
+            closes: true
+          # Keyboard hotkey turned off in the add-on settings: must be ignored
+          - exit_with: keyboard-off
+            settings: 'EXIT_KEYBOARD=0'
+            closes: false
     steps:
       - uses: actions/checkout@v4
 
@@ -42,6 +53,7 @@ jobs:
           cp $BIN/bin/*.sh $BIN/bin/*.py data/bin/
           cp plugin.program.steamlink/resources/splash.png data/
           echo "" > data/.kodi-audio-device
+          echo "${{ matrix.settings }}" > data/.exit-hotkey
           mkdir -p data/test
           cp .github/steamlink-test/press_exit_hotkey.py data/test/
 
@@ -92,20 +104,34 @@ jobs:
         # The container stops as soon as the hotkey works, which can cut this
         # exec short while it is still releasing the keys - that's a pass.
         run: |
-          docker exec steamlink python3 /data/test/press_exit_hotkey.py ${{ matrix.exit_with }} \
+          docker exec steamlink python3 /data/test/press_exit_hotkey.py ${{ matrix.exit_with == 'gamepad' && 'gamepad' || 'keyboard' }} \
             || [ "$(docker inspect -f '{{.State.Running}}' steamlink)" = "false" ]
 
-      - name: Steam Link must close
+      - name: Steam Link must ${{ matrix.closes && 'close' || 'keep running' }}
         if: always()
+        env:
+          CLOSES: ${{ matrix.closes }}
         run: |
-          # Well before the 300 s test timeout
-          status=$(timeout 60 docker wait steamlink) || { echo "::error::Steam Link did not close"; docker stop steamlink; status=$(docker wait steamlink); }
+          if [ "$CLOSES" = "true" ]; then
+            # Well before the 300 s test timeout
+            status=$(timeout 60 docker wait steamlink) || { echo "::error::Steam Link did not close"; docker stop steamlink; status=$(docker wait steamlink); }
+          else
+            sleep 15
+            [ "$(docker inspect -f '{{.State.Running}}' steamlink)" = "true" ] \
+              || { docker logs steamlink | tail -n 30; echo "::error::a disabled hotkey closed Steam Link"; exit 1; }
+            docker stop -t 5 steamlink >/dev/null
+            status=0
+          fi
           docker logs steamlink > steamlink.log 2>&1
           tail -n 150 steamlink.log
           { echo '```'; tail -n 60 steamlink.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           [ "$status" = "0" ] || { echo "::error::container exited with $status"; exit 1; }
-          grep -q 'Exit hotkey pressed, closing Steam Link' steamlink.log \
-            || { echo "::error::the exit hotkey did not close Steam Link"; exit 1; }
+          if [ "$CLOSES" = "true" ]; then
+            grep -q 'Exit hotkey pressed, closing Steam Link' steamlink.log \
+              || { echo "::error::the exit hotkey did not close Steam Link"; exit 1; }
+          else
+            grep -q 'Exit hotkey: keyboard=0' steamlink.log || { echo "::error::setting not applied"; exit 1; }
+          fi
           # Steam Link itself must have started (its Qt UI logs the hardware it found)
           grep -q '^Hardware: ' steamlink.log || { echo "::error::Steam Link UI did not start"; exit 1; }
           if grep -q 'PulseAudio: Unable to connect' steamlink.log; then

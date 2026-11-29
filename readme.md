@@ -60,7 +60,7 @@ Launch Valve's Steam Link from Kodi on LibreELEC to stream games from your gamin
 
 **Recent updates:**
 - Now works on LibreELEC Generic x86_64: runs the Flathub Steam Link in a Docker container on a kiosk Wayland compositor, with audio on Kodi's ALSA device
-- Exit hotkey on x86_64 (no Exit button there): Ctrl+Alt+Backspace, or hold L1+R1+Select+Start
+- Exit hotkey on x86_64 (no Exit button there): Ctrl+Alt+Backspace, or hold L1+R1+Select+Start; configurable in the add-on settings
 
 See the [addon README](plugin.program.steamlink/README.md) for details.
 

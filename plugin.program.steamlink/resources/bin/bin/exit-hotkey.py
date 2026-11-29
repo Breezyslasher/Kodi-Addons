@@ -6,11 +6,18 @@ be closed, and the kiosk compositor it runs in (cage) has no window controls.
 This watches every keyboard and gamepad and signals the launch script (the
 PID given as argument) with SIGUSR1 when an exit combination is pressed:
 
-  Keyboard: Ctrl + Alt + Backspace
-  Gamepad:  hold L1 + R1 + Select (Back/View) + Start (Menu) for one second
+  Keyboard: Ctrl + Alt + Backspace                      (--keyboard 1)
+  Gamepad:  held together for --hold seconds (default 1), one of
+            l1r1         L1 + R1 + Select (Back/View/Share) + Start (Menu/Options)
+            l3r3         L3 + R3 (stick clicks) + Select + Start
+            selectstart  Select + Start
+            off          no gamepad exit
+
+Both are set in the add-on settings, so a game that needs one can keep it.
 
 Devices are read without grabbing them, so Steam Link still sees every event.
 """
+import argparse
 import glob
 import os
 import select
@@ -26,9 +33,14 @@ KEY_LEFTCTRL, KEY_RIGHTCTRL = 29, 97
 KEY_LEFTALT, KEY_RIGHTALT = 56, 100
 KEY_BACKSPACE = 14
 BTN_TL, BTN_TR, BTN_SELECT, BTN_START = 0x136, 0x137, 0x13a, 0x13b
+BTN_THUMBL, BTN_THUMBR = 0x13d, 0x13e
 
-PAD_COMBO = {BTN_TL, BTN_TR, BTN_SELECT, BTN_START}
-PAD_HOLD_SECONDS = 1.0
+PAD_COMBOS = {
+    'off': None,
+    'l1r1': {BTN_TL, BTN_TR, BTN_SELECT, BTN_START},
+    'l3r3': {BTN_THUMBL, BTN_THUMBR, BTN_SELECT, BTN_START},
+    'selectstart': {BTN_SELECT, BTN_START},
+}
 RESCAN_SECONDS = 2.0
 
 
@@ -39,10 +51,18 @@ def keyboard_combo(pressed):
 
 
 def main():
-    if len(sys.argv) != 2:
-        print('Usage: exit-hotkey.py <pid to signal>', file=sys.stderr)
-        return 2
-    target = int(sys.argv[1])
+    parser = argparse.ArgumentParser(description='Exit hotkey for Steam Link')
+    parser.add_argument('--keyboard', type=int, choices=(0, 1), default=1)
+    parser.add_argument('--gamepad', choices=sorted(PAD_COMBOS), default='l1r1')
+    parser.add_argument('--hold', type=float, default=1.0)
+    parser.add_argument('pid', type=int, help='process to send SIGUSR1')
+    args = parser.parse_args()
+    target = args.pid
+    pad_combo = PAD_COMBOS[args.gamepad]
+
+    if not args.keyboard and pad_combo is None:
+        print('Exit hotkey disabled', flush=True)
+        return 0
 
     devices = {}  # path -> fd
     pressed = {}  # fd -> set of held key codes
@@ -86,10 +106,10 @@ def main():
 
         all_held = set().union(*pressed.values()) if pressed else set()
 
-        triggered = keyboard_combo(all_held)
-        if PAD_COMBO <= all_held:
+        triggered = bool(args.keyboard) and keyboard_combo(all_held)
+        if pad_combo and pad_combo <= all_held:
             pad_since = pad_since or now
-            triggered = triggered or now - pad_since >= PAD_HOLD_SECONDS
+            triggered = triggered or now - pad_since >= args.hold
         else:
             pad_since = None
 

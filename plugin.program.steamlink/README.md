@@ -74,7 +74,11 @@ Tested on LibreELEC 12 x86_64: pairs with a gaming PC and streams Steam Big Pict
   - Keyboard: **Ctrl + Alt + Backspace**
   - Gamepad: hold **L1 + R1 + Select (Back/View) + Start (Menu)** for one second
 
-  Steamlink closes and Kodi starts again by itself.
+  Steamlink closes and Kodi starts again by itself. On a PS4/PS5 controller Select and Start are Share/Create and Options.
+
+  If a game needs one of these combinations, change it in the add-on settings (**Exit hotkey**): turn the keyboard
+  hotkey off, pick another gamepad combination (L3 + R3 + Select + Start, Select + Start, or Off) and set how many
+  seconds the buttons must be held (1-5). Changes apply the next time Steamlink starts.
 - On the Raspberry Pi, use the power icon on the main screen and choose Exit
 - If it ever gets stuck, run `docker stop steamlink` over SSH; Kodi is restarted afterwards (or run `systemctl start kodi`)
 
