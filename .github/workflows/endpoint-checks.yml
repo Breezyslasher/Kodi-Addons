@@ -23,6 +23,7 @@ on:
       - 'plugin.video.fawesome/tools/endpoints.json'
       - 'plugin.video.ifoodtv/tools/endpoints.json'
       - 'plugin.video.popcornflix/tools/endpoints.json'
+      - 'plugin.video.aswim/tools/smoke_test.py'
       - 'plugin.video.tubitv/tools/endpoints.json'
       - 'plugin.video.tubitv/tools/check_endpoints.py'
       - 'plugin.video.plexondemand/tools/endpoints.json'
@@ -65,6 +66,13 @@ jobs:
             spec: plugin.video.popcornflix/tools/endpoints.json
             script: ''
             issue_label: popcornflix-endpoint
+          # Adult Swim's playback needs a token minted with an app id read
+          # from the website player, which no spec can do: the smoke test drives
+          # the add-on's own code through shows, an episode and a live stream.
+          - name: Adult Swim
+            spec: ''
+            script: plugin.video.aswim/tools/smoke_test.py
+            issue_label: aswim-endpoint
           # Tubi twice over, into the one rolling issue. The spec is the
           # cheap canary: it checks the auth handshake's first call, which
           # the whole addon hangs off, and that each content host still
