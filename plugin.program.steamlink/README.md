@@ -69,8 +69,13 @@ If you used an earlier version on x86_64, its (ARM) container is replaced automa
 Tested on LibreELEC 12 x86_64: pairs with a gaming PC and streams Steam Big Picture.
 
 ## Leaving Steamlink
-- While streaming, open the Steam menu (Steam/Guide button, or hold Back + Start) and disconnect to return to Steamlink's main screen
-- On the main screen select the power icon and choose Exit; Kodi starts again by itself
+- To end a stream, open the Steam menu with the Steam/Guide button and choose Disconnect (or Exit Big Picture, then exit streaming); you are back on Steamlink's main screen
+- On x86_64 the desktop Steam Link has no Exit button, so the add-on adds an exit hotkey that works anywhere, also mid-stream:
+  - Keyboard: **Ctrl + Alt + Backspace**
+  - Gamepad: hold **L1 + R1 + Select (Back/View) + Start (Menu)** for one second
+
+  Steamlink closes and Kodi starts again by itself.
+- On the Raspberry Pi, use the power icon on the main screen and choose Exit
 - If it ever gets stuck, run `docker stop steamlink` over SSH; Kodi is restarted afterwards (or run `systemctl start kodi`)
 
 ## Known problems

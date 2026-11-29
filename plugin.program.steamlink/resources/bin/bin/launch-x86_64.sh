@@ -167,7 +167,7 @@ HOME="$PULSE_DIR/runtime" XDG_CONFIG_HOME="$PULSE_DIR/runtime" XDG_RUNTIME_DIR="
 PULSE_PID=$!
 
 cleanup() {
-  kill "$PULSE_PID" "$SEATD_PID" 2>/dev/null || true
+  kill "$HOTKEY_PID" "$PULSE_PID" "$SEATD_PID" 2>/dev/null || true
   rm -f /run/seatd.sock
 }
 trap cleanup EXIT
@@ -184,11 +184,27 @@ done
 RUN=(runuser -u "$RUN_USER" -- env "${USER_ENV[@]}" \
   dbus-run-session -- cage -d -- flatpak run --system "$APP")
 
-echo "EXEC ${RUN[*]}"
+# The desktop Steam Link has no Exit button and cage has no window controls,
+# so exit-hotkey.py watches for Ctrl+Alt+Backspace or a held L1+R1+Select+Start
+# and signals this script. Exiting ends the container; run.sh restarts Kodi.
+trap 'echo "Exit hotkey pressed, closing Steam Link"; exit 0' USR1
+python3 "$HOME/bin/exit-hotkey.py" "$$" &
+HOTKEY_PID=$!
+
 if [ -n "$STEAMLINK_HEADLESS_TEST" ]; then
-  status=0
-  timeout "$STEAMLINK_HEADLESS_TEST" "${RUN[@]}" || status=$?
-  # 124: still running when the timeout hit, which is what the test wants.
-  [ "$status" -eq 124 ] && exit 0 || exit "$status"
+  RUN=(timeout "$STEAMLINK_HEADLESS_TEST" "${RUN[@]}")
 fi
-"${RUN[@]}"
+
+echo "EXEC ${RUN[*]}"
+# Run in the background and 'wait': bash only runs the USR1 trap between
+# commands, and 'wait' can be interrupted by it where a foreground job can't.
+"${RUN[@]}" &
+RUN_PID=$!
+status=0
+wait "$RUN_PID" || status=$?
+
+# Headless test: 124 means Steam Link was still running at the timeout.
+if [ -n "$STEAMLINK_HEADLESS_TEST" ] && [ "$status" -eq 124 ]; then
+  exit 0
+fi
+exit "$status"
