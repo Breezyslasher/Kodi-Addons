@@ -2468,7 +2468,7 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 		</news>
 	</extension>
 </addon>
-<addon id="plugin.video.aswim" name="Adult Swim" version="2026.11.29.1" provider-name="Breezyslasher">
+<addon id="plugin.video.aswim" name="Adult Swim" version="2026.11.29" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
