@@ -155,20 +155,56 @@ class AdultSwim(object):
             self.log("token_spe refused (%s); refreshing app id" % r.text[:200])
         raise ApiError("token service refused: %s" % re.sub(r"<[^>]+>", " ", r.text).strip()[:120])
 
+    def _signed(self, entry, mid):
+        url = entry.get("secureUrl") or entry.get("url")
+        if url and entry.get("playlistProtection") == "spe":
+            path = re.sub(r"[^/]+$", "*", urllib.parse.urlsplit(url).path)
+            url += ("&" if "?" in url else "?") + "hdnts=" + self._token(path, mid)
+        return url
+
+    def _plays(self, url):
+        """Whether a master playlist's first variant lists segments.
+
+        The variant names (bulkaes, widevine, fairplay ...) do not say which
+        CDN copy works: on some titles 'bulkaes' points at tve.cdn.turner.com,
+        whose master answers but whose variants are empty, while the
+        'widevine'/'fairplay' entries point at warnermediacdn.com with the
+        same AES-128 HLS. So check, rather than trust the label.
+        """
+        try:
+            r = self.s.get(url, timeout=15)
+            if r.status_code != 200 or not r.text.startswith("#EXTM3U"):
+                return False
+            var = [l for l in r.text.splitlines() if l and not l.startswith("#")]
+            if not var or "#EXT-X-STREAM-INF" not in r.text:
+                return "#EXTINF" in r.text
+            v = self.s.get(urllib.parse.urljoin(r.url, var[0]), timeout=15)
+            return v.status_code == 200 and "#EXTINF" in v.text and "SAMPLE-AES" not in v.text
+        except requests.RequestException as exc:
+            self.log("stream check %s: %s" % (url.split("?")[0], exc))
+            return False
+
     def stream(self, video_id):
-        """(playlist url, media JSON) for a free episode."""
+        """(playlist url, media JSON) for a free episode: the first variant
+        that actually plays, warnermediacdn.com copies first."""
         mid = self.media_id(video_id)
         j = self.media(mid)
         variants = ((j.get("media") or {}).get("desktop") or {})
-        pick = next((variants[k] for k in PREFERRED if k in variants), None) or \
-            next(iter(variants.values()), None)
-        if not pick:
-            raise ApiError("no stream for media %s" % mid)
-        url = pick.get("secureUrl") or pick.get("url")
-        if pick.get("playlistProtection") == "spe":
-            path = re.sub(r"[^/]+$", "*", urllib.parse.urlsplit(url).path)
-            url += ("&" if "?" in url else "?") + "hdnts=" + self._token(path, mid)
-        return url, j
+        entries = [variants[k] for k in PREFERRED if k in variants] + \
+            [v for k, v in variants.items() if k not in PREFERRED]
+        entries = [e for e in entries if isinstance(e, dict) and (e.get("secureUrl") or e.get("url"))]
+        entries.sort(key=lambda e: 0 if "warnermediacdn.com" in (e.get("secureUrl") or e.get("url")) else 1)
+        tried = set()
+        for e in entries:
+            raw = e.get("secureUrl") or e.get("url")
+            if raw in tried:
+                continue
+            tried.add(raw)
+            url = self._signed(e, mid)
+            if self._plays(url):
+                return url, j
+            self.log("stream %s does not play; trying the next" % raw)
+        raise ApiError("no playable stream for media %s" % mid)
 
     # -- live ---------------------------------------------------------------
 
