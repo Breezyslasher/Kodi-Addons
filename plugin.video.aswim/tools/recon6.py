@@ -33,7 +33,7 @@ try:
             r = a.s.get("https://www.adultswim.com/api/shows/v1/videos/%s" % ep["id"],
                         params={"fields": f} if f else None, timeout=20)
             print("  fields=%s -> %s %s" % (f, r.status_code, r.text[:260]))
-        url, media = a.stream(ep["id"])
+        url, media, _headers = a.stream(ep["id"])
         print(" stream:", url[:140])
         print(" variants:", list(media["media"]["desktop"]))
         sess = requests.Session()
