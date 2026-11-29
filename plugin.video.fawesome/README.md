@@ -13,6 +13,15 @@ shows in Kodi. There is no account or sign-up: Fawesome has none.
   subtitles where Fawesome has them
 - Posters, fanart, plot, year, runtime, genres, cast and director
 
+## Live TV
+
+**Live TV** on the home screen lists Fawesome's free live channels (about
+190, the line-up its TV apps show), by genre; playing one shows what is on
+now. With [IPTV Manager](https://github.com/add-ons/service.iptv.manager)
+and PVR IPTV Simple Client installed, the channels and a two-day guide also
+appear in Kodi's own TV guide (setting *Live TV*, on by default). The guide
+is one request per channel, so its first refresh takes a little while.
+
 ## Skip intro and Next episode
 
 Skip intro while a title's intro plays, and at the credits of an episode a
@@ -27,7 +36,6 @@ installing or updating** so the background service starts.
 
 - **Ads:** Fawesome's web player requests ads separately from the video
   (client-side VMAP). This add-on plays the programme stream only.
-- **FAST linear channels** from Fawesome's TV apps are not included.
 - **Region:** Fawesome is US-centric; outside the US the catalogue may differ.
 
 ## How it works

@@ -61,7 +61,7 @@ HTTP 200 -- check `status`.
 `(page+1) * limit < count`.
 
 "Live" on the website is a single "General" row of VOD, not linear channels; the
-add-on hides it. FAST channels exist only in the TV apps (not captured).
+add-on hides it. The live channels come from the TV apps' API -- see "Live TV".
 
 ### Title fields the add-on reads
 
@@ -124,3 +124,36 @@ Confirmed live 2026-11-21 (`tools/probe_markers.py`, research job):
   first. Confirmed: Looney Tunes S01E01 -> E02 (10389419); Tarzan S01's last
   -> S02E01 (10382633). The website wraps from the last episode to the first;
   the add-on stops instead.
+- The add-on looks the next episode up **after** `setResolvedUrl` (Kodi is
+  already starting the stream) and starts at the episode's own season
+  (`season_no`), so it never delays playback; `service.py` picks it up from
+  the `fawesome.next` home-window property, matched by `nid`.
+
+
+## Live TV (the TV apps' line-up)
+
+Read off the Android TV app (`com.future.moviesByFawesomeAndroidTV` 19.7,
+`GlobalObject.initApis`) and confirmed live 2026-11-29 by
+`tools/probe_livetv.py` (run on every push by the check job; ~20 requests):
+
+- Base `https://rapi.ifood.tv/`, the app's public ids: `appId=7`,
+  `siteId=1285`, `auth-token=1216525`, `version=sv6.0`, `deviceId` = 16 hex.
+  No token header, no Referer.
+- The line-up is **not** a "Live TV" menu entry: `index.php` -> `Home` ->
+  the row with `row_type: "live"`
+  (`recipes.php?searchType=live&keys=46053`). 188 results, 20 a page
+  (`start-index` = page; past the end: "No Recipe found"); one duplicate
+  node, so 187 channels. All `feed_type: live`, `drm: 0`, English; genre in
+  `primary_genre`.
+- Stream: the channel's **`video_url`** (`url` is empty). Clear HLS, up to
+  1080p, no `EXT-X-KEY`, English subtitles/CC: Amagi playouts (181),
+  getpublica (6), cdn01 (1). The URLs carry `[FT_*]` ad macros; blanked,
+  every host plays.
+- Guide: the channel's `epg_url` (`epg.php`, `epg_type: publica` on all) ->
+  `{"channel": {display-name, channel-image, streamUrl, ...}, "epg": [...]}`,
+  about two days of `{title, description, image, category, rating,
+  start_time (epoch s), duration (s)}`. Its `channel.streamUrl` (publica)
+  answers 400 with its parameters blank, so the add-on plays `video_url`.
+- In the add-on: `lib/live.py` (line-up cached 6 h), Live TV on the home
+  screen (genres -> channels), and IPTV Manager (`lib/iptv.py`,
+  `/iptv/channels` and `/iptv/epg`, guide fetched 8 channels at a time).

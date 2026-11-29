@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="repository.breezyslasher" name="Breezyslasher Repository" version="2026.11.19" provider-name="Breezyslasher">
+<addon id="repository.breezyslasher" name="Breezyslasher Repository" version="2026.11.29" provider-name="Breezyslasher">
     <requires>
         <import addon="xbmc.addon" version="12.0.0"/>
     </requires>
@@ -2165,6 +2165,71 @@ v2026.11.19
 - Next episode countdown at the credits (Skip Buttons), autoplay setting</news>
 	</extension>
 </addon>
+<addon id="plugin.video.fawesome" name="Fawesome" version="2026.11.29" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="script.module.skipbuttons" version="1.0.1"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free movies and TV shows from Fawesome (unofficial)</summary>
+		<description lang="en_GB">Browse and play Fawesome's free, on-demand catalogue of movies and TV shows: Home, Collections, Shows, Movies, En Español and Handpicked rows, with search, seasons and episodes, and subtitles where Fawesome has them. Live TV: the free live channels from Fawesome's TV apps, also in Kodi's TV guide through IPTV Manager. No account or sign-up -- Fawesome has none.
+
+Streams are plain HLS played through InputStream Adaptive; no DRM module is needed.
+
+Known gaps: Fawesome is ad-supported and its web player requests ads separately from the video (client-side VMAP). This add-on plays the programme stream only and does not insert those ads. Fawesome is US-centric; its catalogue may differ or be unavailable elsewhere.
+
+This add-on uses Fawesome's undocumented website API and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Future Today Inc. Fawesome is a trademark of Future Today Inc.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>
+2026.11.29 - Live TV
+- Live TV: Fawesome's ~190 free live channels (the line-up its TV apps
+  show), by genre, with what is on now.
+- IPTV Manager: the channels and a two-day guide in Kodi's TV guide
+  (install IPTV Manager and PVR IPTV Simple Client; on by default, see the
+  add-on's Live TV settings).
+2026.11.21 (.4) - Faster start for episodes
+- Next episode no longer delays the start of an episode: it is looked up
+  after playback has begun, and only from the episode's own season on (long
+  shows used to page through every season first).
+2026.11.21 (.3) - Skip intro and Next episode
+- Skip intro while a title's intro plays, and at the credits of an episode a
+  Next episode countdown with Watch credits -- from Fawesome's own intro and
+  credits times, the way its website does it (Skip Buttons module).
+- Episodes without a credits time play the next episode when they end. Turn
+  this off with "Autoplay next episode" in the settings.
+- Restart Kodi once after installing or updating so the new background
+  service starts.
+2026.11.21 (.2) - My List
+- A "My List" row on the home screen, plus "Add to My List" / "Remove from
+  My List" on each title's context menu. Saved per device (Fawesome has no
+  account), using its own queue, so it persists on this install.
+2026.11.21 - First test build
+- Browse Fawesome's sections and rows, genre lists and collections, shows by
+  season, and search; play titles as clear HLS through InputStream Adaptive.
+- Subtitles are labelled by language and offered in your Kodi language, then
+  English, first (downloaded as language-named files, since Fawesome's caption
+  URLs carry no language). One-season shows open straight to their episodes.
+- Robust against Fawesome shipping a new site build: an API 404 re-reads the
+  current build and retries, instead of breaking until the cache expires.
+- Known gaps: one muxed audio track per title (no alternate audio exists);
+  ad insertion and the TV apps' FAST channels are not included.
+		</news>
+	</extension>
+</addon>
 <addon id="plugin.video.fawesome" name="Fawesome" version="2026.11.21.3" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -2194,30 +2259,6 @@ This add-on uses Fawesome's undocumented website API and may need updating when 
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>
-2026.11.21 (.3) - Skip intro and Next episode
-- Skip intro while a title's intro plays, and at the credits of an episode a
-  Next episode countdown with Watch credits -- from Fawesome's own intro and
-  credits times, the way its website does it (Skip Buttons module).
-- Episodes without a credits time play the next episode when they end. Turn
-  this off with "Autoplay next episode" in the settings.
-- Restart Kodi once after installing or updating so the new background
-  service starts.
-2026.11.21 (.2) - My List
-- A "My List" row on the home screen, plus "Add to My List" / "Remove from
-  My List" on each title's context menu. Saved per device (Fawesome has no
-  account), using its own queue, so it persists on this install.
-2026.11.21 - First test build
-- Browse Fawesome's sections and rows, genre lists and collections, shows by
-  season, and search; play titles as clear HLS through InputStream Adaptive.
-- Subtitles are labelled by language and offered in your Kodi language, then
-  English, first (downloaded as language-named files, since Fawesome's caption
-  URLs carry no language). One-season shows open straight to their episodes.
-- Robust against Fawesome shipping a new site build: an API 404 re-reads the
-  current build and retries, instead of breaking until the cache expires.
-- Known gaps: one muxed audio track per title (no alternate audio exists);
-  ad insertion and the TV apps' FAST channels are not included.
-		</news>
 	</extension>
 </addon>
 <addon id="plugin.video.fawesome" name="Fawesome" version="2026.11.21.2" provider-name="Breezyslasher">
@@ -2249,7 +2290,7 @@ This add-on uses Fawesome's undocumented website API and may need updating when 
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.11.22" provider-name="Breezyslasher">
+<addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.11.22.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -2277,6 +2318,10 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2026.11.22 (.1) - Faster start for episodes
+- Next episode no longer delays the start of an episode: it is looked up
+  after playback has begun, and only from the episode's own season on (long
+  shows used to page through every season first).
 2026.11.22 - Skip intro and Next episode
 - Shows and movies in Movies &amp; Shows: a Next episode countdown with Watch
   credits when an episode's credits start, and Skip intro where the service
@@ -2292,5 +2337,122 @@ Known gaps: the service is ad-supported and its web player requests ads separate
   when the site ships a new build -- all shared with the Fawesome add-on.
 		</news>
 	</extension>
+</addon>
+<addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.11.22" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="script.module.skipbuttons" version="1.0.1"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free recipe and cooking videos from iFood.tv (unofficial)</summary>
+		<description lang="en_GB">Browse and play iFood.tv's free cooking catalogue: Home, Top Youtubers, Movies &amp; Shows, Dish, Fun With Food, Ingredients, Cuisine, Healthy, Method, Speciality and Taste, with search and My List. Videos are plain MP4 or HLS; no DRM module is needed.
+
+No account or sign-up -- the service has none. iFood.tv runs on Future Today's platform (the same one as Fawesome); this add-on uses its undocumented website API and may need updating when the site changes.
+
+Known gaps: the service is ad-supported and its web player requests ads separately from the video (client-side VMAP). This add-on plays the programme stream only and does not insert those ads. It is US-centric; the catalogue may differ or be unavailable elsewhere.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Future Today Inc. iFood.tv is a trademark of Future Today Inc.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+	</extension>
+</addon>
+<addon id="plugin.program.steamlink" name="Steamlink" version="0.2.2" provider-name="meekys, Breezyslasher">
+    <requires>
+        <import addon="xbmc.python" version="3.0.0"/>
+        <import addon="service.system.docker" optional="false" version="9.80.11.133"/>
+    </requires>
+    <extension point="xbmc.python.script" library="addon.py">
+        <provides>game</provides>
+    </extension>
+    <extension point="xbmc.addon.metadata">
+        <summary lang="en_GB">Launcher for Steamlink game streaming on LibreELEC Raspberry Pi and Generic x86_64 devices.</summary>
+        <summary lang="nl_NL">Starter voor Steamlink game streaming voor LibreELEC Raspberry Pi en generieke x86_64 apparaten.</summary>
+        <summary lang="de_DE">Starter für Steamlink-Spiel-Streaming für LibreELEC Raspberry Pi und generischen x86_64-Geräten.</summary>
+        <summary lang="fr_FR">Lanceur pour Steamlink pour les appareils LibreELEC Raspberry Pi et appareils génériques en x86_64.</summary>
+        <description lang="en_GB">This add-on launches Steamlink. This add-on also has the ability to update Steamlink.</description>
+        <description lang="nl_NL">Deze uitbreiding start Steamlink. Deze uitbreiding heeft ook de mogelijkheid om een specifiek spel op te starten en Steamlink bij te werken.</description>
+        <description lang="de_DE">Diese Erweiterung startet Steamlink. Diese Erweiterung bietet auch die Möglichkeit, ein bestimmtes Spiel zu starten und Steamlink zu aktualisieren.</description>
+        <description lang="fr_FR">Cet add-on lance Steamlink. Cet add-on permet aussi de lancer un jeu directement et de mettre à jour Steamlink.</description>
+        <language>en nl de fr</language>
+        <platform>linux</platform>
+        <license>GPL-3.0-or-later</license>
+        <website>https://github.com/meekys/plugin.program.steamlink</website>
+        <source>https://github.com/meekys/plugin.program.steamlink</source>
+        <news>
+v0.2.2
+- Exit hotkey settings: turn the keyboard hotkey off, pick another gamepad combination (or Off) and how long to hold it
+- Fixed settings.xml (a stray closing tag could stop Kodi loading the add-on settings)
+v0.2.1
+- x86_64: exit hotkey, since the desktop Steam Link has no Exit button - Ctrl+Alt+Backspace, or hold L1+R1+Select+Start for one second
+v0.2.0
+- Fixed: LibreELEC x86_64 (Generic) - it pulled the ARM Raspberry Pi OS image, which cannot run there
+- x86_64 now runs the Flathub Steam Link in a Debian container, on a kiosk Wayland compositor (cage) over DRM/KMS
+- Audio follows Kodi's ALSA output device on x86_64
+- A container left over from an older version is re-created when its image does not match the platform
+- Fixed error trap in run.sh
+v0.1.0
+- Re-wrote to run in docker container (Less custom code)
+- Improved start-up progress/status
+v0.0.2
+- Fixes for LibreELEC 12 and Raspberry Pi 4/5
+v0.0.1
+- Initial release for LibreELEC on the Raspberry Pi 4
+        </news>
+        <disclaimer lang="en_GB">Feel free to use this at your own risk.</disclaimer>
+        <disclaimer lang="nl_NL">Voel je vrij om dit te gebruiken maar wel op eigen risico.</disclaimer>
+        <disclaimer lang="de_DE">Sie können dies auf eigenes Risiko verwenden.</disclaimer>
+        <disclaimer lang="fr_FR">Utilisez cet add-on à vos risques et périls.</disclaimer>
+        <assets>
+            <icon>resources/icon.png</icon>
+            <fanart>resources/fanart.jpg</fanart>
+            <banner>resources/banner.png</banner>
+            <screenshot>resources/screenshot.png</screenshot>
+        </assets>
+    </extension>
+</addon>
+<addon id="plugin.program.steamlink" name="Steamlink" version="0.2.0" provider-name="meekys, Breezyslasher">
+    <requires>
+        <import addon="xbmc.python" version="3.0.0"/>
+        <import addon="service.system.docker" optional="false" version="9.80.11.133"/>
+    </requires>
+    <extension point="xbmc.python.script" library="addon.py">
+        <provides>game</provides>
+    </extension>
+    <extension point="xbmc.addon.metadata">
+        <summary lang="en_GB">Launcher for Steamlink game streaming on LibreELEC Raspberry Pi and Generic x86_64 devices.</summary>
+        <summary lang="nl_NL">Starter voor Steamlink game streaming voor LibreELEC Raspberry Pi en generieke x86_64 apparaten.</summary>
+        <summary lang="de_DE">Starter für Steamlink-Spiel-Streaming für LibreELEC Raspberry Pi und generischen x86_64-Geräten.</summary>
+        <summary lang="fr_FR">Lanceur pour Steamlink pour les appareils LibreELEC Raspberry Pi et appareils génériques en x86_64.</summary>
+        <description lang="en_GB">This add-on launches Steamlink. This add-on also has the ability to update Steamlink.</description>
+        <description lang="nl_NL">Deze uitbreiding start Steamlink. Deze uitbreiding heeft ook de mogelijkheid om een specifiek spel op te starten en Steamlink bij te werken.</description>
+        <description lang="de_DE">Diese Erweiterung startet Steamlink. Diese Erweiterung bietet auch die Möglichkeit, ein bestimmtes Spiel zu starten und Steamlink zu aktualisieren.</description>
+        <description lang="fr_FR">Cet add-on lance Steamlink. Cet add-on permet aussi de lancer un jeu directement et de mettre à jour Steamlink.</description>
+        <language>en nl de fr</language>
+        <platform>linux</platform>
+        <license>GPL-3.0-or-later</license>
+        <website>https://github.com/meekys/plugin.program.steamlink</website>
+        <source>https://github.com/meekys/plugin.program.steamlink</source>
+        <disclaimer lang="en_GB">Feel free to use this at your own risk.</disclaimer>
+        <disclaimer lang="nl_NL">Voel je vrij om dit te gebruiken maar wel op eigen risico.</disclaimer>
+        <disclaimer lang="de_DE">Sie können dies auf eigenes Risiko verwenden.</disclaimer>
+        <disclaimer lang="fr_FR">Utilisez cet add-on à vos risques et périls.</disclaimer>
+        <assets>
+            <icon>resources/icon.png</icon>
+            <fanart>resources/fanart.jpg</fanart>
+            <banner>resources/banner.png</banner>
+            <screenshot>resources/screenshot.png</screenshot>
+        </assets>
+    </extension>
 </addon>
 </addons>

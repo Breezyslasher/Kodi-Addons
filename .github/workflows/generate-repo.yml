@@ -79,7 +79,8 @@ jobs:
             'script.module.skipbuttons',
             'plugin.video.plexondemand',
             'plugin.video.fawesome',
-            'plugin.video.ifoodtv'
+            'plugin.video.ifoodtv',
+            'plugin.program.steamlink'
         ]
         
         addons_xml_content = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<addons>\n'

@@ -55,6 +55,19 @@ See the [addon README](context.plexkodiconnect.download/README.md) for details.
 
 ---
 
+### [Steamlink](plugin.program.steamlink/)
+Launch Valve's Steam Link from Kodi on LibreELEC to stream games from your gaming PC. Fork of [meekys/plugin.program.steamlink](https://github.com/meekys/plugin.program.steamlink).
+
+**Recent updates:**
+- Now works on LibreELEC Generic x86_64: runs the Flathub Steam Link in a Docker container on a kiosk Wayland compositor, with audio on Kodi's ALSA device
+- Exit hotkey on x86_64 (no Exit button there): Ctrl+Alt+Backspace, or hold L1+R1+Select+Start; configurable in the add-on settings
+
+See the [addon README](plugin.program.steamlink/README.md) for details.
+
+**Requirements:** LibreELEC 12+ on Raspberry Pi 4/5 or x86_64 (Intel/AMD graphics), the LibreELEC Docker add-on
+
+---
+
 ### [scrcpy Launcher](script.scrcpy-launcher/)
 Stream your Android device screen — or the Samsung DeX desktop — to Kodi using scrcpy (USB or Wi-Fi, with LibreELEC/OSMC/Flatpak handling).
 
@@ -186,6 +199,7 @@ Kodi-Addons/
 ├── plugin.audio.audiobookshelf/     # Audiobookshelf addon
 ├── context.plexkodiconnect.download/ # Plex download addon
 ├── script.akl.heroic/               # Heroic Games Launcher AKL plugin
+├── plugin.program.steamlink/        # Steamlink launcher addon
 ├── script.scrcpy-launcher/          # scrcpy launcher addon
 ├── script.webhook.runner/           # Webhook runner addon
 ├── service.watchparty/              # Watch Party sync addon
@@ -211,6 +225,7 @@ Each addon has its own license:
 - **Heroic Games Launcher for AKL**: GPL-2.0
 - **PlexKodiConnect Download**: MIT
 - **scrcpy Launcher**: MIT
+- **Steamlink**: GPL-3.0-or-later
 - **Watch Party**: MIT
 - **Webhook Runner**: MIT
 - **TubiTV**: GPL-2.0-or-later

@@ -1,0 +1,96 @@
+# Kodi 19+ Steamlink launcher for the Raspberry Pi and Generic x86_64 systems
+A launcher and updater for running Steamlink on Raspberry Pi systems with LibreELEC.
+
+## Background:
+This Kodi addon-on was developed to enable Steamlink game streaming on LibreELEC systems.
+Since LibreELEC is a "just enough" distribution dependencies for Steamlink are missing, requiring some extra steps to get things running. 
+A simple add-on lets you install and launch Steamlink from within Kodi and stream games from your PC to your LibreELEC device.
+
+More info on SteamLink for Raspberry Pi
+https://help.steampowered.com/en/faqs/view/6424-467A-31D9-C6CB
+
+More info on Steamlink for LibreELEC specifically can be found here:
+https://forum.libreelec.tv/thread/14643-adding-steamlink-to-v9-0-0/
+
+And for more general info about Steamlink:
+https://steamcommunity.com/app/353380
+
+## Prerequisites:
+- [Raspberry Pi](https://libreelec.tv/downloads/raspberry/) or a [Generic x86_64 PC](https://libreelec.tv/downloads/generic/) (Intel/AMD graphics) with LibreELEC (Omega) 12+ installed
+- Device is connected to a local network via ethernet (preferred) or Wi-Fi
+- Gaming PC with Steam installed, connected to local network via ethernet (preferred) or Wi-Fi
+- Enough temporary storage space on your LibreELEC device to install Steamlink (about 500 MB is needed)
+
+### Raspberry Pi 3
+Raspberry Pi 3 UNTESTED, but might need changes to LibreELEC's config: (based on moonlight-qt documentation)
+- Login into your Pi 3 using SSH
+- Make config writable: `mount -o remount,rw /flash/`
+- In /flash/distroconfig.txt replace `dtoverlay=vc4-kms-v3d` with `dtoverlay=vc4-fkms-v3d` to enable fake KMS mode instead of full KMS
+- In /flash/config.txt add `dtparam=audio=on` to enable audio in fake KMS mode
+- Make config read only again: `mount -o remount,ro /flash/`
+- Reboot the Pi 3
+
+## Instructions:
+### 1. Install this plugin.
+- Download `plugin.program.steamlink.zip` from the [Releases](https://github.com/meekys/plugin.program.steamlink/releases/latest/) and store it on your Kodi device.
+- In Kodi install Docker from the LibreELEC repository: Add-ons / Install from repository / LibreELEC Add-ons / Services / Docker 
+- Reboot LibreELEC to ensure Docker works
+- Go to Add-ons / Install from zip file
+- Select `plugin.program.steamlink.zip`
+
+### 2. Enable Remote Play in Steam on your Gaming PC
+
+Open Steam, go to Steam -> Settings -> Remote Play (move slider to right)
+
+### 3. Start Steamlink 
+- Navigate to Games -> Steamlink
+- Start Steamlink from the Games menu
+- The plugin will ask you to install Steamlink, choose yes and wait a few minutes
+- When the plugin has finished installing, Steamlink wil launch it
+- Steamlink should start
+
+### 4. Pair your gaming PC
+Once your PC is recognised by Steamlink, you will be asked to enter a 4-digit code into Steam to pair Steamlink with Steam.
+
+When the pairing is finished you can use Steamlink to adjust settings for streaming and launch games. Exit Steamlink and you will be returned to Kodi.
+
+## What magic is happening in the background when installing and updating?
+### Raspberry 4/5 on LibreELEC
+Essentially the plugin uses Docker to contain a side-by-side installation of Raspbian OS, in which steamlink is installed and executed
+
+### Generic x86_64 on LibreELEC
+Valve's `steamlink` package only exists for the Raspberry Pi, so on x86_64 the plugin runs a Debian container instead and installs
+the official [Flathub build of Steam Link](https://flathub.org/apps/com.valvesoftware.SteamLink) in it (the first start downloads about 1 GB).
+Once Kodi has stopped, Steam Link runs full screen inside [cage](https://github.com/cage-kiosk/cage), a small kiosk Wayland compositor
+that drives the display directly, and sound goes to the ALSA device Kodi was set to use. Quitting Steam Link brings Kodi back.
+
+If you used an earlier version on x86_64, its (ARM) container is replaced automatically on the next start.
+
+Tested on LibreELEC 12 x86_64: pairs with a gaming PC and streams Steam Big Picture.
+
+## Leaving Steamlink
+- To end a stream, open the Steam menu with the Steam/Guide button and choose Disconnect (or Exit Big Picture, then exit streaming); you are back on Steamlink's main screen
+- On x86_64 the desktop Steam Link has no Exit button, so the add-on adds an exit hotkey that works anywhere, also mid-stream:
+  - Keyboard: **Ctrl + Alt + Backspace**
+  - Gamepad: hold **L1 + R1 + Select (Back/View) + Start (Menu)** for one second
+
+  Steamlink closes and Kodi starts again by itself. On a PS4/PS5 controller Select and Start are Share/Create and Options.
+
+  If a game needs one of these combinations, change it in the add-on settings (**Exit hotkey**): turn the keyboard
+  hotkey off, pick another gamepad combination (L3 + R3 + Select + Start, Select + Start, or Off) and set how many
+  seconds the buttons must be held (1-5). Changes apply the next time Steamlink starts.
+- On the Raspberry Pi, use the power icon on the main screen and choose Exit
+- If it ever gets stuck, run `docker stop steamlink` over SSH; Kodi is restarted afterwards (or run `systemctl start kodi`)
+
+## Known problems
+
+- x86_64: NVIDIA's proprietary driver is not supported (the Flatpak uses Mesa); Intel and AMD graphics work.
+
+### Help, it still doesn't work
+You can always open an issue if Steamlink doesn't launch/update or the game menu doesn't work.
+All configuration and streaming problems are probably related to Steamlink itself, you can report that on their own GitHub page: https://steamcommunity.com/app/353380/discussions/
+
+## Thanks
+Thanks to [veldenb](https://github.com/veldenb/plugin.program.moonlight-qt) for inspiration.
+
+Thanks to [romank-sb](https://github.com/romank-sb) and [fuinril](https://github.com/fuinril) for the LibreElec 12 fixes and testing

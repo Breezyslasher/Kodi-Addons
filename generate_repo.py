@@ -23,7 +23,8 @@ ADDON_FOLDERS = [
     "plugin.video.starz",
     "plugin.video.fawesome",
     "plugin.video.ifoodtv",
-    "script.module.skipbuttons"
+    "script.module.skipbuttons",
+    "plugin.program.steamlink"
 ]
 
 def get_addon_xml_content(folder):

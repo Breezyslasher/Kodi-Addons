@@ -57,6 +57,12 @@ jobs:
             | grep -v '::add-mask::' | tee -a smoke.txt; ep=${PIPESTATUS[0]}
           { echo '```'; cat smoke.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           [ "$smoke" -gt "$ep" ] && exit "$smoke" || exit "$ep"
+      - name: Live TV probe (the Android TV app's API; never fails the job)
+        if: always()
+        run: |
+          [ -f plugin.video.fawesome/tools/probe_livetv.py ] || exit 0
+          python3 plugin.video.fawesome/tools/probe_livetv.py | tee livetv.txt || true
+          { echo '### Live TV'; echo '```'; cat livetv.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   research:
     if: github.event_name == 'workflow_dispatch' && inputs.research
