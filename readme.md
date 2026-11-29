@@ -131,6 +131,18 @@ Plex's free, ad-supported Movies & Shows catalogue in Kodi, with no Plex Media S
 
 **Requirements:** Kodi 21+, InputStream Adaptive, and a Widevine CDM for DRM titles
 
+### [Popcornflix](plugin.video.popcornflix/) *(unofficial)*
+Popcornflix's free movies and TV shows in Kodi -- no account needed. A rebuild of the Kodi-repository add-on (7.0.0, by t1m), kept here so it can be maintained as the site changes.
+
+**What was wrong:** Popcornflix left the `api.unreel.me` API the old add-on was written for -- every one of its calls (menu, shows, episodes, movies, play URL) now answers HTTP 404, so nothing in it worked. popcornflix.com now runs on Future Today's platform, the same backend as Fawesome and iFood.tv, so the add-on is rebuilt on that shared code with Popcornflix's site id, verified against the live service from GitHub's runners.
+
+- Home, Movies and TV shows with their rows, shows by season, search and My List
+- Clear HLS through InputStream Adaptive, with subtitles; Skip intro and a Next episode countdown (Skip Buttons)
+
+**Known limits:** US-centric; Popcornflix's ads are not played. See the [addon README](plugin.video.popcornflix/README.md).
+
+**Requirements:** Kodi 20+, InputStream Adaptive
+
 ### [TubiTV](plugin.video.tubitv/)
 Browse and watch Tubi — free, ad-supported films and TV shows — from inside Kodi. A fork of Lunatixz's addon, kept here so it can be maintained as Tubi changes its API.
 

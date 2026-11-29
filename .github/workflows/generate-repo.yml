@@ -80,6 +80,7 @@ jobs:
             'plugin.video.plexondemand',
             'plugin.video.fawesome',
             'plugin.video.ifoodtv',
+            'plugin.video.popcornflix',
             'plugin.program.steamlink',
             'plugin.video.frndlytv'
         ]
