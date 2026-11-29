@@ -380,6 +380,47 @@ Both live (`channel/live/<slug>`) and on-demand (`ads.contenttype=catchup`,
 served from `sr-vod-gen.akamaized.net`) come back through this same endpoint
 in this same shape.
 
+### `playerSettings`, and the markers that are not there
+
+A sixth key rides along on a programme's stream response, not seen in the
+earlier live captures:
+
+```json
+"playerSettings": [{"fieldCode": "startTime", "value": "1795923000000"}]
+```
+
+It is a `fieldCode`/`value` list rather than an object, so the service can
+presumably send more than one setting -- but `startTime` is the only code ever
+captured. Its value is **not** a playback offset: for `epg/play/3664100` it is
+`1795923000000`, byte-identical to the `pageAttributes.startTime` the airing's
+own card carries in the same capture, whose `endTime` (`1795924800000`) is
+exactly `totalDurationInMillis` later. It is the airing's scheduled start in
+epoch milliseconds, echoed back. Where the viewer had got to is a different
+field -- `streamStatus.seekPositionInMillis`, 1674375 in that same response --
+and that is the one the add-on resumes from. `playerSettings` is read by
+nothing here, because nothing it says is not said better elsewhere.
+
+What is worth stating plainly, since it decides a feature: **the service
+sends no skip markers.** The full key set of a programme's stream response is
+`analyticsInfo`, `count`, `playerSettings`, `sessionInfo`, `streamStatus` and
+`streams`, and the only time-valued field anywhere in it is that resume
+position. There is no intro start or end, no credits or outro time, no
+cue-point or chapter list, under any spelling. Searching the capture corpus
+for those words finds only `display.markers` -- the card badges ("On Now",
+"Coming Soon") and the Continue Watching `seek` fraction -- which are listing
+decoration, not playback markers. The one thing not inspected is the web
+player's own JavaScript bundle -- the captures are of an already-loaded
+single-page app, so no bundle request appears in them. A bundle could only
+reveal a field the API never sent, though; it cannot add data to a response.
+
+So "Skip Intro" and "Skip Credits" buttons cannot be built against this API:
+there is nothing to anchor them to, and a fixed guess (skip 90 seconds at the
+start) would be a guess. Audio-fingerprinting or thumbnail-diffing the stream
+to find the boundaries is not a protocol question and is not attempted. What
+*is* possible, and is built, is skipping the gap between episodes: see
+[Up next](#up-next) -- the service answers what follows, so that one is its
+word rather than ours.
+
 ### `streams` is one entry per DRM system, and order is not a promise
 
 `streamType` names the **DRM system**, never the container. The five captured
