@@ -133,12 +133,21 @@ def check_play(name, query):
     li = res.get("li")
     ok, detail = False, "not resolved"
     if res.get("resolved") and li is not None and li.path:
-        r = requests.get(li.path, timeout=20, headers={"User-Agent": "Mozilla/5.0"})
+        # Request exactly what Kodi would: only the headers the add-on handed
+        # InputStream Adaptive, and no cookies of our own.
+        hdr = dict(urllib.parse.parse_qsl(li.props.get("inputstream.adaptive.manifest_headers", "")))
+        hdr.setdefault("User-Agent", "Mozilla/5.0")
+        r = requests.get(li.path, timeout=20, headers=hdr)
         var = [l for l in r.text.splitlines() if l and not l.startswith("#")]
         segs = 0
         if var:
-            vr = requests.get(urllib.parse.urljoin(r.url, var[0]), timeout=20, headers={"User-Agent": "Mozilla/5.0"})
+            shdr = dict(urllib.parse.parse_qsl(li.props.get("inputstream.adaptive.stream_headers", ""))) or hdr
+            vr = requests.get(urllib.parse.urljoin(r.url, var[0]), timeout=20, headers=shdr)
             segs = vr.text.count("#EXTINF")
+            if segs:
+                seg = next(l for l in vr.text.splitlines() if l and not l.startswith("#"))
+                sr = requests.get(urllib.parse.urljoin(vr.url, seg), timeout=20, headers=shdr, stream=True)
+                segs = segs if sr.status_code == 200 else 0
         ok = r.status_code == 200 and r.text.startswith("#EXTM3U") and segs > 0
         detail = "%s variants=%d segs=%d isa=%s %s" % (r.status_code, r.text.count("#EXT-X-STREAM-INF"), segs,
                                                        li.props.get("inputstream"), li.path.split("?")[0][-60:])

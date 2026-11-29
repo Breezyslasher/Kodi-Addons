@@ -107,13 +107,19 @@ def live(api):
     end("videos", cache=False)
 
 
-def resolve(url, title=""):
+def resolve(url, headers=None, title=""):
+    hdr = "&".join("%s=%s" % (k, urllib.parse.quote(v, safe="")) for k, v in (headers or {}).items())
     li = xbmcgui.ListItem(title, path=url, offscreen=True)
     li.setMimeType("application/vnd.apple.mpegurl")
     li.setContentLookup(False)
     if ku.get_setting_bool("use_isa", True):
         li.setProperty("inputstream", "inputstream.adaptive")
         li.setProperty("inputstream.adaptive.manifest_type", "hls")  # ignored on ISA 21+
+        if hdr:
+            li.setProperty("inputstream.adaptive.manifest_headers", hdr)
+            li.setProperty("inputstream.adaptive.stream_headers", hdr)
+    elif hdr:
+        li.setPath(url + "|" + hdr)
     ku.log("play %s" % url.split("?")[0])
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
@@ -132,7 +138,8 @@ def router(paramstring):
         elif action == "live":
             live(api)
         elif action == "play":
-            resolve(api.stream(params["id"])[0])
+            url, _media, headers = api.stream(params["id"])
+            resolve(url, headers)
         elif action == "play_live":
             resolve(api.live_url(params["id"]))
     except (ApiError, Exception) as exc:  # noqa: BLE001  surface, don't crash Kodi

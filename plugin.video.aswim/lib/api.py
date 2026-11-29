@@ -178,15 +178,30 @@ class AdultSwim(object):
             var = [l for l in r.text.splitlines() if l and not l.startswith("#")]
             if not var or "#EXT-X-STREAM-INF" not in r.text:
                 return "#EXTINF" in r.text
-            v = self.s.get(urllib.parse.urljoin(r.url, var[0]), timeout=15)
+            # Fetch the variant the way Kodi will: only the headers we hand it.
+            v = requests.get(urllib.parse.urljoin(r.url, var[0]), headers=self.play_headers(url), timeout=15)
             return v.status_code == 200 and "#EXTINF" in v.text and "SAMPLE-AES" not in v.text
         except requests.RequestException as exc:
             self.log("stream check %s: %s" % (url.split("?")[0], exc))
             return False
 
+    def play_headers(self, url):
+        """Headers the player must send: the UA, and the CDN's hdntl cookie.
+
+        The master playlist sets an Akamai 'hdntl' cookie and the variant
+        playlists are empty without it, so it is handed to Kodi explicitly
+        rather than trusting the player to keep cookies between requests.
+        """
+        host = urllib.parse.urlsplit(url).hostname or ""
+        jar = [c for c in self.s.cookies if host.endswith((c.domain or "").lstrip("."))]
+        headers = {"User-Agent": UA}
+        if jar:
+            headers["Cookie"] = "; ".join("%s=%s" % (c.name, c.value) for c in jar)
+        return headers
+
     def stream(self, video_id):
-        """(playlist url, media JSON) for a free episode: the first variant
-        that actually plays, warnermediacdn.com copies first."""
+        """(playlist url, media JSON, headers) for a free episode: the first
+        variant that actually plays, warnermediacdn.com copies first."""
         mid = self.media_id(video_id)
         j = self.media(mid)
         variants = ((j.get("media") or {}).get("desktop") or {})
@@ -202,7 +217,7 @@ class AdultSwim(object):
             tried.add(raw)
             url = self._signed(e, mid)
             if self._plays(url):
-                return url, j
+                return url, j, self.play_headers(url)
             self.log("stream %s does not play; trying the next" % raw)
         raise ApiError("no playable stream for media %s" % mid)
 
