@@ -11,7 +11,9 @@ import xbmc
 import xbmcgui
 import xbmcplugin
 
+from lib import iptv
 from lib import kodiutils as ku
+from lib.live import LiveApi, LiveError, now_on
 from lib.api import (FawesomeApi, FawesomeError, is_episode, kind, skip_markers, stream_for,
                      subtitle_tracks)
 
@@ -39,6 +41,11 @@ def device_id():
         dev = str(uuid.uuid4())
         ku.set_setting("device_id", dev)
     return dev
+
+
+def get_live():
+    log = ku.log if ku.get_setting_bool("debug_log") else (lambda m: None)
+    return LiveApi(device_id(), cache_dir=ku.profile_dir(), log=log)
 
 
 def get_api():
@@ -191,6 +198,9 @@ def end(content="videos", cache=True):
 # -- routes -------------------------------------------------------------------
 
 def root(api):
+    li = xbmcgui.ListItem(ku.localize(32130), offscreen=True)
+    li.setArt({"icon": "DefaultTVShows.png"})
+    xbmcplugin.addDirectoryItem(HANDLE, url_for(action="live"), li, True)
     for sec in api.sections():
         if sec["name"].strip().lower() in SKIP_SECTIONS:
             continue
@@ -203,6 +213,74 @@ def root(api):
     li.setArt({"icon": "DefaultAddonsSearch.png"})
     xbmcplugin.addDirectoryItem(HANDLE, url_for(action="search"), li, True)
     end("files")
+
+
+def live_channels(live, genre=None):
+    """The live line-up: first the genres, then a genre's channels (genre
+    "all" lists every channel)."""
+    lineup = live.lineup()
+    if genre is None:
+        li = xbmcgui.ListItem(ku.localize(32131), offscreen=True)
+        li.setArt({"icon": "DefaultTVShows.png"})
+        xbmcplugin.addDirectoryItem(HANDLE, url_for(action="live", genre="all"), li, True)
+        genres = sorted(set(ch["genre"] for ch in lineup if ch.get("genre")))
+        for g in genres:
+            n = sum(1 for ch in lineup if ch.get("genre") == g)
+            li = xbmcgui.ListItem("%s (%d)" % (g, n), offscreen=True)
+            li.setArt({"icon": "DefaultGenre.png"})
+            xbmcplugin.addDirectoryItem(HANDLE, url_for(action="live", genre=g), li, True)
+        return end("files")
+    for ch in lineup:
+        if genre != "all" and ch.get("genre") != genre:
+            continue
+        li = xbmcgui.ListItem(ch["name"], offscreen=True)
+        li.setArt({"icon": ch.get("logo"), "thumb": ch.get("logo"), "poster": ch.get("logo"),
+                   "fanart": ch.get("fanart") or ch.get("logo")})
+        tag = li.getVideoInfoTag()
+        tag.setMediaType("video")
+        tag.setTitle(ch["name"])
+        tag.setPlot(ch.get("description") or "")
+        if ch.get("genre"):
+            tag.setGenres([ch["genre"]])
+        li.setProperty("IsPlayable", "true")
+        xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play_live", id=ch["id"]), li, False)
+    end("videos", cache=False)
+
+
+def play_live(live, cid):
+    ch = live.channel(cid)
+    url = live.stream(ch)
+    title = ch["name"]
+    plot = ch.get("description") or ""
+    try:
+        cur = now_on(live.guide(ch))
+    except Exception as exc:  # noqa: BLE001  the guide is a nicety
+        ku.log("live guide %s: %r" % (cid, exc))
+        cur = None
+    if cur:
+        title = "%s - %s" % (ch["name"], cur["title"])
+        plot = cur.get("description") or plot
+    li = xbmcgui.ListItem(title, path=url, offscreen=True)
+    li.setArt({"icon": ch.get("logo"), "thumb": ch.get("logo"), "fanart": ch.get("fanart") or ch.get("logo")})
+    tag = li.getVideoInfoTag()
+    tag.setMediaType("video")
+    tag.setTitle(title)
+    tag.setPlot(plot)
+    li.setMimeType("application/vnd.apple.mpegurl")
+    li.setContentLookup(False)
+    headers = "User-Agent=" + urllib.parse.quote(live.s.headers["User-Agent"])
+    if ku.get_setting_bool("use_isa", True):
+        li.setProperty("inputstream", "inputstream.adaptive")
+        li.setProperty("inputstream.adaptive.manifest_type", "hls")  # ignored on ISA 21+
+        li.setProperty("inputstream.adaptive.manifest_headers", headers)
+        li.setProperty("inputstream.adaptive.stream_headers", headers)
+    else:
+        li.setPath(url + "|" + headers)
+    # A live channel is not the hand-off's title: clear it so the Skip
+    # Buttons service never offers anything here.
+    xbmcgui.Window(10000).clearProperty(PLAYING_PROP)
+    ku.log("play live %s %s" % (cid, url))
+    xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
 
 def section(api, parent):
@@ -402,12 +480,16 @@ def reset_device():
 
 def main():
     params = dict(urllib.parse.parse_qsl(sys.argv[2][1:] if len(sys.argv) > 2 else ""))
+    # IPTV Manager calls /iptv/channels and /iptv/epg with ?port=N and wants
+    # the answer on that socket, not a directory listing.
+    if iptv.handle(sys.argv[0] if sys.argv else "", params.get("port"), get_live(), log=ku.log):
+        return
     action = params.get("action")
     if action == "reset_device":
         return reset_device()
     # queue_add / queue_remove are invoked via RunPlugin (no directory handle),
     # so they must not end a directory; the rest build one under HANDLE.
-    directory = action in (None, "section", "open", "search", "mylist")
+    directory = action in (None, "section", "open", "search", "mylist", "live")
     api = get_api()
     try:
         page = int(params.get("page") or 0)
@@ -423,14 +505,18 @@ def main():
             mylist(api)
         elif action == "play":
             play(api, params["nid"])
+        elif action == "live":
+            live_channels(get_live(), params.get("genre"))
+        elif action == "play_live":
+            play_live(get_live(), params["id"])
         elif action in ("queue_add", "queue_remove"):
             queue_change(api, params["nid"], add=action == "queue_add")
         else:
             ku.log_error("unknown action %r" % action)
-    except (FawesomeError, Exception) as exc:  # noqa: BLE001  surface, don't crash Kodi
+    except (FawesomeError, LiveError, Exception) as exc:  # noqa: BLE001  surface, don't crash Kodi
         ku.log_error("%s failed: %r" % (action or "root", exc))
         ku.notify(ku.localize(32113), icon=xbmcgui.NOTIFICATION_ERROR)
-        if action == "play":
+        if action in ("play", "play_live"):
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
         elif directory:
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)

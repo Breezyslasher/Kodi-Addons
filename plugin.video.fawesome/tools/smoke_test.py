@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import types
 import urllib.parse
 
@@ -311,6 +312,88 @@ if tz:
         print("NOTE  Tarzan seasons not as expected; season-boundary check skipped")
 else:
     print("NOTE  Tarzan not found; season-boundary check skipped")
+
+# Live TV: the app's line-up, a channel that plays, and IPTV Manager's two
+# documents over a real local socket (as IPTV Manager would read them).
+import socket  # noqa: E402
+import threading  # noqa: E402
+from lib import iptv  # noqa: E402
+
+genres = step("Live TV genres", run("action=live"))
+allch = step("Live TV all channels", run("action=live&genre=all"))
+if len(allch) < 50:
+    print("FAIL  Live TV lists only %d channels" % len(allch))
+    failures.append("live lineup size")
+played = 0
+for u, li, _ in allch[:12]:
+    if played >= 3:
+        break
+    res = run(q(u))
+    lli = res.get("li")
+    ok = bool(res.get("resolved")) and lli is not None and lli.path.startswith("http")
+    head = b""
+    if ok:
+        import requests
+        r = requests.get(lli.path.split("|", 1)[0], timeout=20, headers={"User-Agent": "okhttp/4.9.2"})
+        head = r.content[:7]
+        ok = r.status_code == 200 and head.startswith(b"#EXTM3U") and b"#EXT-X-KEY" not in r.content
+    print("%s  live play %-24s %s %s" % ("OK  " if ok else "FAIL", li.label[:24], head,
+                                         lli.path[:70] if lli is not None else "not resolved"))
+    if not ok:
+        failures.append("live play " + li.label[:20])
+    played += 1
+
+
+def iptv_call(route, live):
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port, got = srv.getsockname()[1], []
+
+    def serve():
+        conn, _ = srv.accept()
+        buf = b""
+        while True:
+            chunk = conn.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+        got.append(buf)
+        conn.close()
+
+    t = threading.Thread(target=serve)
+    t.start()
+    handled = iptv.handle("plugin://plugin.video.fawesome" + route, str(port), live, log=lambda m: LOG.append(m))
+    t.join(120)
+    srv.close()
+    return handled, json.loads(got[0].decode("utf-8")) if got else {}
+
+
+live = default.get_live()
+handled, doc = iptv_call("/iptv/channels", live)
+streams = doc.get("streams") or []
+ok = handled and len(streams) == len(allch) and all(x.get("stream", "").startswith("plugin://") for x in streams)
+print("%s  IPTV channels                 %d streams, e.g. %s" % ("OK  " if ok else "FAIL", len(streams),
+                                                             streams[0] if streams else None))
+if not ok:
+    failures.append("iptv channels")
+# The full guide is one request per channel; check it on a slice.
+import types as _types  # noqa: E402
+few = _types.SimpleNamespace(lineup=lambda: live.lineup()[:6], guide=live.guide)
+handled, doc = iptv_call("/iptv/epg", few)
+guide = doc.get("epg") or {}
+n = sum(len(v) for v in guide.values())
+now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+on_now = sum(1 for v in guide.values() if any(p["start"] <= now < p["stop"] for p in v))
+ok = handled and len(guide) == 6 and n > 0 and on_now >= 3
+first = next((v[0] for v in guide.values() if v), None)
+print("%s  IPTV EPG (6 channels)         %d programmes, %d channels on now, e.g. %s" % (
+    "OK  " if ok else "FAIL", n, on_now, json.dumps(first)[:160]))
+if not ok:
+    failures.append("iptv epg")
+if iptv.handle("plugin://plugin.video.fawesome/", "1", live):
+    print("FAIL  IPTV handler claimed the root route")
+    failures.append("iptv route")
 
 found = step("search 'love'", run("action=search&q=love"))
 page2 = [u for u, li, f in found if "page=" in u]
