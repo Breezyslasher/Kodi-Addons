@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.program.steamlink" name="Steamlink" version="0.2.0" provider-name="meekys, Breezyslasher">
+<addon id="plugin.program.steamlink" name="Steamlink" version="0.2.2" provider-name="meekys, Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="service.system.docker" optional="false" version="9.80.11.133"/>
@@ -22,6 +22,11 @@
         <website>https://github.com/meekys/plugin.program.steamlink</website>
         <source>https://github.com/meekys/plugin.program.steamlink</source>
         <news>
+v0.2.2
+- Exit hotkey settings: turn the keyboard hotkey off, pick another gamepad combination (or Off) and how long to hold it
+- Fixed settings.xml (a stray closing tag could stop Kodi loading the add-on settings)
+v0.2.1
+- x86_64: exit hotkey, since the desktop Steam Link has no Exit button - Ctrl+Alt+Backspace, or hold L1+R1+Select+Start for one second
 v0.2.0
 - Fixed: LibreELEC x86_64 (Generic) - it pulled the ARM Raspberry Pi OS image, which cannot run there
 - x86_64 now runs the Flathub Steam Link in a Debian container, on a kiosk Wayland compositor (cage) over DRM/KMS
