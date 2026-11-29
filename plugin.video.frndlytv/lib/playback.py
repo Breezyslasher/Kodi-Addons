@@ -346,6 +346,10 @@ def _remember(response, path, from_start=False):
         "poll_key": info.get("streamPollKey") or "",
         "poll_interval_ms": info.get("pollIntervalInMillis") or 0,
         "from_start": bool(from_start),
+        # Whether anything should follow this when it ends. A live channel
+        # has no "next", and asking for one on a channel that never ends
+        # would be asking a question the service was not posed.
+        "is_live": _is_live(response, path),
         # What the progress reporter needs, so it does not have to repeat the
         # stream call. dataKey is the analytics id verbatim: the capture's
         # meta_id and its analyticsInfo.dataKey are the same string.

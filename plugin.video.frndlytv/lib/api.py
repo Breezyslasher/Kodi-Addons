@@ -998,6 +998,32 @@ class Api(object):
         body = self.get("/service/api/v2/page/stream", params)
         return body.get("response") or {}
 
+    def poll_session(self, poll_key):
+        """Tell the service this stream is still being watched.
+
+        The web player posts this every ``pollIntervalInMillis`` (180000, so
+        every three minutes) for as long as playback runs, in the same
+        multipart shape as the release below:
+
+            POST /service/api/v1/stream/poll
+            Content-Type: multipart/form-data
+            poll_key=<sessionInfo.streamPollKey>
+            -> {"response": {"message": "continue streaming."},
+                "status": true}
+
+        It carries the ordinary session headers and nothing else. What the
+        service does to a stream that stops polling is not captured -- the
+        one captured poll was answered "continue streaming." -- so this is
+        sent to keep the slot alive, and a failure is logged rather than
+        treated as a reason to stop playing.
+        """
+        if not poll_key:
+            return ""
+        body = self._call("POST", API_BASE() + "/service/api/v1/stream/poll",
+                          files={"poll_key": (None, poll_key)})
+        said = ((body.get("response") or {}).get("message") or "").strip()
+        return said
+
     def end_session(self, poll_key):
         """Give a stream slot back.
 

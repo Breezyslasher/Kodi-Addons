@@ -15,13 +15,40 @@ import time
 
 import xbmc
 
-from lib import api, auth, kodiutils, playback, progress
+from lib import api, auth, kodiutils, parse, playback, progress
 
 # How long to let the player settle before believing its clock,
 # and how many times to look. Kept short: this is a log line, and
 # nothing else waits on it.
 WHERE_TRIES = 5
 WHERE_WAIT = 1
+
+
+class Player(xbmc.Player):
+    """The playing player, and whether the last play reached its end.
+
+    Kodi gives "it finished" and "the viewer stopped it" as two different
+    callbacks, and nothing a Monitor polls can tell them apart afterwards --
+    both simply leave isPlayingVideo() false. Autoplay has to know which it
+    was: starting the next episode because someone pressed stop is the one
+    behaviour that would make the feature worth turning off.
+    """
+
+    def __init__(self):
+        super(Player, self).__init__()
+        self.ended = False
+
+    def onAVStarted(self):
+        self.ended = False
+
+    def onPlayBackEnded(self):
+        self.ended = True
+
+    def onPlayBackStopped(self):
+        self.ended = False
+
+    def onPlayBackError(self):
+        self.ended = False
 
 
 class Service(xbmc.Monitor):
@@ -32,10 +59,13 @@ class Service(xbmc.Monitor):
         self._paused = False
         self._last_position = None
         self._next_report = 0.0
+        self._next_poll = 0.0
+        self._poll_every = 0.0
+        self._context = {}
 
     def run(self):
         kodiutils.log("service starting; %s" % kodiutils.platform())
-        player = xbmc.Player()
+        player = Player()
         while not self.abortRequested():
             try:
                 self._tick(player)
@@ -45,7 +75,9 @@ class Service(xbmc.Monitor):
                 kodiutils.log_error("service tick failed: %s" % exc)
             if self.waitForAbort(2):
                 break
-        # Kodi closing mid-stream still leaves a slot held.
+        # Kodi closing mid-stream still leaves a slot held. Nothing follows
+        # it: the player is going away, and PlayMedia into a closing Kodi is
+        # at best ignored.
         self._release()
         kodiutils.log("service stopping")
 
@@ -59,12 +91,96 @@ class Service(xbmc.Monitor):
                     self._playing_key = key
                     kodiutils.log("holding a stream slot for %s"
                                   % (context.get("path") or "?"))
+                    self._context = context
+                    self._begin_polling(context)
                     self._begin_reporting(context)
                     self._report_position(player, context)
             else:
+                self._keep_alive()
                 self._follow(player)
         elif self._playing_key:
-            self._release()
+            self._release(player)
+
+    # -- what comes next ----------------------------------------------------
+
+    def _play_next(self, context):
+        """Start whatever the service says follows this, if anything.
+
+        The web player asks the same question during playback, naming what
+        is playing:
+
+            GET /service/api/v2/next/videos?path=<playing path>&count=1
+
+        so the next episode is the service's answer rather than something
+        worked out from season listings and S/E numbers -- which matters for
+        an episode reached from the guide or a recording, where there is no
+        series page to walk.
+
+        Live is excluded: a channel does not end, and the one time it looks
+        like it has is when something went wrong.
+        """
+        path = (context or {}).get("path") or ""
+        if not path or context.get("is_live"):
+            return
+        if not kodiutils.get_setting_bool("autoplay_next", True):
+            return
+        client = api.Api()
+        try:
+            cards = client.next_videos(path, count=1)
+        except (api.ApiError, auth.AuthError) as exc:
+            kodiutils.log("could not ask what follows %s: %s" % (path, exc))
+            return
+        if not cards:
+            kodiutils.log("nothing follows %s" % path)
+            return
+
+        item = parse.card(cards[0], client)
+        nxt = item.get("path") or ""
+        if not nxt or not item.get("playable"):
+            kodiutils.log("what follows %s is not playable: %r"
+                          % (path, nxt or "no path"))
+            return
+        label = item.get("episode_title") or item.get("title") or ""
+        kodiutils.log("playing next: %s (%s)" % (label or "?", nxt))
+        xbmc.executebuiltin("PlayMedia(%s)" % kodiutils.play_url(nxt, label))
+
+    # -- keeping the slot alive ---------------------------------------------
+
+    def _begin_polling(self, context):
+        """Start the keepalive clock for the play that has just begun.
+
+        The stream response carries its own cadence in
+        ``sessionInfo.pollIntervalInMillis``; the captured value is 180000,
+        and the web player polls on exactly that. It is read from the
+        context rather than hard-coded, so a stream that asks for a
+        different rate gets it.
+        """
+        interval = int(context.get("poll_interval_ms") or 0) / 1000.0
+        self._poll_every = interval if interval > 0 else 0.0
+        # The web player's first poll comes one interval in, not at once:
+        # the stream request has just established the session.
+        self._next_poll = time.time() + self._poll_every if self._poll_every else 0.0
+        if not self._poll_every:
+            kodiutils.log("no poll interval for this stream; not polling")
+
+    def _keep_alive(self):
+        """Post the poll key when its interval is up. Never raises."""
+        if not self._poll_every or not self._playing_key:
+            return
+        now = time.time()
+        if now < self._next_poll:
+            return
+        self._next_poll = now + self._poll_every
+        try:
+            said = api.Api().poll_session(self._playing_key)
+        except (api.ApiError, auth.AuthError) as exc:
+            # Nothing to do about it: the stream is already playing, and the
+            # service has no way to renew a slot the backend has reclaimed.
+            # Said out loud because it is the first thing to look at if a
+            # long play dies partway through.
+            kodiutils.log("stream keepalive refused: %s" % exc)
+            return
+        kodiutils.log("stream keepalive: %s" % (said or "no message"))
 
     # -- reporting progress ------------------------------------------------
 
@@ -180,8 +296,11 @@ class Service(xbmc.Monitor):
         kodiutils.log("the player did not report a usable position "
                       "(%s of %s); not reporting one" % (where, total))
 
-    def _release(self):
+    def _release(self, player=None):
         self._end_reporting()
+        self._poll_every = 0.0
+        self._next_poll = 0.0
+        context, self._context = self._context, {}
         key, self._playing_key = self._playing_key, ""
         if not key:
             return
@@ -192,6 +311,12 @@ class Service(xbmc.Monitor):
             # reaped server-side, and a slot left behind times out on its own.
             kodiutils.log("could not release the stream slot: %s" % exc)
         kodiutils.delete_file(playback.CONTEXT_FILE)
+        # Only now, with the slot given back, is it safe to start another:
+        # the account's concurrent-stream count is what this service exists
+        # to protect, and an autoplay that jumped the queue would spend the
+        # very slot it is about to need.
+        if player is not None and getattr(player, "ended", False):
+            self._play_next(context)
 
 
 def _is_paused():

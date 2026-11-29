@@ -77,6 +77,11 @@
 					<default>true</default>
 					<control type="toggle"/>
 				</setting>
+				<setting id="autoplay_next" type="boolean" label="30050" help="30051">
+					<level>0</level>
+					<default>true</default>
+					<control type="toggle"/>
+				</setting>
 			</group>
 		</category>
 		<category id="integration" label="30020">

@@ -568,12 +568,31 @@ A client that never posts the teardown locks the account out of its own
 subscription after a few plays, which is why this addon runs a background
 service purely to send it when playback stops.
 
-**Not known:** `sessionInfo.pollIntervalInMillis` is 180000, which implies a
-keepalive every three minutes, but **no poll endpoint appears in any capture or
-in the JavaScript that was captured** — the only uses of `streamPollKey` in the
-bundle are the teardown above and the active-sessions list. The player chunk
-that would do the polling was not in the capture. The addon therefore does not
-poll, and a long unattended stream may be reaped server-side.
+### The keepalive
+
+`sessionInfo.pollIntervalInMillis` is 180000, and the web player does poll on
+exactly that, in the same multipart shape as the teardown:
+
+```
+POST /service/api/v1/stream/poll            (multipart form: poll_key=<streamPollKey>)
+→ {"response": {"message": "continue streaming."}, "status": true}
+```
+
+It carries the ordinary session headers (`box-id`, `session-id`,
+`tenant-code`) and nothing else. This went unseen for a long time because the
+player chunk that sends it was not in any early capture; it was finally caught
+in a mid-playback capture of a VOD title, one poll in a 52-second window.
+
+The addon polls on the interval the stream itself names, starting one interval
+in rather than at once — the `page/stream` call has only just established the
+session. A refusal is logged and playback carries on: by then the stream is
+already running, and nothing the client can send will renew a slot the backend
+has reclaimed.
+
+**Not known:** what the service does to a stream that stops polling. The one
+captured poll was answered "continue streaming."; no capture shows the other
+answer, so the addon treats polling as housekeeping rather than as something
+whose failure should stop a play.
 
 ## Why a stream plays at 288p, and what actually fixes it
 
@@ -1014,13 +1033,13 @@ player with devtools open on the Network tab and "Preserve log" ticked.
 
 | # | Missing | How to capture it |
 |---|---------|-------------------|
-| 1 | **Stream keepalive** — whether anything polls with `streamPollKey` | Play a channel and **leave it running for 6+ minutes** with devtools open. `pollIntervalInMillis` is 180000, implying a call every 3 minutes that has never been seen. |
-| 2 | **A lapsed session** — what the API answers with once a session expires | Sign in, leave the tab idle for hours, then click around. This is the one behaviour the addon's re-authentication is written against without evidence. |
-| 3 | **Whether the service ever says a title is recording** | Record a film, then reload its page and its card's row. The booking call and its cancellation are both captured, but nothing in any capture reports the resulting state back on a plain catalogue card, which is why the addon keeps its own note. |
-| 4 | **`section/live_now_home`** — how many channels it returns for a given `count` | On Home, click **View All** on the "Live Now" row. Only the 25 the home page embeds have been seen. Lower priority now that Home no longer depends on it. |
-| 5 | **A `/carousels/…` view-all** | Open a Home row whose `viewAllTargetPath` starts with `/carousels/`. Nothing captured fetches one, so the addon leaves those rows without a view-all folder. |
+| 1 | **A lapsed session** — what the API answers with once a session expires | Sign in, leave the tab idle for hours, then click around. This is the one behaviour the addon's re-authentication is written against without evidence. |
+| 2 | **Whether the service ever says a title is recording** | Record a film, then reload its page and its card's row. The booking call and its cancellation are both captured, but nothing in any capture reports the resulting state back on a plain catalogue card, which is why the addon keeps its own note. |
+| 3 | **`section/live_now_home`** — how many channels it returns for a given `count` | On Home, click **View All** on the "Live Now" row. Only the 25 the home page embeds have been seen. Lower priority now that Home no longer depends on it. |
+| 4 | **A `/carousels/…` view-all** | Open a Home row whose `viewAllTargetPath` starts with `/carousels/`. Nothing captured fetches one, so the addon leaves those rows without a view-all folder. |
 
-Settled since this table was first written, and no longer missing: the series
+Settled since this table was first written, and no longer missing: the stream
+keepalive (`stream/poll` — see "The keepalive"); the series
 → season → episode chain through to playback; a channel the subscription
 excludes (see "A title the subscription does not include"); and recording a
 film, including cancelling it.

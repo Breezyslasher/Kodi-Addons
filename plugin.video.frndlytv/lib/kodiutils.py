@@ -61,6 +61,22 @@ def set_setting(setting_id, value):
         pass
 
 
+def play_url(path, label=""):
+    """The plugin url that plays a service path.
+
+    The service runs outside the plugin process, where ``sys.argv[0]`` is
+    not the plugin's base url, so it cannot use the listing code's builder.
+    The shape is the one default.py produces for a playable card, and the
+    label rides along because the player shows it before the stream
+    resolves.
+    """
+    from urllib.parse import urlencode
+    query = {"action": "play", "path": path}
+    if label:
+        query["label"] = label
+    return "plugin://%s/?%s" % (ADDON_ID, urlencode(query))
+
+
 def get_setting_bool(setting_id, default=False):
     value = get_setting(setting_id, "true" if default else "false")
     return str(value).lower() == "true"

@@ -144,3 +144,11 @@ msgstr ""
 msgctxt "#30036"
 msgid "Friendly TV sells extra channels on top of the base plan, and lists their titles alongside the rest. Off, they are left out of listings. A card says nothing about this -- only the title's own page does -- so this can only hide the ones whose page was fetched, which means it depends on \"Fetch full descriptions and cast\" and its cap."
 msgstr ""
+
+msgctxt "#30050"
+msgid "Play the next episode automatically"
+msgstr ""
+
+msgctxt "#30051"
+msgid "When something finishes, play whatever Friendly TV says comes after it. Only for on-demand titles, and only when playback reaches the end -- stopping it yourself stops there."
+msgstr ""
