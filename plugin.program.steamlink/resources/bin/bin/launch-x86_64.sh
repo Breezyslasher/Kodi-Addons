@@ -160,7 +160,10 @@ PULSE_CONFIG="$PULSE_DIR/steamlink.pa"
 } > "$PULSE_CONFIG"
 
 echo "Starting PulseAudio (device: ${AUDIO_DEVICE:-auto})"
-XDG_RUNTIME_DIR="$PULSE_DIR/runtime" pulseaudio -n -F "$PULSE_CONFIG" --exit-idle-time=-1 --daemonize=no --log-target=stderr --log-level=notice &
+# PulseAudio drops root's capabilities first, so it needs a home of its own
+# that it can write to (/data may belong to another uid).
+HOME="$PULSE_DIR/runtime" XDG_CONFIG_HOME="$PULSE_DIR/runtime" XDG_RUNTIME_DIR="$PULSE_DIR/runtime" \
+  pulseaudio -n -F "$PULSE_CONFIG" --exit-idle-time=-1 --daemonize=no --log-target=stderr --log-level=notice &
 PULSE_PID=$!
 
 cleanup() {
