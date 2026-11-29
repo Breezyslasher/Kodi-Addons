@@ -131,9 +131,20 @@ def assets(s):
     return found[:MAX_ASSETS]
 
 
+def site_code(body):
+    """Is this the site's own code, or a third-party library it bundles?
+
+    Worth telling apart: the JW Player bundle supports chapters generically,
+    which is the library's capability and not something Friendly TV sends. The
+    site's own code is the code that knows the service's API.
+    """
+    return ("revlet" in body) or ("frndlytv" in body)
+
+
 def grep(s, urls):
     print("\n== grepping %d asset(s) for marker fields ==" % len(urls))
     hits = {}
+    in_site_code = set()
     total = 0
     for url in urls:
         try:
@@ -142,12 +153,22 @@ def grep(s, urls):
             print("  ! %s: %s" % (url, exc))
             continue
         total += len(body)
+        mine = site_code(body)
         for needle in NEEDLES:
-            for i in [m.start() for m in re.finditer(re.escape(needle), body)]:
+            # Identifier boundaries, not a bare substring: searching for
+            # "outro" plainly matches the middle of "outrodRes" inside a
+            # minified string blob, which is how the first run of this probe
+            # talked itself into a hit that was not there.
+            pat = r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(needle)
+            for i in [m.start() for m in re.finditer(pat, body)]:
                 hits.setdefault(needle, [])
+                if mine:
+                    in_site_code.add(needle)
                 if len(hits[needle]) < 3:
                     ctx = " ".join(body[max(0, i - 150):i + 350].split())
-                    hits[needle].append((url.rsplit("/", 1)[-1], ctx))
+                    hits[needle].append(
+                        ("%s%s" % (url.rsplit("/", 1)[-1],
+                                   "" if mine else " [third-party]"), ctx))
     print("  fetched %.1f KB of JavaScript" % (total / 1024.0))
     print()
     for needle in NEEDLES:
@@ -158,7 +179,7 @@ def grep(s, urls):
         print("  [%s] %d shown" % (needle, len(got)))
         for name, ctx in got:
             print("      (%s) %s" % (name, ctx))
-    return hits
+    return hits, in_site_code
 
 
 def field_codes(s, urls):
@@ -203,24 +224,37 @@ def main():
     print("\n== assets ==")
     for u in urls:
         print("  " + u)
-    hits = grep(s, urls)
+    hits, in_site_code = grep(s, urls)
     field_codes(s, urls)
 
-    markers = [n for n in NEEDLES if n in hits
-               and n not in ("playerSettings", "fieldCode",
-                             "seekPositionInMillis", "streamPollKey",
-                             "upNext", "nextEpisode", "autoplayNext",
-                             "binge", "markerType", "chapter")]
+    # Only an intro/credits identifier counts here. The rest of NEEDLES are
+    # controls: fields the captures already show (so a hit on them proves the
+    # grep is reading player code), and the neighbouring features that are not
+    # skip markers -- Up Next, and the chapter support any JW Player build has.
+    CONTROLS = ("playerSettings", "fieldCode", "seekPositionInMillis",
+                "streamPollKey", "upNext", "nextEpisode", "autoplayNext",
+                "binge", "markerType", "chapter")
+    markers = [n for n in NEEDLES
+               if n in in_site_code and n not in CONTROLS]
+    elsewhere = [n for n in NEEDLES
+                 if n in hits and n not in in_site_code and n not in CONTROLS]
     print("\n== verdict ==")
     if markers:
-        print("  the player's code mentions: %s" % ", ".join(markers))
+        print("  the site's own code mentions: %s" % ", ".join(markers))
         print("  -> worth a credentialed API sweep to see which titles carry")
         print("     them; the captured page/stream for one programme did not.")
     else:
-        print("  no intro/credits/cue-point identifier appears in the player's")
+        print("  no intro/credits/cue-point identifier appears in the site's")
         print("  own code, which agrees with the captures: Friendly TV sends")
         print("  no skip markers. Skip Intro / Skip Credits cannot be built")
         print("  against this service without guessing at offsets.")
+        if elsewhere:
+            print("  (seen only in bundled third-party code, which says")
+            print("   nothing about the service: %s)" % ", ".join(elsewhere))
+    controls_seen = [n for n in CONTROLS if n in in_site_code]
+    print("  grep reached the site's own player code: %s"
+          % (", ".join(controls_seen) if controls_seen
+             else "NO -- treat the above as inconclusive"))
     print("\nDONE")
     return 0
 

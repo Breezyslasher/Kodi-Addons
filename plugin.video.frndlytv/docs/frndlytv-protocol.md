@@ -389,16 +389,41 @@ earlier live captures:
 "playerSettings": [{"fieldCode": "startTime", "value": "1795923000000"}]
 ```
 
-It is a `fieldCode`/`value` list rather than an object, so the service can
-presumably send more than one setting -- but `startTime` is the only code ever
-captured. Its value is **not** a playback offset: for `epg/play/3664100` it is
-`1795923000000`, byte-identical to the `pageAttributes.startTime` the airing's
-own card carries in the same capture, whose `endTime` (`1795924800000`) is
-exactly `totalDurationInMillis` later. It is the airing's scheduled start in
-epoch milliseconds, echoed back. Where the viewer had got to is a different
-field -- `streamStatus.seekPositionInMillis`, 1674375 in that same response --
-and that is the one the add-on resumes from. `playerSettings` is read by
-nothing here, because nothing it says is not said better elsewhere.
+It is a `fieldCode`/`value` list rather than an object, and `startTime` is the
+only code -- not merely the only one captured, but the only one the web
+player's own code knows (`tools/probe_markers.py` enumerates the `fieldCode`
+literals; `startTime` is the only one among them).
+
+Its value is the airing's scheduled start in epoch milliseconds, echoed back:
+for `epg/play/3664100` it is `1795923000000`, byte-identical to the
+`pageAttributes.startTime` the airing's own card carries in the same capture,
+whose `endTime` (`1795924800000`) is exactly `totalDurationInMillis` later.
+
+What it is *for* is start-over on a live channel, and the player uses it only
+there:
+
+```js
+for (let n of t.response.playerSettings)
+  if ("startTime" == n.fieldCode && this.sectionInfo.info.attributes.isLive) {
+    let t = Number(n.value / 1e3) - this.trackingBar.defaultStreamTime;
+    e.url = e.url + "&start=" + t + "&startTime=" + t;
+  }
+```
+
+So on a live stream it becomes a look-back offset appended to the manifest
+URL, gated on `attributes.isLive`; on an on-demand path the loop does nothing
+with it. That is why the add-on does not read it: it resumes from
+`streamStatus.seekPositionInMillis` (1674375 in that same response), which is
+the field the website resumes from too --
+
+```js
+if (e.streamStatus.seekPositionInMillis > 0 && !this.commonService.getStartOver())
+  this.jwPlayerObj.seek(e.streamStatus.seekPositionInMillis / 1e3), this.showStartOver = true;
+```
+
+-- and it does not implement live start-over. Should it ever, `startTime` is
+the field to use, and the two query parameters above are the shape to use it
+in.
 
 What is worth stating plainly, since it decides a feature: **the service
 sends no skip markers.** The full key set of a programme's stream response is
@@ -408,10 +433,37 @@ position. There is no intro start or end, no credits or outro time, no
 cue-point or chapter list, under any spelling. Searching the capture corpus
 for those words finds only `display.markers` -- the card badges ("On Now",
 "Coming Soon") and the Continue Watching `seek` fraction -- which are listing
-decoration, not playback markers. The one thing not inspected is the web
-player's own JavaScript bundle -- the captures are of an already-loaded
-single-page app, so no bundle request appears in them. A bundle could only
-reveal a field the API never sent, though; it cannot add data to a response.
+decoration, not playback markers.
+
+The web player's own JavaScript says the same thing, which is the stronger
+claim: a capture could only show that *this* programme carried no markers,
+whereas the player's code shows it was never written to read any.
+`tools/probe_markers.py` fetches the site's bundles on a GitHub runner (the
+cloud dev container cannot reach the host) and greps 11 MB of JavaScript for
+every spelling -- `introStart`, `introEnd`, `intro_st`, `intro_et`,
+`skipIntro`, `skip_intro`, `introDuration`, `introMarker`, `creditStart`,
+`creditsStart`, `endcredit`, `endCredit`, `skipCredits`, `creditMarker`,
+`outro`, `recap`, `skipRecap`, `cuePoint`, `cuepoint`, `playbackMarker`. Not
+one appears in the site's own code. The grep is known to have reached the
+right code because the fields the captures *do* show -- `playerSettings`,
+`fieldCode`, `seekPositionInMillis`, `streamPollKey` -- all hit in the same
+bundle.
+
+Two hits need discounting rather than dismissing. `chapter` appears, but only
+in the bundled JW Player library, where it is that library's generic playlist
+and event support (`"chapters"` among the allowed item properties) -- a
+capability of the player, carrying no Friendly TV data. And `markerType`
+appears in the site's code, reading exactly the values this document already
+lists:
+
+```js
+this.data.display.markers.forEach(t => { switch (t.markerType) {
+  case "rating": ... case "tag": ... case "badge": case "newMovie":
+  case "newEpisode": case "badgeV2": ... } })
+```
+
+-- plus `special`/`targetPlayerPage` and `badge`/`LIVE` for routing. Card
+decoration, as above.
 
 So "Skip Intro" and "Skip Credits" buttons cannot be built against this API:
 there is nothing to anchor them to, and a fixed guess (skip 90 seconds at the
@@ -629,6 +681,25 @@ in rather than at once — the `page/stream` call has only just established the
 session. A refusal is logged and playback carries on: by then the stream is
 already running, and nothing the client can send will renew a slot the backend
 has reclaimed.
+
+Confirmed on hardware over a seven-minute play (Kodi 21.3, a 27-minute VOD):
+
+```
+13:33:45.314  stream keepalive: continue streaming.
+13:36:45.851  stream keepalive: continue streaming.
+```
+
+Three minutes and half a second apart, both answered `continue streaming.`,
+with the slot held for the whole play.
+
+The teardown is the same key, and the website sends it from the player
+component's `ngOnDestroy`, which is what the addon's own release mirrors:
+
+```js
+endActiveStream(t, e) { var n = new FormData;
+  n.append("poll_key", t.streamPollKey);
+  this.dataManager.postNewFormData(... + "/service/api/v1/stream/session/end", n) }
+```
 
 **Not known:** what the service does to a stream that stops polling. The one
 captured poll was answered "continue streaming."; no capture shows the other
@@ -1409,6 +1480,23 @@ The web player asks this during playback, naming what is playing. Both
 captured calls ask for one; the cards are the ordinary card shape, and both
 captured answers parse — `epg/play/3488570` is followed by *Criminal Minds*,
 `video/play/vszuyoc` by the next episode of *Kevin Costner's The West*.
+
+How the website uses the answer, from its own code: it shows an Up Next card
+and starts a timer, then plays the first entry's `target.path`.
+
+```js
+startTimer() { this.sub = setTimeout(() => {
+  this.stopTimer(); this.showNextVideoTimer = false;
+  this.getPageData(this.nextVideosList[0].target.path); }, 4e3) }
+upNextVideo(t) { this.sub && this.stopTimer();
+  this.showNextVideoTimer = false; this.getPageData(t) }
+```
+
+So the delay is **four seconds**, and clicking the card just skips the wait.
+The add-on's autoplay is the same call and the same `target.path`, started
+from the service's `onPlayBackEnded` rather than from a countdown overlay; the
+four seconds are the website's presentation, not something the service
+requires.
 
 ## Trending: three carousels on the search surface
 
