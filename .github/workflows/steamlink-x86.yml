@@ -67,7 +67,10 @@ jobs:
           set +e
           docker exec steamlink flatpak info --system com.valvesoftware.SteamLink
           docker exec steamlink flatpak info --system --show-permissions com.valvesoftware.SteamLink
-          docker exec steamlink ps -eo pid,args
+          docker exec steamlink ps -eo pid,user,args
+          # Steam Link must have reached PulseAudio (the root daemon)
+          docker exec steamlink sh -c 'PULSE_SERVER=unix:/tmp/steamlink-pulse/socket/native runuser -u steamlink -- pactl info' \
+            || { echo "::error::PulseAudio not reachable for the steamlink user"; exit 1; }
           docker exec steamlink sh -c 'apt-get install -y --no-install-recommends grim >/dev/null && \
             XDG_RUNTIME_DIR=/tmp/steamlink-runtime WAYLAND_DISPLAY=wayland-0 grim /data/screenshot.png' \
             || echo "::warning::screenshot failed"
@@ -80,6 +83,11 @@ jobs:
           { echo '```'; tail -n 60 steamlink.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           # launch-x86_64.sh exits 0 when Steam Link was still running at the timeout.
           [ "$status" = "0" ] || { echo "::error::container exited with $status"; exit 1; }
+          # Steam Link itself must have started (its Qt UI logs the hardware it found)
+          grep -q '^Hardware: ' steamlink.log || { echo "::error::Steam Link UI did not start"; exit 1; }
+          if grep -q 'PulseAudio: Unable to connect' steamlink.log; then
+            echo "::error::Steam Link could not reach PulseAudio"; exit 1
+          fi
 
       - name: Upload log and screenshot
         if: always()

@@ -89,6 +89,13 @@ export XDG_RUNTIME_DIR=/tmp/steamlink-runtime
 rm -rf "$XDG_RUNTIME_DIR"
 mkdir -p -m 0700 "$XDG_RUNTIME_DIR/pulse"
 chown -R "$RUN_USER:$RUN_USER" "$XDG_RUNTIME_DIR"
+# PulseAudio runs as root and insists on owning its own dirs
+PULSE_DIR=/tmp/steamlink-pulse
+rm -rf "$PULSE_DIR"
+mkdir -p -m 0755 "$PULSE_DIR/socket"
+mkdir -p -m 0700 "$PULSE_DIR/runtime"
+export PULSE_SERVER="unix:$PULSE_DIR/socket/native"
+ln -s "$PULSE_DIR/socket/native" "$XDG_RUNTIME_DIR/pulse/native"
 
 if [ -n "$STEAMLINK_HEADLESS_TEST" ]; then
   export WLR_BACKENDS=headless
@@ -137,11 +144,11 @@ fi
 AUDIO_DEVICE="$(cat /data/.kodi-audio-device 2>/dev/null || true)"
 AUDIO_DEVICE="${AUDIO_DEVICE/#@:/plughw:}"
 
-PULSE_CONFIG="$XDG_RUNTIME_DIR/steamlink.pa"
+PULSE_CONFIG="$PULSE_DIR/steamlink.pa"
 {
   echo ".fail"
   # Runs as root, so let the Steam Link user in without a cookie
-  echo "load-module module-native-protocol-unix auth-anonymous=1 socket=$XDG_RUNTIME_DIR/pulse/native"
+  echo "load-module module-native-protocol-unix auth-anonymous=1 socket=$PULSE_DIR/socket/native"
   echo ".nofail"
   if [ -n "$AUDIO_DEVICE" ] && [ "$AUDIO_DEVICE" != "default" ]; then
     echo "load-module module-alsa-sink device=\"$AUDIO_DEVICE\" sink_name=kodi"
@@ -153,7 +160,7 @@ PULSE_CONFIG="$XDG_RUNTIME_DIR/steamlink.pa"
 } > "$PULSE_CONFIG"
 
 echo "Starting PulseAudio (device: ${AUDIO_DEVICE:-auto})"
-pulseaudio -n -F "$PULSE_CONFIG" --exit-idle-time=-1 --daemonize=no --log-target=stderr &
+XDG_RUNTIME_DIR="$PULSE_DIR/runtime" pulseaudio -n -F "$PULSE_CONFIG" --exit-idle-time=-1 --daemonize=no --log-target=stderr &
 PULSE_PID=$!
 
 cleanup() {
@@ -165,7 +172,8 @@ trap cleanup EXIT
 # --- Run --------------------------------------------------------------------
 # cage exits when Steam Link exits, which ends this container and lets run.sh
 # start Kodi again.
-USER_ENV=(HOME="$USER_HOME" USER="$RUN_USER" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR")
+USER_ENV=(HOME="$USER_HOME" USER="$RUN_USER" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"
+  PULSE_SERVER="$PULSE_SERVER" LANG=C.UTF-8)
 # Only pass what is set: an empty WLR_BACKENDS/LIBSEAT_BACKEND is an error.
 for var in LIBSEAT_BACKEND WLR_BACKENDS WLR_RENDERER WLR_LIBINPUT_NO_DEVICES; do
   if [ -n "${!var}" ]; then USER_ENV+=("$var=${!var}"); fi
