@@ -67,6 +67,13 @@ DOCKER_LAUNCH="${DOCKER_LAUNCH:-launch.sh}"
 # same output (x86_64 only; the Raspberry Pi path ignores it).
 echo "${KODI_AUDIO_DEVICE:-}" > "$ADDON_PROFILE_PATH/data/.kodi-audio-device"
 
+# Exit hotkey settings for the container (x86_64; see bin/exit-hotkey.py)
+{
+  echo "EXIT_KEYBOARD=${STEAMLINK_EXIT_KEYBOARD:-1}"
+  echo "EXIT_GAMEPAD=${STEAMLINK_EXIT_GAMEPAD:-l1r1}"
+  echo "EXIT_HOLD=${STEAMLINK_EXIT_HOLD:-1}"
+} > "$ADDON_PROFILE_PATH/data/.exit-hotkey"
+
 # A container created by an earlier version may use a different image (before
 # x86_64 support it always got the ARM Raspberry Pi OS image, which can never
 # run on x86_64) or entrypoint. Re-create it so it matches this platform.

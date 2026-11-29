@@ -28,6 +28,16 @@ def launch(addon):
     # Append addon path
     systemd_args.append(f'--setenv=ADDON_PROFILE_PATH="{get_addon_data_path()}"')
 
+    # Exit hotkey settings (x86_64 container, see resources/bin/bin/exit-hotkey.py)
+    try:
+        gamepad = ['off', 'l1r1', 'l3r3', 'selectstart'][addon.getSettingInt('exit_hotkey_gamepad')]
+        systemd_args.append('--setenv=STEAMLINK_EXIT_KEYBOARD={}'.format(
+            1 if addon.getSettingBool('exit_hotkey_keyboard') else 0))
+        systemd_args.append(f'--setenv=STEAMLINK_EXIT_GAMEPAD={gamepad}')
+        systemd_args.append('--setenv=STEAMLINK_EXIT_HOLD={}'.format(addon.getSettingInt('exit_hotkey_hold')))
+    except Exception as e:
+        xbmc.log(f'steamlink: could not read exit hotkey settings: {e}', xbmc.LOGWARNING)
+
     # Pass Kodi's ALSA output device so Steam Link plays on the same output
     # (used by the x86_64 container, which runs its own PulseAudio)
     try:
