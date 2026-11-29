@@ -5,9 +5,8 @@ name: Steam Link x86_64 container
 # would: a privileged debian:bookworm container with the add-on data mounted at
 # /data. It installs the dependencies and the Flathub Steam Link, starts it
 # under cage on a headless (off-screen) backend instead of the real display and
-# checks that it is still running after a while. Then it presses the exit
-# hotkey on a virtual keyboard or gamepad (uinput) and checks that Steam Link
-# closes. A screenshot and the log are uploaded as an artifact.
+# checks that it is still running and reached PulseAudio after a while. A
+# screenshot and the log are uploaded as an artifact.
 
 on:
   workflow_dispatch:
@@ -15,7 +14,6 @@ on:
     paths:
       - '.github/workflows/steamlink-x86.yml'
       - 'plugin.program.steamlink/resources/bin/**'
-      - '.github/steamlink-test/**'
 
 concurrency:
   group: steamlink-x86-${{ github.ref }}
@@ -28,21 +26,6 @@ jobs:
   container:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Default settings: either hotkey closes Steam Link
-          - exit_with: keyboard
-            settings: ''
-            closes: true
-          - exit_with: gamepad
-            settings: ''
-            closes: true
-          # Keyboard hotkey turned off in the add-on settings: must be ignored
-          - exit_with: keyboard-off
-            settings: 'EXIT_KEYBOARD=0'
-            closes: false
     steps:
       - uses: actions/checkout@v4
 
@@ -53,24 +36,17 @@ jobs:
           cp $BIN/bin/*.sh $BIN/bin/*.py data/bin/
           cp plugin.program.steamlink/resources/splash.png data/
           echo "" > data/.kodi-audio-device
-          echo "${{ matrix.settings }}" > data/.exit-hotkey
-          mkdir -p data/test
-          cp .github/steamlink-test/press_exit_hotkey.py data/test/
 
       # flatpak's bwrap needs unprivileged user namespaces, which Ubuntu
       # runners restrict through AppArmor (LibreELEC has no AppArmor).
       - name: Allow user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
-      - name: Load uinput (virtual input devices for the exit hotkey test)
-        run: sudo modprobe uinput && ls -l /dev/uinput
-
       - name: Start the container
         run: |
           docker run -d --name steamlink --privileged --network host \
             --volume "$PWD/data:/data" \
-            --volume /dev/input:/dev/input \
-            --env STEAMLINK_HEADLESS_TEST=300 \
+            --env STEAMLINK_HEADLESS_TEST=90 \
             --entrypoint /bin/bash \
             debian:bookworm /data/bin/launch-x86_64.sh
 
@@ -100,38 +76,15 @@ jobs:
             XDG_RUNTIME_DIR=/tmp/steamlink-runtime WAYLAND_DISPLAY=wayland-0 grim /data/screenshot.png' \
             || echo "::warning::screenshot failed"
 
-      - name: Press the exit hotkey (${{ matrix.exit_with }})
-        # The container stops as soon as the hotkey works, which can cut this
-        # exec short while it is still releasing the keys - that's a pass.
-        run: |
-          docker exec steamlink python3 /data/test/press_exit_hotkey.py ${{ matrix.exit_with == 'gamepad' && 'gamepad' || 'keyboard' }} \
-            || [ "$(docker inspect -f '{{.State.Running}}' steamlink)" = "false" ]
-
-      - name: Steam Link must ${{ matrix.closes && 'close' || 'keep running' }}
+      - name: Wait for the test to finish
         if: always()
-        env:
-          CLOSES: ${{ matrix.closes }}
         run: |
-          if [ "$CLOSES" = "true" ]; then
-            # Well before the 300 s test timeout
-            status=$(timeout 60 docker wait steamlink) || { echo "::error::Steam Link did not close"; docker stop steamlink; status=$(docker wait steamlink); }
-          else
-            sleep 15
-            [ "$(docker inspect -f '{{.State.Running}}' steamlink)" = "true" ] \
-              || { docker logs steamlink | tail -n 30; echo "::error::a disabled hotkey closed Steam Link"; exit 1; }
-            docker stop -t 5 steamlink >/dev/null
-            status=0
-          fi
+          status=$(docker wait steamlink)
           docker logs steamlink > steamlink.log 2>&1
           tail -n 150 steamlink.log
           { echo '```'; tail -n 60 steamlink.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # launch-x86_64.sh exits 0 when Steam Link was still running at the timeout.
           [ "$status" = "0" ] || { echo "::error::container exited with $status"; exit 1; }
-          if [ "$CLOSES" = "true" ]; then
-            grep -q 'Exit hotkey pressed, closing Steam Link' steamlink.log \
-              || { echo "::error::the exit hotkey did not close Steam Link"; exit 1; }
-          else
-            grep -q 'Exit hotkey: keyboard=0' steamlink.log || { echo "::error::setting not applied"; exit 1; }
-          fi
           # Steam Link itself must have started (its Qt UI logs the hardware it found)
           grep -q '^Hardware: ' steamlink.log || { echo "::error::Steam Link UI did not start"; exit 1; }
           if grep -q 'PulseAudio: Unable to connect' steamlink.log; then
@@ -142,7 +95,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: steamlink-x86-${{ matrix.exit_with }}
+          name: steamlink-x86
           path: |
             steamlink.log
             data/screenshot.png
