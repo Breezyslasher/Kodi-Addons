@@ -227,6 +227,16 @@ def report(ok, name, detail):
         failures.append(name)
 
 
+# addon.xml must be well-formed XML: Kodi will not install the add-on, and the
+# repository build skips it, if it is not (a bare '&' in the news did that).
+try:
+    import xml.etree.ElementTree as ElementTree
+    ElementTree.parse(os.path.join(ADDON, "addon.xml"))
+    report(True, "addon.xml is well-formed", "")
+except ElementTree.ParseError as exc:
+    report(False, "addon.xml is well-formed", str(exc))
+
+
 def step(name, path, want_items=True):
     res = run(path)
     items = res.get("items") or []
