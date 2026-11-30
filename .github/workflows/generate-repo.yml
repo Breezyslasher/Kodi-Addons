@@ -82,6 +82,7 @@ jobs:
             'plugin.video.ifoodtv',
             'plugin.video.popcornflix',
             'plugin.video.aswim',
+            'plugin.video.shoutfactorytv',
             'plugin.program.steamlink',
             'plugin.video.frndlytv'
         ]
