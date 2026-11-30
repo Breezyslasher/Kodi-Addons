@@ -7,7 +7,6 @@ import urllib.parse
 import xbmcgui
 import xbmcplugin
 
-from lib import iptv
 from lib import kodiutils as ku
 from lib.api import ApiError, NasaPlus, image, text
 
@@ -180,9 +179,6 @@ def router(paramstring):
     params = dict(urllib.parse.parse_qsl(paramstring))
     action = params.get("action")
     api = get_api()
-    # IPTV Manager calls /iptv/channels and /iptv/epg with ?port=N.
-    if iptv.handle(sys.argv[0] if sys.argv else "", params.get("port"), api, log=ku.log):
-        return
     try:
         if action is None:
             root()
@@ -204,14 +200,6 @@ def router(paramstring):
             resolve(v["meta"]["video-url"], text(v.get("title")), api=api)
         elif action == "play_live":
             url, title = params.get("url"), params.get("title", "")
-            if not url and params.get("ch") == "events":
-                # IPTV Manager's NASA Live Events channel: whatever event is on now.
-                on = [i for i in api.live() if i["title"] != "NASA+"]
-                if not on:
-                    ku.notify(ku.localize(32117))
-                    xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
-                    return
-                url, title = on[0]["url"], on[0]["title"]
             resolve(url or api.channel_url(), title or "NASA+", live=True, api=api)
     except (ApiError, Exception) as exc:  # noqa: BLE001  surface, don't crash Kodi
         ku.log_error("%s failed: %r" % (action, exc))

@@ -68,7 +68,6 @@ NASA+ in Kodi: NASA's free 24/7 channel, its live events and its on-demand libra
 
 - Live: the 24/7 NASA+ channel and live events (launches, dockings, spacewalks), with upcoming events
 - On demand: latest videos, series, topics and search
-- NASA+ and NASA Live Events in Kodi's TV guide through IPTV Manager
 - NASA's YouTube channels (through the YouTube add-on)
 
 **Known limits:** NASA+ publishes no programme guide for its 24/7 channel. See the [addon README](plugin.video.nasa/README.md).

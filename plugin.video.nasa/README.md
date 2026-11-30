@@ -24,10 +24,6 @@ service, through the public API the website is built on. Its version
   runtime and rating
 - **Series** (in episode order) and **Topics**
 - **Search**
-- **TV guide:** NASA+ and NASA Live Events in Kodi's TV section through
-  [IPTV Manager](https://github.com/add-ons/service.iptv.manager); NASA Live
-  Events' guide is NASA's event schedule (NASA+ publishes no guide for its
-  24/7 channel)
 - **NASA on YouTube:** NASA's YouTube channels, played by the YouTube add-on
   (optional)
 - Clear HLS, played by Kodi's own player (NASA+'s playlists mislabel their
@@ -41,6 +37,6 @@ The cloud dev container cannot reach plus.nasa.gov, so
 change, and the daily endpoint checks run it too: it drives the add-on's own
 router with Kodi stubbed, plays the NASA+ channel, a video and a series
 episode (checking the playlist and its segments), and checks topics, search,
-the YouTube folder and the IPTV Manager channels and guide.
+and the YouTube folder.
 
 Not affiliated with or endorsed by NASA.

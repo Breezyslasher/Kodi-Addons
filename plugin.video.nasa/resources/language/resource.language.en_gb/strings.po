@@ -41,14 +41,6 @@ msgctxt "#32007"
 msgid "480p"
 msgstr ""
 
-msgctxt "#32020"
-msgid "IPTV Manager"
-msgstr ""
-
-msgctxt "#32021"
-msgid "Show NASA+ and NASA Live Events in Kodi's TV guide (needs IPTV Manager)"
-msgstr ""
-
 msgctxt "#32100"
 msgid "Live"
 msgstr ""
@@ -101,6 +93,3 @@ msgctxt "#32116"
 msgid "NASA+ is not responding -- see the Kodi log"
 msgstr ""
 
-msgctxt "#32117"
-msgid "No NASA event is live right now -- see Live for what is coming up"
-msgstr ""
