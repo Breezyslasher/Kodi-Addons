@@ -2652,6 +2652,120 @@ This add-on reads NASA+'s public website API (plus.nasa.gov) and may need updati
 		</news>
 	</extension>
 </addon>
+<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.11.30.1" provider-name="piejanssens, Breezyslasher">
+  <requires>
+    <import addon="script.module.dateutil" version="2.8.0"/>
+    <import addon="script.module.routing" version="0.2.0"/>
+    <import addon="xbmc.python" version="3.0.0"/>
+  </requires>
+  <extension point="xbmc.python.pluginsource" library="resources/lib/addon_entry.py">
+    <provides>video</provides>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Watch Red Bull TV, live and on demand.</summary>
+    <description lang="en_GB">Red Bull TV gives you front-row access to live events, the best inaction sports, new music and entertainment, and thrilling videos from world adventurers.</description>
+    <disclaimer lang="en_GB">This add-on is not endorsed by Red Bull GmbH and is provided 'as is' without any warranty of any kind.</disclaimer>
+    <summary lang="nl_NL">Bekijk Red Bull TV, live en op aanvraag.</summary>
+    <description lang="nl_NL">Red Bull TV geeft je toegang vanop de eerste rij voor live evenementen, de beste actie sporten, muziek en entertainment, en spannende videos van avonturiers.</description>
+    <disclaimer lang="nl_NL">Deze add-on wordt niet herkend door Red Bull GmbH en wordt zonder enige garantie van welke aard dan ook aangeboden.</disclaimer>
+    <license>GPL-2.0-only</license>
+    <forum>https://forum.kodi.tv/showthread.php?tid=355054</forum>
+    <website>http://www.redbull.tv/</website>
+    <platform>all</platform>
+    <source>https://github.com/add-ons/plugin.video.redbull.tv</source>
+    <assets>
+      <icon>resources/media/icon.png</icon>
+      <fanart>resources/media/fanart.jpg</fanart>
+      <screenshot>resources/media/screenshot01.jpg</screenshot>
+      <screenshot>resources/media/screenshot02.jpg</screenshot>
+      <screenshot>resources/media/screenshot03.jpg</screenshot>
+      <screenshot>resources/media/screenshot04.jpg</screenshot>
+    </assets>
+    <news>
+2026.11.30 (.1)
+- Live TV is now a folder of all nine 24/7 channels: World of Red Bull,
+  Padel, Bike, Adventure, Motorsports, Surfing, Skateboarding, Winter and
+  Action Reel.
+- Shows, Films and Calendar in the main menu.
+- Search shows every kind of result (Videos, Films, Shows, Events), not
+  just the top results.
+- Sign in with your Red Bull account: with your email (Red Bull emails a
+  code to type in) or with your phone (QR code / activation code). No
+  password in Kodi.
+- Signed in: My List and Continue watching, as on redbull.tv; Add to /
+  Remove from My List in the context menu; resume where you left off;
+  progress is saved to your account as you watch.
+- A film plays on select (Trailer &amp; related in the context menu); a show
+  opens on its episodes or seasons (Related in the context menu).
+- Lists longer than 20 have a Next page.
+
+2026.11.30
+- Works on Kodi 20 and 21 again: logging used xbmc.LOGNOTICE (gone since
+  Kodi 19), which stopped every playback, and the profile path used
+  xbmc.translatePath (gone since Kodi 20).
+- Collections Red Bull still lists but no longer serves say 'No Results'
+  instead of 'Error getting data'.
+- Lists show an event's status: LIVE, or UPCOMING with the start time
+  (selecting an upcoming event says when it starts; this used to crash).
+- Episodes carry show, season and episode; films and videos their year
+  and age rating.
+
+v3.2.2
+- Fix EPG loading
+- Support for Python 3.9
+- Allow installing IPTV Manager from the add-on settings 
+
+v3.2.1
+- Fix OK dialog
+- Catch missing EPG time markers
+
+v3.2.0
+- Support VOD playback from EPG via context menu
+- Add YouTube integration (requires YouTube add-on)
+- Improve channel listing
+- New add-on icon
+
+v3.1.0
+- IPTV Manager support
+
+v3.0.0
+- Harder, Better, Faster, Stronger
+    </news>
+    <reuselanguageinvoker>true</reuselanguageinvoker>
+  </extension>
+</addon>
+<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.11.30" provider-name="piejanssens, Breezyslasher">
+  <requires>
+    <import addon="script.module.dateutil" version="2.8.0"/>
+    <import addon="script.module.routing" version="0.2.0"/>
+    <import addon="xbmc.python" version="3.0.0"/>
+  </requires>
+  <extension point="xbmc.python.pluginsource" library="resources/lib/addon_entry.py">
+    <provides>video</provides>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Watch Red Bull TV, live and on demand.</summary>
+    <description lang="en_GB">Red Bull TV gives you front-row access to live events, the best inaction sports, new music and entertainment, and thrilling videos from world adventurers.</description>
+    <disclaimer lang="en_GB">This add-on is not endorsed by Red Bull GmbH and is provided 'as is' without any warranty of any kind.</disclaimer>
+    <summary lang="nl_NL">Bekijk Red Bull TV, live en op aanvraag.</summary>
+    <description lang="nl_NL">Red Bull TV geeft je toegang vanop de eerste rij voor live evenementen, de beste actie sporten, muziek en entertainment, en spannende videos van avonturiers.</description>
+    <disclaimer lang="nl_NL">Deze add-on wordt niet herkend door Red Bull GmbH en wordt zonder enige garantie van welke aard dan ook aangeboden.</disclaimer>
+    <license>GPL-2.0-only</license>
+    <forum>https://forum.kodi.tv/showthread.php?tid=355054</forum>
+    <website>http://www.redbull.tv/</website>
+    <platform>all</platform>
+    <source>https://github.com/add-ons/plugin.video.redbull.tv</source>
+    <assets>
+      <icon>resources/media/icon.png</icon>
+      <fanart>resources/media/fanart.jpg</fanart>
+      <screenshot>resources/media/screenshot01.jpg</screenshot>
+      <screenshot>resources/media/screenshot02.jpg</screenshot>
+      <screenshot>resources/media/screenshot03.jpg</screenshot>
+      <screenshot>resources/media/screenshot04.jpg</screenshot>
+    </assets>
+    <reuselanguageinvoker>true</reuselanguageinvoker>
+  </extension>
+</addon>
 <addon id="plugin.program.steamlink" name="Steamlink" version="0.2.2" provider-name="meekys, Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
