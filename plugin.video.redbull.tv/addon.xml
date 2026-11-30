@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.11.30.1" provider-name="piejanssens, Breezyslasher">
+<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.11.30" provider-name="piejanssens, Breezyslasher">
   <requires>
     <import addon="script.module.dateutil" version="2.8.0"/>
     <import addon="script.module.routing" version="0.2.0"/>
