@@ -33,8 +33,8 @@ service, through the public API the website is built on. Its version
 ## How it is tested
 
 The cloud dev container cannot reach plus.nasa.gov, so
-`.github/workflows/nasa-check.yml` runs `tools/smoke_test.py` on every
-change, and the daily endpoint checks run it too: it drives the add-on's own
+the endpoint checks (`.github/workflows/endpoint-checks.yml`) run
+`tools/smoke_test.py` on every change to the add-on and daily: it drives the add-on's own
 router with Kodi stubbed, plays the NASA+ channel, a video and a series
 episode (checking the playlist and its segments), and checks topics, search,
 and the YouTube folder.

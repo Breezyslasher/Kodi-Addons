@@ -5,8 +5,8 @@ Stubs the xbmc* modules, then walks what a user would: the root menu, Shows,
 a show's free episodes, play one, Live streams, play one -- checking each step
 returns entries and that each play resolves to a playlist that answers
 #EXTM3U and whose first variant lists segments. Needs network access to
-adultswim.com, so it runs on GitHub's runners (aswim-check.yml and the daily
-endpoint checks), not the dev container. Exits non-zero on any failure.
+adultswim.com, so it runs on GitHub's runners (endpoint-checks.yml: on every
+change to the add-on and daily), not the dev container. Exits non-zero on any failure.
 """
 
 import os

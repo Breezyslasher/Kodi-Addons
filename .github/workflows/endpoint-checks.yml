@@ -1,12 +1,15 @@
 name: Endpoint checks
 
-# One workflow checks every addon's private endpoints. Each entry below is
-# handed to the reusable runner (endpoint-check.yml), either as a declarative
-# spec for the shared engine or as the addon's own checker script where a spec
-# cannot express the checks; add an addon by adding a line to the matrix --
-# no new workflow file. Only the daily scheduled run files an issue; pushes
-# that touch a spec or a checker run too, so a change can be tested from its
-# branch without opening issues.
+# One workflow checks every addon against its live service. Each addon is a
+# line in .github/endpoint-check/addons.json: a declarative spec for the
+# shared engine, or the addon's own checker script where a spec cannot
+# express the checks, plus the folders it covers. Add an addon by adding a
+# line there -- no new workflow file.
+#
+# The daily scheduled run checks every addon and files (or updates) one
+# rolling issue per failing addon. A push checks only the addons whose
+# folders it changed (plan.py), all of them if it changed the shared checking
+# code, and never files issues -- so a change is tested from its branch.
 
 on:
   schedule:
@@ -18,98 +21,52 @@ on:
       - '.github/endpoint-check/**'
       - '.github/workflows/endpoint-check.yml'
       - '.github/workflows/endpoint-checks.yml'
-      - 'plugin.video.appletv/tools/endpoints.json'
-      - 'plugin.video.starz/tools/endpoints.json'
-      - 'plugin.video.fawesome/tools/endpoints.json'
-      - 'plugin.video.ifoodtv/tools/endpoints.json'
-      - 'plugin.video.popcornflix/tools/endpoints.json'
-      - 'plugin.video.aswim/tools/smoke_test.py'
-      - 'plugin.video.nasa/tools/smoke_test.py'
-      - 'plugin.video.redbull.tv/tools/smoke_test.py'
-      - 'plugin.video.tubitv/tools/endpoints.json'
-      - 'plugin.video.tubitv/tools/check_endpoints.py'
-      - 'plugin.video.plexondemand/tools/endpoints.json'
-      - 'plugin.video.plexondemand/tools/check_endpoints.py'
-      - 'plugin.video.plexondemand/tools/smoke_test.py'
-      - 'plugin.video.plexondemand/tools/test_service.py'
-      - 'plugin.video.plexondemand/tools/test_offline.py'
-      - 'plugin.video.plexondemand/default.py'
-      - 'plugin.video.plexondemand/lib/**'
-      - 'plugin.video.plexondemand/service.py'
+      - 'plugin.video.appletv/**'
+      - 'plugin.video.starz/**'
+      - 'plugin.video.fawesome/**'
+      - 'plugin.video.ifoodtv/**'
+      - 'plugin.video.popcornflix/**'
+      - 'plugin.video.aswim/**'
+      - 'plugin.video.nasa/**'
+      - 'plugin.video.redbull.tv/**'
+      - 'plugin.video.tubitv/**'
+      - 'plugin.video.plexondemand/**'
       - 'script.module.skipbuttons/lib/**'
+
+concurrency:
+  group: endpoint-checks-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
   contents: read
   issues: write
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          echo "matrix=$(python3 .github/endpoint-check/plan.py "$EVENT" "$BEFORE" "$AFTER")" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Apple TV
-            spec: plugin.video.appletv/tools/endpoints.json
-            script: ''
-            issue_label: appletv-endpoint
-          - name: Starz
-            spec: plugin.video.starz/tools/endpoints.json
-            script: ''
-            issue_label: starz-endpoint
-          - name: Fawesome
-            spec: plugin.video.fawesome/tools/endpoints.json
-            script: ''
-            issue_label: fawesome-endpoint
-          - name: iFood.tv
-            spec: plugin.video.ifoodtv/tools/endpoints.json
-            script: ''
-            issue_label: ifoodtv-endpoint
-          - name: Popcornflix
-            spec: plugin.video.popcornflix/tools/endpoints.json
-            script: ''
-            issue_label: popcornflix-endpoint
-          # Adult Swim's playback needs a token minted with an app id read
-          # from the website player, which no spec can do: the smoke test drives
-          # the add-on's own code through shows, an episode and a live stream.
-          - name: Adult Swim
-            spec: ''
-            script: plugin.video.aswim/tools/smoke_test.py
-            issue_label: aswim-endpoint
-          # NASA+ is a WordPress REST API plus live HLS; the smoke test drives
-          # the add-on's own code and plays the 24/7 channel and a video.
-          - name: NASA
-            spec: ''
-            script: plugin.video.nasa/tools/smoke_test.py
-            issue_label: nasa-endpoint
-          # Red Bull TV: the smoke test drives the add-on's own router (Kodi
-          # stubbed as Kodi 21) through the menus, the 24/7 channels, films,
-          # shows, paging and search, plays each kind of video, and starts
-          # both sign-ins (it fetches routing.py and dateutil itself).
-          - name: Red Bull TV
-            spec: ''
-            script: plugin.video.redbull.tv/tools/smoke_test.py
-            issue_label: redbulltv-endpoint
-          # Tubi twice over, into the one rolling issue. The spec is the
-          # cheap canary: it checks the auth handshake's first call, which
-          # the whole addon hangs off, and that each content host still
-          # answers. The script is the real coverage - it mints a signed
-          # device token, which no spec can, and then drives the addon's own
-          # code against every endpoint it depends on.
-          - name: Tubi (auth)
-            spec: plugin.video.tubitv/tools/endpoints.json
-            script: ''
-            issue_label: tubi-endpoint
-          - name: Tubi
-            spec: ''
-            script: plugin.video.tubitv/tools/check_endpoints.py
-            issue_label: tubi-endpoint
-          # Plex On Demand's script runs its spec through the shared engine,
-          # then drives the addon's own code against the live service, then
-          # the offline service/Skip Buttons test - one job, one issue.
-          - name: Plex On Demand
-            spec: ''
-            script: plugin.video.plexondemand/tools/check_endpoints.py
-            issue_label: plexondemand-endpoint
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     uses: ./.github/workflows/endpoint-check.yml
     with:
       name: ${{ matrix.name }}
