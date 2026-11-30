@@ -609,7 +609,7 @@ def build_menu(items_url, page=1, next_url=None, extras=False):
 
 def generate_list_item(element, element_type, in_my_list=False):
     from xbmcgui import ListItem
-    list_item = ListItem(element.get('label') or element.get('title'))
+    list_item = ListItem(element.get('label') or element.get('title') or '')
     info_labels = dict(title=element.get('title'))
     uid = element.get('id')
     resources = element.get('resources')
@@ -620,7 +620,7 @@ def generate_list_item(element, element_type, in_my_list=False):
     base = uid[5:] if (uid or '').startswith('page:') else (uid or '')
     kind = base.split(':')[2] if base.count(':') >= 3 else ''
     menu = []
-    entry = element_type == PRODUCT and element.get('type') != 'button' and element.get('action') not in ('view', 'play')
+    entry = element_type == PRODUCT and element.get('type') != 'button'
     if entry and kind == 'films':
         # A film plays on select; its page (trailer, related) is in the context menu.
         list_item.setPath(plugin.url_for(play_uid, uid=base))
@@ -668,11 +668,13 @@ def generate_list_item(element, element_type, in_my_list=False):
                                                             if label == 'Live' else 'UPCOMING', when, info_labels['title']))
 
     if resources:
-        list_item.setArt(dict(fanart=redbull.get_image_url(uid, resources, 'landscape')))
-        list_item.setArt(dict(landscape=redbull.get_image_url(uid, resources, 'landscape')))
-        list_item.setArt(dict(banner=redbull.get_image_url(uid, resources, 'banner')))
-        list_item.setArt(dict(poster=redbull.get_image_url(uid, resources, 'poster')))
-        list_item.setArt(dict(thumb=redbull.get_image_url(uid, resources, 'thumb')))
+        # Only the images there are (None upsets Kodi 21: 'Passing None ...').
+        art = dict(fanart=redbull.get_image_url(uid, resources, 'landscape'),
+                   landscape=redbull.get_image_url(uid, resources, 'landscape'),
+                   banner=redbull.get_image_url(uid, resources, 'banner'),
+                   poster=redbull.get_image_url(uid, resources, 'poster'),
+                   thumb=redbull.get_image_url(uid, resources, 'thumb'))
+        list_item.setArt({k: v for k, v in art.items() if v})
 
     # My List: add or remove, from the context menu, when signed in. Red Bull
     # lists videos, shows, films and events (not collections or channels).

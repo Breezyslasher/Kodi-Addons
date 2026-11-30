@@ -281,6 +281,14 @@ if film:
         report(False, "film's Trailer & related", "no context menu entry")
 else:
     report(False, "play film", "no film in Discover")
+# Films in Channels' playlists (marked action 'view') play on select too.
+films_seen = films_play = 0
+for u, li, f in step("menu: Channels (films)", "/collection/playlists::d554f1ca-5a8a-4d5c-a562-419185d57979")[:9]:
+    for iu, ili, iff in step("  " + li.label, u):
+        if "films" in iu:
+            films_seen += 1
+            films_play += "/play/" in iu
+report(films_seen == films_play, "films in Channels play on select", "%d of %d" % (films_play, films_seen))
 # A show opens on its episodes (seasons from tv-api.redbull.com).
 if not show:
     for u, li, f in step("menu: Shows (for a show)", "/product/shows")[:4]:
