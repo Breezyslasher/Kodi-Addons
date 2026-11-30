@@ -12,9 +12,9 @@ name: Friendly TV recon
 #              so no secret is needed and none is referenced here. Research,
 #              so it never fails the job.
 #
-# Friendly TV is a paid service and no account details belong in this repo or
-# in Actions secrets on this workflow's account; any probe that would need a
-# sign-in is deliberately not part of it.
+# This probe signs in to nothing. The add-on's signed-in smoke test
+# (tools/smoke_test.py) runs in the endpoint checks, which give the owner's
+# account (Actions secrets FRNDLY_EMAIL / FRNDLY_PASSWORD) to that check only.
 
 on:
   workflow_dispatch:

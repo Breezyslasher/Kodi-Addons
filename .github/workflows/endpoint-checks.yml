@@ -25,6 +25,7 @@ on:
       - 'plugin.video.shoutfactorytv/**'
       - 'plugin.video.starz/**'
       - 'plugin.video.fawesome/**'
+      - 'plugin.video.frndlytv/**'
       - 'plugin.video.ifoodtv/**'
       - 'plugin.video.popcornflix/**'
       - 'plugin.video.aswim/**'
