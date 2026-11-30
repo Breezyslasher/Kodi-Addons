@@ -6,8 +6,10 @@ Walks the main menu, the live stream, Discover and its collections, plays a
 clip, an episode and a film, runs a search, and builds the IPTV Manager guide
 -- recording what each step returns, and for each play whether the resolved
 URL is an HLS playlist whose first variant lists segments that download.
-Needs script.module.routing's routing.py on the path (the workflow fetches
-it) and python-dateutil. Exits non-zero on any failure.
+Needs requests; fetches what else Kodi would supply (script.module.routing's
+routing.py, python-dateutil) if it is missing, so the shared endpoint-check
+runner, which installs only requests, can run it. Exits non-zero on any
+failure.
 """
 
 import os
@@ -19,6 +21,27 @@ import types
 import urllib.parse
 
 import requests
+
+
+def _bootstrap():
+    """routing.py and dateutil, which Kodi installs from its repository."""
+    try:
+        import routing  # noqa: F401
+    except ImportError:
+        libs = tempfile.mkdtemp(prefix="rbtv-libs-")
+        r = requests.get("https://raw.githubusercontent.com/tamland/kodi-plugin-routing/master/lib/routing.py", timeout=30)
+        r.raise_for_status()
+        with open(os.path.join(libs, "routing.py"), "w", encoding="utf-8") as handle:
+            handle.write(r.text)
+        sys.path.insert(0, libs)
+    try:
+        import dateutil  # noqa: F401
+    except ImportError:
+        import subprocess
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "python-dateutil"])
+
+
+_bootstrap()
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ADDON = os.path.dirname(HERE)
@@ -283,12 +306,11 @@ else:
     report(False, "play film", "no film in Discover")
 # Films in Channels' playlists (marked action 'view') play on select too.
 films_seen = films_play = 0
-for u, li, f in step("menu: Channels (films)", "/collection/playlists::d554f1ca-5a8a-4d5c-a562-419185d57979")[:9]:
-    for iu, ili, iff in step("  " + li.label, u):
-        if "films" in iu:
-            films_seen += 1
-            films_play += "/play/" in iu
-report(films_seen == films_play, "films in Channels play on select", "%d of %d" % (films_play, films_seen))
+for iu, ili, iff in step("a Channels playlist with films", "/collection/playlists::eb41f1f6-b718-41f2-b8dc-b449a9fb99c6"):
+    if "films" in iu:
+        films_seen += 1
+        films_play += "/play/" in iu
+report(films_seen and films_seen == films_play, "films in Channels play on select", "%d of %d" % (films_play, films_seen))
 # A show opens on its episodes (seasons from tv-api.redbull.com).
 if not show:
     for u, li, f in step("menu: Shows (for a show)", "/product/shows")[:4]:

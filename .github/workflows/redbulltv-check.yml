@@ -2,14 +2,11 @@ name: Red Bull TV check
 
 # plugin.video.redbull.tv. The cloud dev container cannot reach Red Bull TV;
 # GitHub's runners can. Runs the smoke test (tools/smoke_test.py: the add-on's
-# own router, Kodi stubbed as Kodi 21) on every change and daily. It needs
-# script.module.routing and python-dateutil, which the shared endpoint-check
-# runner does not install, hence its own workflow.
+# own router, Kodi stubbed as Kodi 21) on every change; the daily endpoint
+# checks (endpoint-checks.yml) run it too and file an issue if it fails.
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '19 7 * * *'
   push:
     paths:
       - '.github/workflows/redbulltv-check.yml'
