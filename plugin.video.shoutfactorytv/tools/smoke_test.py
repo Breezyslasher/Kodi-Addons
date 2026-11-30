@@ -7,7 +7,7 @@ modules, then walks what a user would: home rows, a film row and a film, a
 genre, a show -> season -> episode, Live channels and one channel -- each play
 must resolve to clear HLS whose first variant lists segments -- and the IPTV
 Manager channel list and guide. Prints no credentials, tokens or signed URL
-queries. Runs on GitHub's runners (shoutfactorytv-check.yml). Exits non-zero
+queries. Runs on GitHub's runners (endpoint-checks.yml). Exits non-zero
 on any failure; skips (exit 0) when the secrets are not set.
 """
 

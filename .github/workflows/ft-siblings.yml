@@ -4,8 +4,9 @@ name: Future Today siblings
 # another Future Today site's constants (more siblings can join the matrix the
 # same way). The cloud dev container cannot reach
 # these sites; GitHub's runners can.
-#   check -- drives each add-on's own router against the live service (Kodi
-#            stubbed) and runs its endpoint spec; fails the job on error.
+#   probes -- each add-on's skip-markers probe (research, never fails). The
+#            add-ons' checks (spec, smoke test, offline service test) run in
+#            the endpoint checks (tools/check_endpoints.py).
 #   art   -- builds icon.png / fanart.jpg from each service's official
 #            artwork (site share image, store icon) and commits them back to
 #            the branch that ran it.
@@ -30,7 +31,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  probes:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -43,22 +44,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
-      - name: Smoke test and endpoint check (fails the job on error)
-        env:
-          ADDON: ${{ matrix.addon }}
-        run: |
-          python3 -m pip install --quiet requests
-          # Skip Buttons service, offline (real module, Kodi stubbed).
-          python3 "$ADDON/tools/test_service.py" || exit 1
-          set +e
-          python3 "$ADDON/tools/smoke_test.py" | tee smoke.txt; smoke=${PIPESTATUS[0]}
-          # The endpoint check prints ::add-mask:: lines for tokens; drop them.
-          python3 .github/endpoint-check/check_endpoints.py "$ADDON/tools/endpoints.json" 2>&1 \
-            | grep -v '::add-mask::' | tee -a smoke.txt; ep=${PIPESTATUS[0]}
-          { echo "### $ADDON"; echo '```'; cat smoke.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          [ "$smoke" -gt "$ep" ] && exit "$smoke" || exit "$ep"
+      - run: python3 -m pip install --quiet requests
       - name: Skip markers probe (research; never fails the job)
-        if: always()
         env:
           ADDON: ${{ matrix.addon }}
         run: |
@@ -68,7 +55,7 @@ jobs:
 
   art:
     runs-on: ubuntu-latest
-    needs: check
+    needs: probes
     if: always()
     permissions:
       contents: write
