@@ -190,6 +190,16 @@ as HTTP 200 with the reason in the body; whatever it said is shown verbatim.
 `docs/frndlytv-protocol.md` records the whole protocol as captured, including
 what is *not* known and where the gaps are.
 
+## Checks
+
+The cloud dev container cannot reach Friendly TV, so the endpoint checks
+(`.github/workflows/endpoint-checks.yml`) run `tools/smoke_test.py` on
+GitHub's runners on every change and daily. It signs in with the owner's
+account (Actions secrets `FRNDLY_EMAIL` / `FRNDLY_PASSWORD`, given to this
+check only) and drives the add-on's own code: Home, live channels, the guide,
+search, a details page and one live stream, whose slot it gives straight
+back. It skips when the secrets are not set.
+
 ## Licence
 
 GPL-3.0-or-later.

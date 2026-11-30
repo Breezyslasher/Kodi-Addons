@@ -8,7 +8,7 @@ Stubs the xbmc* modules, then walks what a user would: the root menu, a
 section, a row, a show's seasons and episodes, search, and play -- checking
 each step returns entries and that play resolves to a stream that answers
 #EXTM3U (or a video file). Needs network access to the site, so it runs in the
-ft-siblings workflow, not the dev container.
+endpoint checks (tools/check_endpoints.py), not the dev container.
 Exits non-zero on the first broken step.
 """
 

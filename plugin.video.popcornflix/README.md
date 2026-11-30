@@ -42,9 +42,9 @@ or updating** so the background service starts.
 
 See [docs/recon.md](docs/recon.md). The cloud dev container cannot reach
 popcornflix.com, so `.github/workflows/popcornflix-recon.yml` probes it from
-GitHub's runners, and `.github/workflows/ft-siblings.yml` drives the add-on's
-own code against the live service on every change. A daily check
-(`Popcornflix` in `.github/workflows/endpoint-checks.yml`) tests the calls it
-depends on.
+GitHub's runners, and the endpoint checks
+(`.github/workflows/endpoint-checks.yml`, via `tools/check_endpoints.py`) run
+its spec, drive the add-on's own code against the live service and test the
+Skip Buttons service offline, on every change and daily.
 
 Not affiliated with or endorsed by Future Today Inc. or Popcornflix.

@@ -22,8 +22,10 @@ on:
       - '.github/workflows/endpoint-check.yml'
       - '.github/workflows/endpoint-checks.yml'
       - 'plugin.video.appletv/**'
+      - 'plugin.video.shoutfactorytv/**'
       - 'plugin.video.starz/**'
       - 'plugin.video.fawesome/**'
+      - 'plugin.video.frndlytv/**'
       - 'plugin.video.ifoodtv/**'
       - 'plugin.video.popcornflix/**'
       - 'plugin.video.aswim/**'
@@ -74,3 +76,9 @@ jobs:
       script: ${{ matrix.script }}
       issue_label: ${{ matrix.issue_label }}
       open_issue: ${{ github.event_name == 'schedule' }}
+      secret_1_name: ${{ matrix.secret_1 }}
+      secret_2_name: ${{ matrix.secret_2 }}
+    # Only the add-on that names a secret in addons.json gets its value.
+    secrets:
+      SECRET_1: ${{ matrix.secret_1 != '' && secrets[matrix.secret_1] || '' }}
+      SECRET_2: ${{ matrix.secret_2 != '' && secrets[matrix.secret_2] || '' }}

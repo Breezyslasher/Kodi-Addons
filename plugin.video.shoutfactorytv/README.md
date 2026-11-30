@@ -63,8 +63,9 @@ settings. A paid account works too.
 ## How it is tested
 
 The cloud dev container cannot reach Shout! TV, so
-`.github/workflows/shoutfactorytv-check.yml` runs `tools/smoke_test.py` on
-GitHub's runners on every change and daily. It signs in with the owner's
+the endpoint checks (`.github/workflows/endpoint-checks.yml`) run
+`tools/smoke_test.py` on GitHub's runners on every change and daily (only
+this add-on's job is given its secrets). It signs in with the owner's
 test account (Actions secrets `SHOUT_EMAIL` / `SHOUT_PASSWORD`) and drives the
 add-on's own router with Kodi stubbed: rows, genres, a show's seasons and
 episodes, playback (checking the playlist and its segments), autoplay,
