@@ -1,0 +1,25 @@
+name: Adult Swim recon
+
+# plugin.video.aswim, run by hand: tools/recon.py, which replays the
+# Kodi-repository add-on's (4.0.0) calls (see docs/recon.md). The add-on's
+# smoke test runs in the endpoint checks (endpoint-checks.yml), on every
+# change to the add-on and daily.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  recon:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: python3 -m pip install --quiet requests
+      - name: Recon (never fails)
+        run: |
+          python3 plugin.video.aswim/tools/recon.py 2>&1 | tee recon.txt || true
+          { echo '```'; head -c 900000 recon.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

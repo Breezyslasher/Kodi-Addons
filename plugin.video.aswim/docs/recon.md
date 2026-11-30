@@ -1,7 +1,7 @@
 # Adult Swim recon
 
 Captured from GitHub's runners on 2026-11-29 (the cloud dev container cannot
-reach adultswim.com); see `.github/workflows/aswim-check.yml`. `tools/recon.py`
+reach adultswim.com); see `.github/workflows/aswim-recon.yml`. `tools/recon.py`
 replays the Kodi-repository add-on's (4.0.0) three calls; the later probes that
 traced the website player are summarised here.
 

@@ -42,9 +42,9 @@ updates over the old one. See [docs/recon.md](docs/recon.md).
 ## How it is tested
 
 The cloud dev container cannot reach adultswim.com, so
-`.github/workflows/aswim-check.yml` drives the add-on's own router against
-the live site on every change (`tools/smoke_test.py`, Kodi stubbed), and the
-daily endpoint checks run it too. It checks the TV-provider sign-in up to the
+the endpoint checks (`.github/workflows/endpoint-checks.yml`) drive the
+add-on's own router against the live site (`tools/smoke_test.py`, Kodi
+stubbed) on every change to the add-on and daily. It checks the TV-provider sign-in up to the
 point a person has to sign in (provider list, registration code, sign-in
 link, a locked episode refused without a sign-in); the signed-in path was
 tested with YouTube TV on the owner's Kodi.
