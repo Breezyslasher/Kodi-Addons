@@ -160,7 +160,6 @@ def show_listing(title_items, category=None, sort=None, content=None, cache=True
         #  - item is non-actionable item (not playable, no path)
         is_folder = bool(not title_item.is_playable and title_item.path)
         is_playable = bool(title_item.is_playable and title_item.path)
-
         list_item = xbmcgui.ListItem(label=title_item.title, path=title_item.path)
 
         if title_item.prop_dict:
@@ -183,7 +182,6 @@ def show_listing(title_items, category=None, sort=None, content=None, cache=True
         if title_item.context_menu:
             list_item.addContextMenuItems(title_item.context_menu)
 
-        is_folder = bool(not title_item.is_playable and title_item.path)
         url = title_item.path if title_item.path else None
         listing.append((url, list_item, is_folder))
 
