@@ -54,6 +54,7 @@ Maximum quality setting.
 There is no programme guide for the 24/7 NASA+ channel (no schedule page or
 endpoint; `/schedule/` redirects to `/scheduled-events/`, the event list).
 The only schedule is the scheduled events, which is thin: on 2026-11-29 one
-of the newest 100 had not ended. The add-on gives IPTV Manager two
-channels: NASA+ (no guide) and NASA Live Events (whatever event is on now;
-its guide is the event list).
+of the newest 100 had not ended. With no guide to give it, the add-on
+does not offer IPTV Manager channels (an earlier build did; the guide rows
+came up empty); the Live folder lists the channel, what is on now and what
+is coming up.

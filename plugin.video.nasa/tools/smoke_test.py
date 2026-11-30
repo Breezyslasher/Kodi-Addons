@@ -3,8 +3,7 @@
 
 Stubs the xbmc* modules, then walks what a user would: the root menu, Live
 (play the NASA+ channel), Latest videos (play one, next page), Series (one
-series, play an episode), Topics, Search, the YouTube folder, and the IPTV
-Manager channels and guide -- checking each step returns entries and that
+series, play an episode), Topics, Search, and the YouTube folder -- checking each step returns entries and that
 each play resolves to a playlist that answers #EXTM3U and whose first
 variant lists segments that download. Needs network access to NASA+, so it
 runs on GitHub's runners (nasa-check.yml and the daily endpoint checks), not
@@ -168,7 +167,6 @@ def check_play(name, query):
         failures.append(name)
 
 
-from lib import iptv  # noqa: E402
 from lib.api import image  # noqa: E402
 
 root = step("root menu", "")
@@ -205,20 +203,6 @@ step("NASA on YouTube", "action=youtube")
 api = default.get_api()
 v0 = api.videos(1)[0][0]
 print("      featured_image field: %r -> poster %s" % (type(v0.get("featured_image")).__name__, image(v0)[:90]))
-ch = iptv.channels(api)
-g = iptv.epg(api)
-n_prog = sum(len(v) for v in g["epg"].values())
-ok = len(ch["streams"]) == 2 and all(p["start"] < p["stop"] and p["title"] for v in g["epg"].values() for p in v)
-print("%s  %-34s %d channels, %d guide entries (events)" % ("OK  " if ok else "FAIL", "IPTV Manager", len(ch["streams"]), n_prog))
-if not ok:
-    failures.append("IPTV Manager")
-res = run("action=play_live&ch=plus")
-print("%s  %-34s %s" % ("OK  " if res.get("resolved") else "FAIL", "IPTV NASA+ channel", (res.get("li").path[:70] if res.get("li") else "")))
-if not res.get("resolved"):
-    failures.append("IPTV NASA+")
-res = run("action=play_live&ch=events")
-print("      IPTV events channel: %s" % ("an event is on: " + res["li"].getLabel() if res.get("resolved") and hasattr(res.get("li"), "getLabel") else ("resolved" if res.get("resolved") else "nothing on now (fine)")))
-
 print("\nlog tail:")
 for line in LOG[-8:]:
     print("  " + line[:200])
