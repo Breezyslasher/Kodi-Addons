@@ -157,6 +157,23 @@ Popcornflix's free movies and TV shows in Kodi -- no account needed. A rebuild o
 
 **Requirements:** Kodi 20+, InputStream Adaptive
 
+### [Shout! TV](plugin.video.shoutfactorytv/) *(unofficial)*
+Shout! TV (formerly Shout! Factory TV) in Kodi: cult films, classic TV and its live channels, with a free account. A rebuild of the Kodi-repository add-on (4.0.1, by t1m).
+
+**What was wrong:** 4.0.1 crashed on start on Kodi 20+ (`HTMLParser().unescape`, removed in Python 3.9), and the shoutfactorytv.com pages and Zype streams it scraped are gone -- the site now redirects to watch.shout-tv.com, on Endeavor's DICE platform. This version uses the new web app's API.
+
+- Home rows, film and TV genres, shows by season, search
+- Live channels, also in Kodi's TV guide through IPTV Manager
+- Resume, watch history and progress sync with your Shout! TV account
+- My List: add / remove titles, create / rename / delete lists
+- Next-episode autoplay; subtitles; clear HLS (no DRM module)
+
+**Known limits:** needs a free Shout! TV account; ads are not played. See the [addon README](plugin.video.shoutfactorytv/README.md).
+
+**Requirements:** Kodi 20+, InputStream Adaptive
+
+---
+
 ### [TubiTV](plugin.video.tubitv/)
 Browse and watch Tubi — free, ad-supported films and TV shows — from inside Kodi. A fork of Lunatixz's addon, kept here so it can be maintained as Tubi changes its API.
 

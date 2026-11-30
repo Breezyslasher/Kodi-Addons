@@ -25,6 +25,7 @@ ADDON_FOLDERS = [
     "plugin.video.ifoodtv",
     "plugin.video.popcornflix",
     "plugin.video.aswim",
+    "plugin.video.shoutfactorytv",
     "script.module.skipbuttons",
     "plugin.program.steamlink",
     "plugin.video.frndlytv"
