@@ -173,6 +173,21 @@ Popcornflix's free movies and TV shows in Kodi -- no account needed. A rebuild o
 
 **Requirements:** Kodi 20+, InputStream Adaptive
 
+### [Red Bull TV](plugin.video.redbull.tv/) *(unofficial)*
+Red Bull TV in Kodi: the 24/7 World of Red Bull stream, live events, films, shows and clips. piejanssens' add-on (3.2.2, unchanged since 2021), kept working here.
+
+**What was wrong:** Red Bull's API still works; the add-on broke on Kodi itself. It logged with `xbmc.LOGNOTICE` (gone since Kodi 19), so no video could play, and used `xbmc.translatePath` (gone since Kodi 20).
+
+- Live 24/7 stream, live and upcoming events (LIVE / UPCOMING labels with start times), replays
+- Discover, Channels, Events, search; films, shows, episodes and clips with subtitles
+- TV guide for the 24/7 stream through IPTV Manager
+
+**Known limits:** two Discover rows Red Bull no longer serves show "No Results". See the [addon README](plugin.video.redbull.tv/README.md).
+
+**Requirements:** Kodi 20+, InputStream Adaptive
+
+---
+
 ### [Shout! TV](plugin.video.shoutfactorytv/) *(unofficial)*
 Shout! TV (formerly Shout! Factory TV) in Kodi: cult films, classic TV and its live channels, with a free account. A rebuild of the Kodi-repository add-on (4.0.1, by t1m).
 

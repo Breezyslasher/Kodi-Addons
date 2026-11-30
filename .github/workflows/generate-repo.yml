@@ -84,6 +84,7 @@ jobs:
             'plugin.video.aswim',
             'plugin.video.shoutfactorytv',
             'plugin.video.nasa',
+            'plugin.video.redbull.tv',
             'plugin.program.steamlink',
             'plugin.video.frndlytv'
         ]

@@ -27,6 +27,7 @@ ADDON_FOLDERS = [
     "plugin.video.aswim",
     "plugin.video.shoutfactorytv",
     "plugin.video.nasa",
+    "plugin.video.redbull.tv",
     "script.module.skipbuttons",
     "plugin.program.steamlink",
     "plugin.video.frndlytv"
