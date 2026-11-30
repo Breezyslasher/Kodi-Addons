@@ -6,8 +6,10 @@ Walks the main menu, the live stream, Discover and its collections, plays a
 clip, an episode and a film, runs a search, and builds the IPTV Manager guide
 -- recording what each step returns, and for each play whether the resolved
 URL is an HLS playlist whose first variant lists segments that download.
-Needs script.module.routing's routing.py on the path (the workflow fetches
-it) and python-dateutil. Exits non-zero on any failure.
+Needs requests; fetches what else Kodi would supply (script.module.routing's
+routing.py, python-dateutil) if it is missing, so the shared endpoint-check
+runner, which installs only requests, can run it. Exits non-zero on any
+failure.
 """
 
 import os
@@ -19,6 +21,25 @@ import types
 import urllib.parse
 
 import requests
+
+
+def _bootstrap():
+    """routing.py and dateutil, which Kodi installs from its repository.
+    Looked up, not imported: routing needs the Kodi stubs set up below."""
+    import importlib.util
+    if importlib.util.find_spec("routing") is None:
+        libs = tempfile.mkdtemp(prefix="rbtv-libs-")
+        r = requests.get("https://raw.githubusercontent.com/tamland/kodi-plugin-routing/master/lib/routing.py", timeout=30)
+        r.raise_for_status()
+        with open(os.path.join(libs, "routing.py"), "w", encoding="utf-8") as handle:
+            handle.write(r.text)
+        sys.path.insert(0, libs)
+    if importlib.util.find_spec("dateutil") is None:
+        import subprocess
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "python-dateutil"])
+
+
+_bootstrap()
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ADDON = os.path.dirname(HERE)
@@ -108,6 +129,9 @@ class ListItem(object):
     def setProperty(self, key, value):
         self.props[key] = value
 
+    def setProperties(self, d):
+        self.props.update(d)
+
     def getProperty(self, k):
         return self.props.get(k, "")
 
@@ -129,6 +153,9 @@ class ListItem(object):
     def setIsFolder(self, b):
         self.props["IsFolder"] = b
 
+    def addContextMenuItems(self, items):
+        self.menu = list(getattr(self, "menu", [])) + list(items)
+
 
 class Dialog(object):
     def ok(self, heading="", message="", **k):
@@ -144,7 +171,7 @@ class Dialog(object):
 
 g = _mod("xbmcgui")
 g.ListItem, g.Dialog = ListItem, Dialog
-g.NOTIFICATION_INFO, g.NOTIFICATION_ERROR, g.INPUT_ALPHANUM = "info", "error", 0
+g.NOTIFICATION_INFO, g.NOTIFICATION_ERROR, g.INPUT_ALPHANUM, g.INPUT_NUMERIC = "info", "error", 0, 1
 
 
 class Keyboard(object):
@@ -239,32 +266,82 @@ root = step("main menu", "/")
 for u, li, f in root:
     print("      menu: %-30s -> %s" % (li.label, u.replace("plugin://plugin.video.redbull.tv", "")))
 check_play("live: World of Red Bull", "/iptv/play")
+chans = step("Live TV (24/7 channels)", "/live")
+if len(chans) < 9:
+    report(False, "24/7 channels listed", "%d, expected 9" % len(chans))
+for u, li, f in chans[1:3]:
+    check_play("  24/7: " + li.label, u)
 disc = step("Discover", "/product/discover")
-clip = episode = film = None
+clip = episode = film = show = paged = None
 for u, li, f in disc[:10]:
     items = step("  " + li.label, u)
+    if any("page=2" in iu for iu, ili, iff in items):
+        paged = (u, li.label, [iu for iu, ili, iff in items if "page=2" in iu][0])
     for iu, ili, iff in items:
+        if "/show/" in iu and not show:
+            show = (iu, ili.label, ili)
         if "/play/" in iu:
-            if "episode-videos" in iu and not episode:
+            if "films" in iu and not film:
+                film = (iu, ili.label, ili)
+            elif "episode-videos" in iu and not episode:
                 episode = (iu, ili.label)
             elif "videos" in iu and not clip:
                 clip = (iu, ili.label)
-        elif "films" in iu and not film:
-            film = (iu, ili.label)
 for what, it in (("clip", clip), ("episode", episode)):
     if it:
         check_play("play %s: %s" % (what, it[1][:24]), it[0])
 if film:
-    sub = step("  film page: " + film[1][:24], film[0], want_items=True)
-    playable = [u for u, li, f in sub if "/play/" in u]
-    if playable:
-        check_play("play film: " + film[1][:24], playable[0])
+    # A film plays on select; its page (trailer, related) is in the context menu.
+    check_play("play film: " + film[1][:24], film[0])
+    page = [cmd for label, cmd in getattr(film[2], "menu", []) if "/extras/" in cmd]
+    if page:
+        sub = step("  film's Trailer & related: " + film[1][:24], page[0].split("(", 1)[1].rstrip(")"), want_items=True)
+        report(not any(li.label.lower().startswith("play film") for u, li, f in sub), "  ...without Play Film",
+               ", ".join(li.label for u, li, f in sub))
     else:
-        report(False, "play film: " + film[1][:24], "the film page lists nothing playable")
+        report(False, "film's Trailer & related", "no context menu entry")
+else:
+    report(False, "play film", "no film in Discover")
+# Films in Channels' playlists (marked action 'view') play on select too.
+films_seen = films_play = 0
+for iu, ili, iff in step("a Channels playlist with films", "/collection/playlists::eb41f1f6-b718-41f2-b8dc-b449a9fb99c6"):
+    if "films" in iu:
+        films_seen += 1
+        films_play += "/play/" in iu
+report(films_seen and films_seen == films_play, "films in Channels play on select", "%d of %d" % (films_play, films_seen))
+# A show opens on its episodes (seasons from tv-api.redbull.com).
+if not show:
+    for u, li, f in step("menu: Shows (for a show)", "/product/shows")[:4]:
+        for iu, ili, iff in step("  " + li.label, u):
+            if "/show/" in iu:
+                show = (iu, ili.label, ili)
+                break
+        if show:
+            break
+if show:
+    eps = step("show: " + show[1][:24], show[0])
+    playable = [u for u, li, f in eps if "/play/" in u]
+    seasons = [u for u, li, f in eps if "/collection/" in u and "season" in u]
+    report(bool(playable or seasons), "show opens on episodes or seasons", "%d episodes, %d seasons; context menu: %s"
+           % (len(playable), len(seasons), [label for label, cmd in getattr(show[2], "menu", [])]))
+    if playable:
+        check_play("play episode of " + show[1][:20], playable[0])
+else:
+    report(False, "show opens on episodes", "no show found")
+# Lists longer than 20 get a Next page entry.
+if paged:
+    more = step("  next page of " + paged[1][:24], paged[2])
+    report(len(more) > 0, "next page", "%s: page 2 has %d entries" % (paged[1], len(more)))
+else:
+    report(False, "next page", "no Discover list offered a second page")
 for u, li, f in root:
     if "/collection/" in u or "/product/" in u and "discover" not in u:
         step("menu: " + li.label, u)
-step("search 'snowboard'", "/search")
+found = step("search 'snowboard'", "/search")
+groups = [(u, li) for u, li, f in found if f and "/search/" in u]
+report(len(groups) >= 3, "  search groups", ", ".join(li.label for u, li in groups))
+for u, li in groups[:2]:
+    step("    " + li.label, u)
 
 # Items the API sends now and then: a live event, an upcoming one (this
 # used to crash the listing), an episode with season/episode numbers.
@@ -288,6 +365,49 @@ for name, el in fakes.items():
         report(ok, "item: " + name, "%r %s%s" % (li.label, {k: li.info.get(k) for k in ("season", "episode", "year", "mpaa") if li.info.get(k)}, extra))
     except Exception as exc:  # noqa: BLE001
         report(False, "item: " + name, traceback.format_exc().strip().splitlines()[-1])
+# Red Bull sign-in up to the point a person signs in: a code, the link it
+# goes with, and a poll that says 'not yet'. (Nothing is printed that would
+# let someone else claim the code: the repository's logs are public.)
+try:
+    from account import Account
+    acc = Account(PROFILE)
+    code = acc.new_code()
+    waiting = acc.poll(code["uuid"]) is None
+    ok = bool(code.get("token")) and "activationCode=" in code.get("url", "") and code.get("qrcode", "").startswith("data:image/png") and waiting
+    report(ok, "Red Bull sign-in (up to the person)", "code issued, QR code, link to account.redbull.com/activate, poll says not yet: %s" % waiting)
+except Exception as exc:  # noqa: BLE001
+    report(False, "Red Bull sign-in (up to the person)", "%r" % exc)
+# The email sign-in's first step: the login page opens with an email
+# field. (Sending an address from here always meets the captcha, so that
+# part is tested at home.) Nothing secret is printed.
+try:
+    from account import EmailSignIn
+    flow = EmailSignIn()
+    page = flow.open_login()
+    report(bool(flow.state) and 'name="username"' in page, "Red Bull email sign-in: login page", "identifier page with an email field")
+except Exception as exc:  # noqa: BLE001
+    report(False, "Red Bull email sign-in: login page", "%r" % exc)
+# My List / Continue watching cards (the shape redbull.tv's data services
+# send, from the owner's capture; public catalogue fields only).
+try:
+    card = {"id": "rrn:content:videos:4a6e181b-6b6a-44a8-adf8-86ebf26c040d", "title": "F1 vs MotoGP vs Rally vs Truck vs Snowmobile",
+            "subheading": "Ultimate Winter Race 2026", "type": "video", "content_type": "clip", "playable": True, "year": 2026,
+            "media_resources": {"rbtv_display_art_landscape": {}, "rbtv_display_art_portrait": {}}}
+    li = addon.generate_list_item(dict(card, resources=list(card["media_resources"])), addon.PRODUCT)
+    res = run(li.getPath())
+    report("/play/" in li.getPath() and res.get("resolved"), "My List card", "%r plays: %s" % (li.label, bool(res.get("resolved"))))
+except Exception as exc:  # noqa: BLE001
+    report(False, "My List card", traceback.format_exc().strip().splitlines()[-1])
+# The progress WebSocket's handshake, with a made-up token (nothing saved).
+try:
+    from account import websocket_send
+    try:
+        websocket_send("bookmarks.redbull.com", "/ws/bookmark/save?namespace=rbtv&uid=nobody&token=not-a-token", "{}")
+        report(True, "progress WebSocket", "handshake answered 101 (token is checked later)")
+    except Exception as exc:  # noqa: BLE001
+        report("progress socket" in str(exc), "progress WebSocket", "server answered: %s" % exc)
+except Exception as exc:  # noqa: BLE001
+    report(False, "progress WebSocket", "%r" % exc)
 try:
     epg = addon.redbull.get_iptv_epg()
     n = sum(len(v) for v in epg.values())

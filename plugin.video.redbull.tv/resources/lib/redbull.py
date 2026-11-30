@@ -16,6 +16,68 @@ class RedBullTV():
     def __init__(self):
         self.token = self.get_json(self.REDBULL_API + 'session?category=smart_tv&os_family=android', use_token=False)['token']
 
+    # The 24/7 channels (redbull.tv's 'Streaming 24/7' row). The API's own
+    # list of them comes back empty, so they are read off redbull.tv's home
+    # page; this list is the fallback (as of 2026-11-30). World of Red Bull
+    # plays as 'linear-borb', which also has the TV guide.
+    LIVE_CHANNELS = [
+        ('linear-borb', 'World of Red Bull'),
+        ('rrn:content:video-channels:e0e6dee0-8c39-4de1-9488-72828468efe0', 'Padel'),
+        ('rrn:content:video-channels:ee30c528-32b1-4604-8976-e3bcee4ae7f0', 'Bike'),
+        ('rrn:content:video-channels:870bcfa8-62b1-4e84-9c85-39f083df368a', 'Adventure'),
+        ('rrn:content:video-channels:fd4ed3c9-1800-477b-9909-53255da06632', 'Motorsports'),
+        ('rrn:content:video-channels:2f6afaec-7ade-4fb8-961a-a51aa8279a99', 'Surfing'),
+        ('rrn:content:video-channels:5021f46c-6f34-4f51-ba1f-967f2885ac97', 'Skateboarding'),
+        ('rrn:content:video-channels:f4aa4fe4-5ce6-4b1c-a60b-abc6f21f16d0', 'Winter'),
+        ('rrn:content:video-channels:69a66f02-21fd-42a1-be5b-6965541cfe6a', 'Action Reel'),
+    ]
+    WORLD_OF_RED_BULL = 'rrn:content:video-channels:c81f8686-ab67-4965-ba04-5f6658bb96cc'
+
+    def get_live_channels(self):
+        """[(uid, title)] of the 24/7 channels, World of Red Bull first."""
+        import re
+        try:
+            from urllib.request import Request, urlopen
+            request = Request('https://www.redbull.tv/en', headers={'User-Agent': 'Mozilla/5.0'})
+            page = to_unicode(urlopen(request, timeout=20).read()).replace('\\"', '"')
+        except Exception as exc:  # pylint: disable=broad-except
+            xbmc.log('Live channels from redbull.tv: {exc}'.format(exc=exc), xbmc.LOGINFO)
+            return list(self.LIVE_CHANNELS)
+        found = []
+        for match in re.finditer(r'"id":"(rrn:content:video-channels:[0-9a-f-]+)"', page):
+            title = re.search(r'"title":"([^"]+)"', page[match.end():match.end() + 6000])
+            uid = match.group(1)
+            if uid not in [f[0] for f in found] and title:
+                found.append((uid, title.group(1)))
+        if len(found) < 3:
+            return list(self.LIVE_CHANNELS)
+        found = [('linear-borb', t) if uid == self.WORLD_OF_RED_BULL else (uid, t) for uid, t in found]
+        found.sort(key=lambda c: c[0] != 'linear-borb')
+        return found
+
+    def search(self, query, limit=50):
+        """The search answer: its collections (Top Results, Videos, Films,
+        Shows, Events, athletes), each with its items."""
+        from urllib.parse import quote
+        return self.get_json(self.REDBULL_API + 'search?q=' + quote(query) + '&limit=' + str(limit) + '&offset=0',
+                             use_token=True)
+
+    def get_seasons(self, show_id):
+        """[(collection id, label)] of a show's seasons, from redbull.tv's own
+        catalogue (tv-api.redbull.com, no sign-in): the v3 API's show page
+        lists none, but its collections '<show>:season:<n>' hold the episodes."""
+        try:
+            show = self.get_json('https://tv-api.redbull.com/products/v5.3/rbtv/en_US/us/' + show_id)
+        except IOError:
+            return []
+        seasons = []
+        for collection in show.get('collections') or []:
+            cid = collection.get('id') or ''
+            number = cid.rsplit(':season:', 1)[1] if ':season:' in cid else None
+            if number:
+                seasons.append((cid, collection.get('label') or 'Season ' + number))
+        return sorted(seasons, key=lambda s: int(s[0].rsplit(':', 1)[1]) if s[0].rsplit(':', 1)[1].isdigit() else 0)
+
     def get_play_url(self, uid):
         return self.REDBULL_STREAMS + uid + '/' + self.token + '/playlist.m3u8'
 

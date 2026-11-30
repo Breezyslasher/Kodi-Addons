@@ -15,14 +15,20 @@
 > but no longer serves. Red Bull's API itself still works. See
 > [docs/recon.md](docs/recon.md). Tested daily on GitHub's runners
 > (`tools/smoke_test.py`, the add-on's own router with Kodi stubbed as Kodi 21).
+>
+> Since 2026.11.30.1 it also has all nine 24/7 channels, Shows / Films /
+> Calendar menus, full search, films that play on select, shows that open on
+> their episodes, paging past 20, and a Red Bull account sign-in (emailed
+> code or phone) for My List, Continue watching, resume and progress sync.
 
 **plugin.video.redbull.tv** is a [Kodi](https://kodi.tv/) add-on for watching live streams *and* all video-on-demand
 content available on [Red Bull TV](https://www.redbull.com/discover).
 
 ## Features
 
-* Live Red Bull TV
-* Search
+* Live Red Bull TV: all nine 24/7 channels
+* Search (videos, films, shows, events)
+* Red Bull account: My List, Continue watching, resume and progress sync
 * Watch events live & on-demand
 * Browse recommended and featured videos
 * Integration with Red Bull YouTube channel

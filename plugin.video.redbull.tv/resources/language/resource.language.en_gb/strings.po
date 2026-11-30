@@ -99,3 +99,123 @@ msgstr ""
 msgctxt "#30024"
 msgid "Not live yet: it starts {start}."
 msgstr ""
+
+msgctxt "#30015"
+msgid "Shows"
+msgstr ""
+
+msgctxt "#30016"
+msgid "Films"
+msgstr ""
+
+msgctxt "#30017"
+msgid "Calendar"
+msgstr ""
+
+msgctxt "#30018"
+msgid "{channel}: Red Bull TV's 24/7 channel."
+msgstr ""
+
+msgctxt "#30030"
+msgid "Sign in to Red Bull"
+msgstr ""
+
+msgctxt "#30031"
+msgid "Signed in to Red Bull (select to sign out)"
+msgstr ""
+
+msgctxt "#30032"
+msgid "Sign in with your Red Bull account, by email code or with your phone. For My List and Continue watching. No password needed."
+msgstr ""
+
+msgctxt "#30033"
+msgid "Scan with your phone, or go to the address below and enter the code"
+msgstr ""
+
+msgctxt "#30034"
+msgid "{url}"
+msgstr ""
+
+msgctxt "#30035"
+msgid "Waiting for you to sign in... {minutes}:{seconds} left (Back to cancel)"
+msgstr ""
+
+msgctxt "#30036"
+msgid "Signed in to Red Bull"
+msgstr ""
+
+msgctxt "#30037"
+msgid "Sign out of your Red Bull account?"
+msgstr ""
+
+msgctxt "#30038"
+msgid "Your Red Bull account email address"
+msgstr ""
+
+msgctxt "#30039"
+msgid "Enter the code Red Bull emailed to {email}"
+msgstr ""
+
+msgctxt "#30040"
+msgid "That code was not accepted. Check the email and try again."
+msgstr ""
+
+msgctxt "#30041"
+msgid "Red Bull wants a captcha, which Kodi cannot show. Sign in with a code on your phone instead?"
+msgstr ""
+
+msgctxt "#30042"
+msgid "With my email (Red Bull emails a code to type in)"
+msgstr ""
+
+msgctxt "#30043"
+msgid "With my phone (scan a QR code or enter a code)"
+msgstr ""
+
+msgctxt "#30044"
+msgid "My List"
+msgstr ""
+
+msgctxt "#30045"
+msgid "Continue watching"
+msgstr ""
+
+msgctxt "#30046"
+msgid "Nothing here yet."
+msgstr ""
+
+msgctxt "#30047"
+msgid "Add to My List"
+msgstr ""
+
+msgctxt "#30048"
+msgid "Remove from My List"
+msgstr ""
+
+msgctxt "#30049"
+msgid "Added to My List"
+msgstr ""
+
+msgctxt "#30050"
+msgid "Removed from My List"
+msgstr ""
+
+msgctxt "#30051"
+msgid "Resume from {time}"
+msgstr ""
+
+msgctxt "#30052"
+msgid "Play from the beginning"
+msgstr ""
+
+msgctxt "#30053"
+msgid "Trailer & related"
+msgstr ""
+
+msgctxt "#30054"
+msgid "Related"
+msgstr ""
+
+msgctxt "#30055"
+msgid "Next page ({page} of {pages})"
+msgstr ""

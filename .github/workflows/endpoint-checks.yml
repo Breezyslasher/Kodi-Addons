@@ -25,6 +25,7 @@ on:
       - 'plugin.video.popcornflix/tools/endpoints.json'
       - 'plugin.video.aswim/tools/smoke_test.py'
       - 'plugin.video.nasa/tools/smoke_test.py'
+      - 'plugin.video.redbull.tv/tools/smoke_test.py'
       - 'plugin.video.tubitv/tools/endpoints.json'
       - 'plugin.video.tubitv/tools/check_endpoints.py'
       - 'plugin.video.plexondemand/tools/endpoints.json'
@@ -80,6 +81,14 @@ jobs:
             spec: ''
             script: plugin.video.nasa/tools/smoke_test.py
             issue_label: nasa-endpoint
+          # Red Bull TV: the smoke test drives the add-on's own router (Kodi
+          # stubbed as Kodi 21) through the menus, the 24/7 channels, films,
+          # shows, paging and search, plays each kind of video, and starts
+          # both sign-ins (it fetches routing.py and dateutil itself).
+          - name: Red Bull TV
+            spec: ''
+            script: plugin.video.redbull.tv/tools/smoke_test.py
+            issue_label: redbulltv-endpoint
           # Tubi twice over, into the one rolling issue. The spec is the
           # cheap canary: it checks the auth handshake's first call, which
           # the whole addon hangs off, and that each content host still
