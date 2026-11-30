@@ -24,19 +24,17 @@ import requests
 
 
 def _bootstrap():
-    """routing.py and dateutil, which Kodi installs from its repository."""
-    try:
-        import routing  # noqa: F401
-    except ImportError:
+    """routing.py and dateutil, which Kodi installs from its repository.
+    Looked up, not imported: routing needs the Kodi stubs set up below."""
+    import importlib.util
+    if importlib.util.find_spec("routing") is None:
         libs = tempfile.mkdtemp(prefix="rbtv-libs-")
         r = requests.get("https://raw.githubusercontent.com/tamland/kodi-plugin-routing/master/lib/routing.py", timeout=30)
         r.raise_for_status()
         with open(os.path.join(libs, "routing.py"), "w", encoding="utf-8") as handle:
             handle.write(r.text)
         sys.path.insert(0, libs)
-    try:
-        import dateutil  # noqa: F401
-    except ImportError:
+    if importlib.util.find_spec("dateutil") is None:
         import subprocess
         subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "python-dateutil"])
 
