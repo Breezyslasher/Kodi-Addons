@@ -1,0 +1,38 @@
+name: Red Bull TV check
+
+# plugin.video.redbull.tv. The cloud dev container cannot reach Red Bull TV;
+# GitHub's runners can. Runs the smoke test (tools/smoke_test.py: the add-on's
+# own router, Kodi stubbed as Kodi 21) on every change and daily. It needs
+# script.module.routing and python-dateutil, which the shared endpoint-check
+# runner does not install, hence its own workflow.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '19 7 * * *'
+  push:
+    paths:
+      - '.github/workflows/redbulltv-check.yml'
+      - 'plugin.video.redbull.tv/**'
+
+concurrency:
+  group: redbulltv-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: python3 -m pip install --quiet requests python-dateutil
+      - name: Smoke test (fails the job on error)
+        run: |
+          # script.module.routing, which the add-on imports (Kodi installs it from its repository).
+          mkdir -p /tmp/kodilibs && curl -fsSL -o /tmp/kodilibs/routing.py \
+            https://raw.githubusercontent.com/tamland/kodi-plugin-routing/master/lib/routing.py
+          PYTHONPATH=/tmp/kodilibs python3 plugin.video.redbull.tv/tools/smoke_test.py
