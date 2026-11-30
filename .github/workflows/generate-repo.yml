@@ -83,6 +83,7 @@ jobs:
             'plugin.video.popcornflix',
             'plugin.video.aswim',
             'plugin.video.shoutfactorytv',
+            'plugin.video.nasa',
             'plugin.program.steamlink',
             'plugin.video.frndlytv'
         ]
