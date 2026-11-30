@@ -24,6 +24,7 @@ on:
       - 'plugin.video.ifoodtv/tools/endpoints.json'
       - 'plugin.video.popcornflix/tools/endpoints.json'
       - 'plugin.video.aswim/tools/smoke_test.py'
+      - 'plugin.video.nasa/tools/smoke_test.py'
       - 'plugin.video.tubitv/tools/endpoints.json'
       - 'plugin.video.tubitv/tools/check_endpoints.py'
       - 'plugin.video.plexondemand/tools/endpoints.json'
@@ -73,6 +74,12 @@ jobs:
             spec: ''
             script: plugin.video.aswim/tools/smoke_test.py
             issue_label: aswim-endpoint
+          # NASA+ is a WordPress REST API plus live HLS; the smoke test drives
+          # the add-on's own code and plays the 24/7 channel and a video.
+          - name: NASA
+            spec: ''
+            script: plugin.video.nasa/tools/smoke_test.py
+            issue_label: nasa-endpoint
           # Tubi twice over, into the one rolling issue. The spec is the
           # cheap canary: it checks the auth handshake's first call, which
           # the whole addon hangs off, and that each content host still

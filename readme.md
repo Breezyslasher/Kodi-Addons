@@ -61,6 +61,22 @@ See the [addon README](script.akl.heroic/README.md) for details.
 
 ---
 
+### [NASA+](plugin.video.nasa/) *(unofficial)*
+NASA+ in Kodi: NASA's free 24/7 channel, its live events and its on-demand library -- no account, no ads. A rebuild of the Kodi-repository add-on (3.0.3, by Tristan Fischer and enen92).
+
+**What was wrong:** 3.0.3 only wrapped YouTube -- its "live streams" were five fixed YouTube videos from 2022, some now deleted -- and needed xbmcswift2. This version plays from NASA+ (plus.nasa.gov) directly.
+
+- Live: the 24/7 NASA+ channel and live events (launches, dockings, spacewalks), with upcoming events
+- On demand: latest videos, series, topics and search
+- NASA+ and NASA Live Events in Kodi's TV guide through IPTV Manager
+- NASA's YouTube channels (through the YouTube add-on)
+
+**Known limits:** NASA+ publishes no programme guide for its 24/7 channel. See the [addon README](plugin.video.nasa/README.md).
+
+**Requirements:** Kodi 20+, InputStream Adaptive
+
+---
+
 ### [PlexKodiConnect Download](context.plexkodiconnect.download/)
 Context-menu addon for downloading Plex media (movies, shows, music) for offline viewing, including bulk and smart-unwatched downloads.
 
