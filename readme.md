@@ -19,14 +19,15 @@ See the [addon README](plugin.audio.audiobookshelf/README.md) for the full featu
 ---
 
 ### [Adult Swim](plugin.video.aswim/) *(unofficial)*
-Adult Swim's free episodes and its 24/7 live streams in Kodi -- no account needed. A rebuild of the Kodi-repository add-on (4.0.0, by t1m).
+Adult Swim's episodes and its 24/7 live streams in Kodi: the free episodes with no account, the rest with your TV provider. A rebuild of the Kodi-repository add-on (4.0.0, by t1m).
 
 **What was wrong:** the show list asked for `adultswim.com//videos`, which now answers 404, and every stream URL it played was on a turner.com host that is gone. Playback now follows the website's own player: Warner's NGTV media service, a short-lived CDN token, then AES-128 HLS (no DRM module needed).
 
 - Every show, with its free episodes in season order
 - The 13 24/7 live streams (Rick and Morty, Aqua Teen Hunger Force, The Venture Bros., Robot Chicken and more)
+- TV-provider sign-in (YouTube TV, DIRECTV, Xfinity, Spectrum and ~400 more): scan a QR code, sign in on your phone, and every episode is listed and plays
 
-**Known limits:** free episodes only (the rest need a TV-provider login); US-only; ads are not played. See the [addon README](plugin.video.aswim/README.md).
+**Known limits:** without a sign-in, free episodes only; US-only; ads are not played. See the [addon README](plugin.video.aswim/README.md).
 
 **Requirements:** Kodi 20+, InputStream Adaptive
 

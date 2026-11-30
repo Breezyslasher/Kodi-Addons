@@ -86,6 +86,7 @@ class ListItem(object):
 g = _mod("xbmcgui")
 g.ListItem = ListItem
 g.NOTIFICATION_INFO, g.NOTIFICATION_ERROR = "info", "error"
+g.WindowDialog = object                  # the sign-in QR window (not shown here)
 
 
 class Dialog(object):
@@ -171,6 +172,42 @@ for want in ("12 oz Mouse", "Smiling Friends", "Aqua Teen Hunger Force"):
 if not played:
     print("FAIL  no free episode reached")
     failures.append("play episode")
+# TV-provider sign-in, as far as it goes without a person: the provider
+# list (with YouTube TV), a registration code, its sign-in link reaching
+# Adobe's provider hand-off, 'not yet' polling, and a locked episode refused
+# without a sign-in.
+try:
+    from lib.api import AuthRequired
+    from lib.tve import MVPD_CONFIG as MVPD, Tve
+    api = default.get_api()
+    tve = Tve(api.state, api.page_scripts)
+    provs = tve.providers()
+    cfg = (requests.get(MVPD, timeout=30).json() or {}).get("mvpd") or []
+    shown = sum(1 for m in cfg if m.get("visible") is not False and (m.get("web") or {}).get("enabled") is not False)
+    print("      providers: %d in Turner's config, %d offered on the web, %d listed" % (len(cfg), shown, len(provs)))
+    yt = next((p for p in provs if p[0] == "YouTubeTV"), None)
+    code = tve.regcode()
+    link = requests.get(tve.activation_url(code["code"], (yt or provs[0])[0]), allow_redirects=False, timeout=20)
+    polled = tve.poll(code["code"])
+    tve.delete_code(code["code"])
+    refused = False
+    for s0 in api.shows()[:20]:
+        locked = [v for v in api.episodes(s0["url"], free_only=False) if v.get("auth") is not False]
+        if locked:
+            try:
+                api.stream(locked[0]["id"])
+            except AuthRequired:
+                refused = True
+            break
+    ok = bool(provs and yt and code.get("code") and link.status_code in (301, 302) and not polled and refused)
+    print("%s  %-28s %d providers (YouTube TV: %s), code issued, link -> %s, polled: %s, locked refused: %s" % (
+        "OK  " if ok else "FAIL", "TV provider sign-in", len(provs), bool(yt), link.status_code, polled, refused))
+    if not ok:
+        failures.append("TV provider sign-in")
+except Exception as exc:  # noqa: BLE001
+    print("FAIL  TV provider sign-in: %r" % exc)
+    failures.append("TV provider sign-in")
+
 live = step("Live streams", "action=live")
 if live:
     check_play("  play live " + live[0][1].label[:21], q(live[0][0]))

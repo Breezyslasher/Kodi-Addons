@@ -1,6 +1,7 @@
 # Adult Swim for Kodi *(unofficial)*
 
-Adult Swim's free episodes and its 24/7 live streams in Kodi. No account needed.
+Adult Swim's episodes and its 24/7 live streams in Kodi: the free episodes
+with no account, and the rest with your TV provider.
 
 ## Why this replaces the Kodi-repository version
 
@@ -24,11 +25,17 @@ updates over the old one. See [docs/recon.md](docs/recon.md).
   Hunger Force, The Venture Bros., Metalocalypse, Robot Chicken, Samurai Jack
   and more)
 - Plot, runtime, rating and first-aired date on episodes
+- **TV provider sign-in:** main menu -> Sign in with your TV provider ->
+  pick yours (YouTube TV, DIRECTV, Xfinity, Spectrum and about 400 more) ->
+  scan the QR code Kodi shows and sign in on your phone (the link is also
+  shown as text and written to the Kodi log). Signed in, every episode is
+  listed and the locked ones play. No password is typed into Kodi; the
+  provider's own page takes it. Signing out is on the main menu too.
 
 ## Known gaps
 
-- **Free episodes only.** The rest of the catalogue needs a TV-provider
-  login, which this add-on does not do; some shows have no free episodes.
+- **Without a sign-in, free episodes only**; some shows have none. Locked
+  episodes need a TV provider account that includes Adult Swim.
 - **Captions** are only in-band (CEA-608), and may not show in Kodi.
 - **US-only** site; ads are not played.
 
@@ -37,6 +44,9 @@ updates over the old one. See [docs/recon.md](docs/recon.md).
 The cloud dev container cannot reach adultswim.com, so
 `.github/workflows/aswim-check.yml` drives the add-on's own router against
 the live site on every change (`tools/smoke_test.py`, Kodi stubbed), and the
-daily endpoint checks run it too.
+daily endpoint checks run it too. It checks the TV-provider sign-in up to the
+point a person has to sign in (provider list, registration code, sign-in
+link, a locked episode refused without a sign-in); the signed-in path was
+tested with YouTube TV on the owner's Kodi.
 
 Not affiliated with or endorsed by Adult Swim or Warner Bros. Discovery.

@@ -40,7 +40,7 @@ The player is `static.cdn.adultswim.com/lib/asvp@^6.4.0/asvp.js`, on Warner's NG
 
 ## Free episodes
 
-Only `auth: false` episodes play without a TV-provider login. On 2026-11-29: 12 oz.
+Only `auth: false` episodes play without a TV-provider sign-in (below). On 2026-11-29: 12 oz.
 Mouse 33 of 33, Aqua Teen Hunger Force 19 of 121, Robot Chicken 12 of 240, Smiling
 Friends 5 of 27, Rick and Morty 1 of 16.
 
@@ -52,3 +52,40 @@ Metalocalypse, Primal, Robot Chicken, Samurai Jack, The Eric Andre Show, Channel
 Infomercials, Black Jesus, Your Pretty Face Is Going to Hell), each with a `stream`
 video id. `api/shows/v1/videos/<stream>?fields=title,stream` -> an HLS asset on
 `adultswim-vodlive.cdn.turner.com/live/<slug>/stream.m3u8`: plain HLS, no token.
+
+## TV-provider sign-in (Adobe Pass)
+
+Researched from GitHub's runners and tested with YouTube TV on the owner's
+Kodi. The website's auth library (in `scripts.js`) is Adobe's clientless REST
+API; the add-on does the device ("second screen") flow a TV app does.
+
+- **Requestor** `AdultSwim`. The software statement is in the site's scripts
+  (`withSoftwareStatement("...")`, a JWT; claims show the app "AS-SS-Web"); the
+  add-on reads it at run time (cached a day).
+- **Client:** `POST api.auth.adobe.com/o/client/register {"software_statement"}`
+  -> `client_id` / `client_secret`; `POST /o/client/token`
+  (`grant_type=client_credentials`) -> bearer access token for the calls below.
+- **Code:** `POST /reggie/v1/AdultSwim/regcode` (`deviceId`, `deviceType`,
+  `ttl=1800`) -> a 7-character code.
+- **Sign-in link:** `/api/v1/authenticate?reg_code=&requestor_id=AdultSwim&mso_id=<provider>&domain_name=turner.com&noflash=true&no_iframe=true&redirect_url=`
+  -> 302 to `sp.auth.adobe.com`, whose page posts a SAML request to the
+  provider (YouTube TV: `youtube.auth-gateway.net`). Opening it twice (a
+  reload or Back) re-posts a spent request, which the provider answers 400.
+  `adultswim.com/activate`, the code-entry page TV apps used, no longer exists
+  (S3 AccessDenied), so Kodi shows the link as a QR code.
+- **Providers:** `tvem.cdn.turner.com/v2/getConfig?platform=web&brand=AdultSwim`
+  -> `mvpd[]` `{id, displayName}` (414 on 2026-11-29; YouTube TV is
+  `YouTubeTV`).
+- **Waiting:** `/api/v1/checkauthn/<code>` and `/api/v1/tokens/authn`
+  (`requestor`, `deviceId`) answer 403 / 404 until the sign-in lands.
+- **Per locked episode:** `/api/v1/authorize?requestor=AdultSwim&deviceId=&resource=AdultSwim`
+  then `/api/v1/tokens/media` (same) -> `serializedToken`. The site's library
+  sends the plain channel name as the resource (it builds an MRSS string only
+  when given episode metadata, which the site does not pass). An account
+  without Adult Swim answers `403 noAuthz`.
+- **Stream token:** `token_spe` as for free episodes plus
+  `accessToken=<serializedToken, base64-decoded>&accessTokenType=adobe`
+  (the site's library decodes it, `Utf8.stringify(Base64.parse(t))`; the
+  encoded form answers 2505 "Invalid token format"). Without it, a locked
+  episode answers 2509 "Missing Authentication token".
+- **Sign out:** `DELETE /api/v1/logout?requestor=&deviceId=`.

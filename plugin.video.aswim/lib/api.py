@@ -7,7 +7,7 @@ docs/recon.md. In short:
   {title, url, poster}.
 * Episodes: a show page's props.pageProps.__APOLLO_STATE__ holds "Video:<id>"
   entries; auth == False marks the free ones (the rest need a TV-provider
-  login, which this add-on does not do).
+  sign-in: lib/tve.py, whose media token goes to token_spe as accessToken).
 * Playback (the old api/shows/v1 stream URLs on turner.com are dead):
     video id -> NGTV media id (api/shows/v1/videos/<id>?fields=media_id)
     -> https://medium.ngtv.io/media/<mediaId>/desktop (stream variants; the
@@ -44,6 +44,10 @@ PREFERRED = ("bulkaes", "unprotected", "aes", "widevine", "primetime", "fairplay
 
 class ApiError(Exception):
     pass
+
+
+class AuthRequired(ApiError):
+    """token_spe wants a TV-provider media token for this episode."""
 
 
 def _next_data(html):
@@ -145,21 +149,35 @@ class AdultSwim(object):
             raise ApiError("NGTV: %s" % j["error"].get("error"))
         return j
 
-    def _token(self, path, mid):
+    def page_scripts(self, path="/videos"):
+        """The text of a page's script bundles, the player (asvp) excepted."""
+        html = self._page(path)
+        for src in re.findall(r'<script[^>]+src="([^"]+)"', html):
+            src = urllib.parse.urljoin(BASE, src)
+            if "asvp" not in src:
+                try:
+                    yield self.s.get(src, timeout=30).text
+                except requests.RequestException as exc:
+                    self.log("script %s: %s" % (src, exc))
+
+    def _token(self, path, mid, extra=None):
         for attempt in (0, 1):
-            r = self.s.get(TOKEN_URL, params={"path": path, "videoId": mid,
-                                              "appId": self.app_id(refresh=bool(attempt))}, timeout=20)
+            params = {"path": path, "videoId": mid, "appId": self.app_id(refresh=bool(attempt))}
+            params.update(extra or {})
+            r = self.s.get(TOKEN_URL, params=params, timeout=20)
             m = re.search(r"<token>([^<]+)</token>", r.text)
             if m:
                 return m.group(1)
             self.log("token_spe refused (%s); refreshing app id" % r.text[:200])
+            if "uthentication" in r.text:
+                raise AuthRequired(re.sub(r"<[^>]+>", " ", r.text).strip()[:120])
         raise ApiError("token service refused: %s" % re.sub(r"<[^>]+>", " ", r.text).strip()[:120])
 
-    def _signed(self, entry, mid):
+    def _signed(self, entry, mid, extra=None):
         url = entry.get("secureUrl") or entry.get("url")
         if url and entry.get("playlistProtection") == "spe":
             path = re.sub(r"[^/]+$", "*", urllib.parse.urlsplit(url).path)
-            url += ("&" if "?" in url else "?") + "hdnts=" + self._token(path, mid)
+            url += ("&" if "?" in url else "?") + "hdnts=" + self._token(path, mid, extra)
         return url
 
     def _plays(self, url):
@@ -199,9 +217,11 @@ class AdultSwim(object):
             headers["Cookie"] = "; ".join("%s=%s" % (c.name, c.value) for c in jar)
         return headers
 
-    def stream(self, video_id):
-        """(playlist url, media JSON, headers) for a free episode: the first
-        variant that actually plays, warnermediacdn.com copies first."""
+    def stream(self, video_id, token_params=None):
+        """(playlist url, media JSON, headers): the first variant that
+        actually plays, warnermediacdn.com copies first. token_params: a
+        callable giving token_spe's extra parameters for a locked episode
+        (the TV-provider media token); called once, only if needed."""
         mid = self.media_id(video_id)
         j = self.media(mid)
         variants = ((j.get("media") or {}).get("desktop") or {})
@@ -209,13 +229,19 @@ class AdultSwim(object):
             [v for k, v in variants.items() if k not in PREFERRED]
         entries = [e for e in entries if isinstance(e, dict) and (e.get("secureUrl") or e.get("url"))]
         entries.sort(key=lambda e: 0 if "warnermediacdn.com" in (e.get("secureUrl") or e.get("url")) else 1)
-        tried = set()
+        tried, extra = set(), None
         for e in entries:
             raw = e.get("secureUrl") or e.get("url")
             if raw in tried:
                 continue
             tried.add(raw)
-            url = self._signed(e, mid)
+            try:
+                url = self._signed(e, mid, extra)
+            except AuthRequired:
+                if extra is not None or token_params is None:
+                    raise
+                extra = token_params()
+                url = self._signed(e, mid, extra)
             if self._plays(url):
                 return url, j, self.play_headers(url)
             self.log("stream %s does not play; trying the next" % raw)

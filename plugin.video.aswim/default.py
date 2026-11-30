@@ -1,13 +1,18 @@
 """Adult Swim for Kodi: router and ListItem building."""
 
+import os
 import sys
+import time
 import urllib.parse
 
+import xbmc
 import xbmcgui
 import xbmcplugin
 
 from lib import kodiutils as ku
-from lib.api import AdultSwim, ApiError
+from lib.api import AdultSwim, ApiError, AuthRequired
+from lib.qr import png as qr_png, solid
+from lib.tve import NotAuthorized, NotSignedIn, Tve
 
 HANDLE = int(sys.argv[1]) if len(sys.argv) > 1 else -1
 BASE = sys.argv[0] if sys.argv else "plugin://plugin.video.aswim/"
@@ -21,6 +26,10 @@ def url_for(**kw):
 def get_api():
     log = ku.log if ku.get_setting_bool("debug_log") else (lambda m: None)
     return AdultSwim(state=ku.read_json(STATE_FILE, {}) or {}, log=log)
+
+
+def get_tve(api):
+    return Tve(api.state, api.page_scripts, log=api.log)
 
 
 def save_state(api):
@@ -42,10 +51,98 @@ def folder(label, url, icon=None, art=None, plot=""):
 
 # -- routes ---------------------------------------------------------------
 
-def root():
+def root(api):
+    tve = get_tve(api)
     folder(ku.localize(32100), url_for(action="shows"), "DefaultTVShows.png")
     folder(ku.localize(32101), url_for(action="live"), "DefaultTVShows.png")
-    end("files")
+    if tve.signed_in():
+        label = ku.localize(32121) % (tve.state.get("mvpd_name") or tve.state.get("mvpd") or "")
+        li = xbmcgui.ListItem(label, offscreen=True)
+        li.setArt({"icon": "DefaultUser.png"})
+        xbmcplugin.addDirectoryItem(HANDLE, url_for(action="logout"), li, False)
+    else:
+        li = xbmcgui.ListItem(ku.localize(32120), offscreen=True)
+        li.setArt({"icon": "DefaultUser.png"})
+        li.getVideoInfoTag().setPlot(ku.localize(32122))
+        xbmcplugin.addDirectoryItem(HANDLE, url_for(action="login"), li, False)
+    end("files", cache=False)
+
+
+class SignInWindow(xbmcgui.WindowDialog):
+    """A QR code for the provider sign-in link, the link spelled out, and a
+    countdown; polls Adobe until the sign-in lands. Back cancels."""
+
+    def __init__(self):
+        super().__init__()
+        self.cancelled = False
+
+    def onAction(self, action):
+        if action.getId() in (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK, 92, 10):
+            self.cancelled = True
+            self.close()
+
+    @classmethod
+    def run(cls, tve, code, url, name):
+        path = os.path.join(ku.profile_dir(), "signin-%s.png" % code["code"])
+        qr_png(url, path)
+        w = cls()
+        back = solid(os.path.join(ku.profile_dir(), "signin-back.png"), grey=16)
+        w.addControl(xbmcgui.ControlImage(0, 0, 1280, 720, back))
+        w.addControl(xbmcgui.ControlLabel(40, 30, 1200, 40, ku.localize(32124) % name,
+                                          font="font14", textColor="FFFFFFFF", alignment=2))
+        w.addControl(xbmcgui.ControlImage(450, 85, 380, 380, path))
+        status = xbmcgui.ControlLabel(40, 650, 1200, 40, "", font="font13", textColor="FFFFFFFF", alignment=2)
+        text = xbmcgui.ControlTextBox(60, 480, 1160, 150, font="font10", textColor="FFBBBBBB")
+        w.addControls([text, status])
+        text.setText(ku.localize(32128) + "[CR]" + url)
+        w.show()
+        mon, ok = xbmc.Monitor(), False
+        try:
+            while not w.cancelled and time.time() < code["expires"] and not mon.abortRequested():
+                left = int(code["expires"] - time.time())
+                status.setLabel(ku.localize(32129) % (left // 60, left % 60))
+                if tve.poll(code["code"]):
+                    ok = True
+                    break
+                if mon.waitForAbort(5):
+                    break
+        finally:
+            w.close()
+            del w
+            tve.delete_code(code["code"])
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        return ok
+
+
+def login(api):
+    """Provider picker, then the registration code, then poll until the
+    browser sign-in lands (the code lasts 30 minutes)."""
+    tve = get_tve(api)
+    provs = tve.providers()
+    if not provs:
+        raise ApiError("no TV providers in Adult Swim's config")
+    pick = xbmcgui.Dialog().select(ku.localize(32123), [n for _i, n in provs])
+    if pick < 0:
+        return
+    mvpd, name = provs[pick]
+    code = tve.regcode()
+    url = tve.activation_url(code["code"], mvpd)
+    ku.log("TV provider sign-in for %s: open %s" % (name, url))
+    ok = SignInWindow.run(tve, code, url, name)
+    if ok:
+        tve.mark_signed_in(name)
+        ku.notify(ku.localize(32125) % name)
+        xbmc.executebuiltin("Container.Refresh")
+
+
+def logout(api):
+    tve = get_tve(api)
+    if xbmcgui.Dialog().yesno(ku.ADDON_NAME, ku.localize(32126)):
+        tve.logout()
+        xbmc.executebuiltin("Container.Refresh")
 
 
 def shows(api):
@@ -62,7 +159,7 @@ def shows(api):
 
 
 def show(api, url, title):
-    eps = api.episodes(url)
+    eps = api.episodes(url, free_only=not get_tve(api).signed_in())
     if not eps:
         ku.notify(ku.localize(32110))
     for v in eps:
@@ -127,19 +224,33 @@ def resolve(url, headers=None, title=""):
 def router(paramstring):
     params = dict(urllib.parse.parse_qsl(paramstring))
     action = params.get("action")
-    if action is None:
-        return root()
     api = get_api()
     try:
-        if action == "shows":
+        if action is None:
+            root(api)
+        elif action == "shows":
             shows(api)
         elif action == "show":
             show(api, params["url"], params.get("title", ""))
         elif action == "live":
             live(api)
         elif action == "play":
-            url, _media, headers = api.stream(params["id"])
+            tve = get_tve(api)
+            try:
+                url, _media, headers = api.stream(params["id"], tve.token_params if tve.signed_in() else None)
+            except NotAuthorized:
+                ku.ok_dialog(ku.localize(32130) % (tve.state.get("mvpd_name") or ""))
+                xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
+                return
+            except (AuthRequired, NotSignedIn):
+                ku.ok_dialog(ku.localize(32127))
+                xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
+                return
             resolve(url, headers)
+        elif action == "login":
+            login(api)
+        elif action == "logout":
+            logout(api)
         elif action == "play_live":
             resolve(api.live_url(params["id"]))
     except (ApiError, Exception) as exc:  # noqa: BLE001  surface, don't crash Kodi
@@ -147,7 +258,7 @@ def router(paramstring):
         ku.notify(ku.localize(32111), icon=xbmcgui.NOTIFICATION_ERROR)
         if action in ("play", "play_live"):
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
-        else:
+        elif action not in ("login", "logout"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
     finally:
         save_state(api)
