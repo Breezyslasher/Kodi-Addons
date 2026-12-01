@@ -16,6 +16,7 @@ ADDON_FOLDERS = [
     "context.plexkodiconnect.download",
     "plugin.audio.audiobookshelf",
     "plugin.video.appletv",
+    "plugin.video.netflix",
     "script.akl.heroic",
     "script.webhook.runner",
     "service.watchparty",

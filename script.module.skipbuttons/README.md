@@ -65,3 +65,6 @@ Options:
 
 Used by [Starz](../plugin.video.starz/), which takes the times from Starz's
 own metadata.
+
+Used by [Netflix](../plugin.video.netflix/) too, with the skip markers and
+credits offset of Netflix's metadata (the same the website player uses).
