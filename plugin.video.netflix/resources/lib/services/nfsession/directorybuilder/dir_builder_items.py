@@ -328,6 +328,7 @@ def build_video_listing(video_list, menu_data, sub_genre_id=None, pathitems=None
                                 else None),
         'rememberme_titles_color': get_color_name(G.ADDON.getSettingInt('rememberme_titles_color')),
         'ctxmenu_remove_watched_status': menu_data['path'][1] == 'continueWatching',
+        'menu_id': menu_data['path'][1],
         'active_profile_guid': G.LOCAL_DB.get_active_profile_guid(),
         'marks_tvshow_started': G.ADDON.getSettingBool('marks_tvshow_started'),
         'trackid': trackid,
@@ -389,7 +390,8 @@ def _create_video_item(videoid_value, video, video_list, perpetual_range_start, 
                                params=None if is_folder else common_data['params'])
         list_item.addContextMenuItems(generate_context_menu_items(videoid, is_in_mylist, perpetual_range_start,
                                                                   common_data['ctxmenu_remove_watched_status'],
-                                                                  common_data['trackid']))
+                                                                  common_data['trackid'],
+                                                                  common_data.get('menu_id')))
     else:
         # The movie or tvshow (episodes) is not available
         # Try check if there is a availability date

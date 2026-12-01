@@ -323,6 +323,44 @@ class AddonActionExecutor:
         common.container_refresh()
 
     @common.inject_video_id(path_offset=1)
+    def hide_viewing(self, videoid):
+        """Hide a title from the viewing history of the profile"""
+        title = xbmc.getInfoLabel('ListItem.Label')
+        if not ui.ask_for_confirmation(common.get_local_string(30776), common.get_local_string(30779).format(title)):
+            return
+        if api.hide_title_viewing(videoid):
+            ui.show_notification(common.get_local_string(30784))
+            common.json_rpc('Input.Down')  # Avoids selection back to the top
+            common.container_refresh()
+        else:
+            ui.show_notification(common.get_local_string(30105))
+
+    def hide_all_viewings(self, pathitems=None):  # pylint: disable=unused-argument
+        """Hide all the viewing history of the profile"""
+        if not ui.ask_for_confirmation(common.get_local_string(30777), common.get_local_string(30780)):
+            return
+        if api.hide_all_viewings():
+            ui.show_notification(common.get_local_string(30784))
+            common.container_refresh()
+        else:
+            ui.show_notification(common.get_local_string(30105))
+
+    @common.inject_video_id(path_offset=1)
+    def rolling_reminder(self, videoid):
+        """Add or remove the reminder of the new episodes of a show"""
+        state = api.get_rolling_reminder_state(videoid)
+        title = state.get('title') or xbmc.getInfoLabel('ListItem.Label')
+        if not state.get('available') and not state.get('is_set'):
+            ui.show_notification(common.get_local_string(30783))
+            return
+        add = not state.get('is_set')
+        if not ui.ask_for_confirmation(common.get_local_string(30778),
+                                       common.get_local_string(30781 if add else 30782).format(title)):
+            return
+        api.set_rolling_reminder(videoid, add)
+        ui.show_notification(common.get_local_string(30785 if add else 30786))
+
+    @common.inject_video_id(path_offset=1)
     def show_availability_message(self, videoid):  # pylint: disable=unused-argument
         """Show a message to the user to show the date of availability of a video"""
         # Try get the promo trailer path

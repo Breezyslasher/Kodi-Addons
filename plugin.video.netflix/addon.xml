@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.netflix" name="Netflix" version="2026.12.1" provider-name="libdev, jojo, asciidisco, caphm, castagnait">
+<addon id="plugin.video.netflix" name="Netflix" version="2026.12.1.1" provider-name="libdev, jojo, asciidisco, caphm, castagnait">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
     <import addon="script.module.addon.signals" version="0.0.6+matrix.1"/>
@@ -87,7 +87,13 @@
     <email></email>
     <forum>https://forum.kodi.tv/showthread.php?tid=329767</forum>
     <source>https://github.com/CastagnaIT/plugin.video.netflix</source>
-    <news>v2026.12.1 (2026-12-01)
+    <news>v2026.12.1.1 (2026-12-01)
+- New menu: Rated titles (the titles this profile rated)
+- Viewing history: "Hide from viewing history" (a show with all its episodes) and "Hide all viewing history"
+- Shows: "New episodes reminder" (the website reminder of new episodes and seasons)
+- Notifications are marked as read when the menu is opened, like the bell of the website
+- Remove from Continue Watching uses the newer website call first (RemoveFromContinueEngaging), the previous one is the backup
+v2026.12.1 (2026-12-01)
 - Fix login with E-Mail/Password, the sign in is confirmed with the code sent by Netflix
 - Update the website GraphQL calls to the current persisted queries (rows, search, details, episodes, my list, reminders, ratings)
 - Update the sign in and identity check calls to the current website ids
