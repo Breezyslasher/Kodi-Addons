@@ -81,7 +81,9 @@ def start_party_here():
         f"Party started on this device!\n\n"
         f"Friends join with:\n"
         f"    Address:  [B]{ip}:{port}[/B]\n"
-        f"    Room code:  [B]{room}[/B]")
+        f"    Room code:  [B]{room}[/B]\n"
+        f"Or open [B]http://{ip}:{port}/join/{room}[/B] on a phone: "
+        f"it opens the Watch Party app on this room.")
 
 
 def start_party_on_relay():

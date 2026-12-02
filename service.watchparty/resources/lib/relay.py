@@ -665,6 +665,60 @@ tick();setInterval(tick,2000);setInterval(render,250);
 """
 
 
+APP_PACKAGE = 'io.github.breezyslasher.watchparty'
+INVITE_ROOM_RE = re.compile(r'^[A-Za-z0-9]{3,12}$')
+INVITE_HOST_RE = re.compile(r'^[A-Za-z0-9.\-]+(?::[0-9]{1,5})?$|^\[[0-9A-Fa-f:.]+\](?::[0-9]{1,5})?$')
+
+INVITE_HTML = """<!doctype html>
+<html><head><meta charset="utf-8"><title>Join room {room} · Watch Party</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+ *{{box-sizing:border-box}}
+ body{{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0b0c0e;
+      color:#e8e8e8;margin:0;padding:40px 20px;display:flex;justify-content:center}}
+ main{{max-width:520px;width:100%}}
+ h1{{font-size:22px;font-weight:600;margin:0 0 28px;color:#9aa3b2}}
+ .code{{font:800 56px/1 ui-monospace,Menlo,monospace;letter-spacing:.08em;margin:6px 0 30px}}
+ .cap{{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:#7c8594}}
+ a.btn{{display:block;text-align:center;padding:18px;border-radius:14px;text-decoration:none;
+       font-weight:700;font-size:19px;margin:12px 0}}
+ a.primary{{background:#6fa8ff;color:#0b0c0e}}
+ a.second{{background:#1b1e24;color:#e8e8e8;border:1px solid #2a2f38}}
+ p{{color:#9aa3b2;line-height:1.5;font-size:15px}}
+ code{{color:#e8e8e8}}
+</style></head><body><main>
+<h1>Watch Party</h1>
+<div class="cap">You're invited to room</div>
+<div class="code">{room}</div>
+<a class="btn primary" href="{app_link}">Open in Watch Party</a>
+<a class="btn second" href="/remote?room={room}">Join from this browser</a>
+<p>The app fills in the room, then press <b>Join room</b>. Without the app,
+the browser remote runs the room, or use the browser extension or Kodi with
+relay <code>{relay}</code> and room code <code>{room}</code>.</p>
+</main></body></html>
+"""
+
+
+def invite_page(room, relay, android, base):
+    """The relay's /join/<code> page: a web link that opens the Android app
+    on the room (watchparty://join, DeepLink.kt there), or joins from the
+    browser. [relay]: this relay's address as members type it. Nothing is
+    checked against the rooms: the page only repeats the code it was given.
+    [base]: the relay's own URL (Chrome's fallback has to be a full one)."""
+    from html import escape
+    from urllib.parse import quote
+    query = 'relay=%s&room=%s' % (quote(relay, safe=''), room)
+    if android:
+        # Chrome's intent link: the app, or the browser remote without it
+        fallback = quote(base + '/remote?room=' + room, safe='')
+        app_link = ('intent://join?%s#Intent;scheme=watchparty;package=%s;'
+                    'S.browser_fallback_url=%s;end' % (query, APP_PACKAGE, fallback))
+    else:
+        app_link = 'watchparty://join?' + query
+    return INVITE_HTML.format(room=escape(room), relay=escape(relay),
+                              app_link=escape(app_link, quote=True))
+
+
 class RoomState:
     """Thread-safe state for a single party."""
 
@@ -1262,6 +1316,19 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(200, {'ok': True, 'status': status, 'content_type': content_type,
                          'body': text.decode('utf-8', 'replace'), 'server_time': time.time()})
 
+    def _send_invite(self, room):
+        host = (self.headers.get('X-Forwarded-Host') or self.headers.get('Host') or '').strip()
+        if not INVITE_ROOM_RE.match(room) or not INVITE_HOST_RE.match(host):
+            self._send(404, {'ok': False, 'error': 'not found'})
+            return
+        https = (self.headers.get('X-Forwarded-Proto') or '').lower() == 'https'
+        relay = ('https://' + host) if https else host
+        android = 'android' in (self.headers.get('User-Agent') or '').lower()
+        base = ('https://' if https else 'http://') + host
+        self._write(200, 'text/html; charset=utf-8',
+                    invite_page(room.upper(), relay, android, base).encode('utf-8'),
+                    [('Cache-Control', 'no-store')])
+
     def do_GET(self):
         path = self.path.split('?', 1)[0]
         if path == '/remote' or path.startswith('/remote/'):
@@ -1275,6 +1342,8 @@ class _Handler(BaseHTTPRequestHandler):
             # address into a browser should show the party, not JSON
             self._write(200, 'text/html; charset=utf-8',
                         DASH_HTML.encode('utf-8'))
+        elif path.startswith('/join/'):
+            self._send_invite(path[len('/join/'):].strip('/'))
         elif path == '/status.json':
             self._send(200, {'ok': True,
                              'rooms': rooms_stats(self.iter_rooms(),
