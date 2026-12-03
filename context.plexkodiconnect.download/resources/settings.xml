@@ -8,8 +8,6 @@
         <setting id="write_metadata" label="Write .nfo metadata files for Kodi" type="bool" default="true"></setting>
         <setting id="download_artwork" label="Download poster/artwork with media" type="bool" default="true"></setting>
         <setting id="auto_play" label="Ask to play after download" type="bool" default="true"></setting>
-        <setting id="hide_plex_after_download" label="Hide Plex version after downloading locally" type="bool" default="false"></setting>
-        <setting id="restore_plex_on_delete" label="Restore Plex version when local file deleted" type="bool" default="false"></setting>
     </category>
     <category id="menus_tv" label="TV Show Menu Options">
         <setting id="show_download_show_from_season" label="Show 'Download entire show' on season pages" type="bool" default="true"></setting>
