@@ -383,7 +383,7 @@ function livePos(r){var p=r.position||0;
  if(r.now&&!r.paused){p+=Math.max(0,serverNow()-(r.set_at||serverNow()))}
  return p}
 function initials(n){n=(n||'?').trim();
- var parts=n.split(/[\s._-]+/).filter(Boolean);
+ var parts=n.split(/[\\s._-]+/).filter(Boolean);
  return ((parts[0]||'?')[0]+(parts.length>1?parts[parts.length-1][0]:''))
         .toUpperCase()}
 function driftClass(d){if(d==null)return 'd-sm';

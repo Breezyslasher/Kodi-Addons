@@ -263,9 +263,12 @@ See the [addon README](script.webhook.runner/README.md) for details.
 
 This repository uses automated workflows to build and distribute addons:
 
-- **GitHub Actions**: Automatically builds addon ZIP files
-- **Repository Generator**: `generate_repo.py` creates the repository metadata
-- **Version Management**: Each addon maintains its own versioning
+- **GitHub Actions**: `.github/workflows/generate-repo.yml` builds the addon ZIP files and the
+  repository metadata (`zips/addons.xml`, `zips/addons.xml.md5`) on every push to `main`
+- **Version Management**: Each addon maintains its own versioning. A published version's zip is
+  never rebuilt: if files that ship in an addon's zip change without a version bump in its
+  `addon.xml`, the workflow fails and names the addon (Markdown-only changes are exempt)
+- **Local builds**: `tools/build_addon_zip.py <addon>` builds one addon's zip
 
 ### Repository Structure
 ```
@@ -280,8 +283,8 @@ Kodi-Addons/
 ├── plugin.video.tubitv/             # TubiTV addon
 ├── repository.breezyslasher/        # Repository metadata
 ├── zips/                           # Generated ZIP files
-├── .github/workflows/              # CI/CD workflows
-└── generate_repo.py               # Repository generator
+├── tools/                          # Local build helpers
+└── .github/workflows/              # CI/CD workflows (generate-repo.yml builds zips/)
 ```
 
 ## Contributing

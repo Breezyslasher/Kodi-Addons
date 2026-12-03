@@ -80,7 +80,8 @@ def check(label, ok, extra=""):
 
 api = PlexVodApi()
 tok = api.auth.token()
-print("::add-mask::" + tok)
+# stderr: stdout ends up in the step summary and the public issue (result.txt).
+print("::add-mask::" + tok, file=sys.stderr, flush=True)
 check("anonymous token", bool(tok))
 from lib.auth import base_headers as _bh
 _h = _bh()
