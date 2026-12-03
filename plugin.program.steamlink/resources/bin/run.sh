@@ -6,10 +6,24 @@ TOP=$(cd "$(dirname "$0")" && pwd)
 
 source $TOP/common.sh
 
+# steamlink.py waits for a ###ERROR or ###ACTION line, so any failure has to
+# be reported, also the early ones that 'set -e' turns into an exit (docker
+# missing or not running, the image download failing offline...).
+ERROR_REPORTED=''
+on_exit()
+{
+  local rc=$?
+  if [ "$rc" != "0" ] && [ -z "$ERROR_REPORTED" ]; then
+    echo "###ERROR($rc)"
+  fi
+}
+trap on_exit EXIT
+
 function die()
 {
   echo "$@"
   echo "###ERROR(1):$*"
+  ERROR_REPORTED=1
   exit 1
 }
 
@@ -22,6 +36,9 @@ fi
 if [ -z "$DOCKER_BASE" ]; then
   die "No docker base image found for $PLATFORM_ID"
 fi
+
+command -v docker > /dev/null || die "Docker was not found. Install the Docker add-on (LibreELEC repository, Services)."
+docker info > /dev/null 2>&1 || die "Docker is not running. Check the Docker add-on."
 
 function cleanup() {
   retval=$?
@@ -107,7 +124,8 @@ if [ -z "$(docker ps -a -q -f name=^steamlink$ 2> /dev/null)" ]; then
     --name steamlink \
     --entrypoint /bin/bash \
     "$DOCKER_BASE" \
-    "/data/bin/$DOCKER_LAUNCH"
+    "/data/bin/$DOCKER_LAUNCH" \
+    || die "Could not create the SteamLink container. The first start downloads it, so check the internet connection."
 fi
 
 if [ -f "$TOP/$PLATFORM_ID/kodi-start.sh" ]; then
@@ -116,14 +134,12 @@ fi
 
 stop_container()
 {
-  echo "Stopping container"
-  docker stop steamlink
-}
-
-on_error()
-{
-  LASTERROR=$?
-  echo "###ERROR($LASTERROR)"
+  # 'systemctl stop' signals every process of the unit, so 'tee' (launch.sh)
+  # may already be gone: writing anything first would kill this script with
+  # SIGPIPE before the container is stopped. Stop it first, quietly.
+  ERROR_REPORTED=1
+  docker stop steamlink > /dev/null 2>&1 || true
+  echo "Stopped container"
 }
 
 stop_kodi()
@@ -150,7 +166,6 @@ parse_result() {
   done
 }
 
-trap on_error ERR
 # Cancelling the launch in Kodi runs 'systemctl stop steamlink', which sends
 # SIGTERM: stop the container as well, or it carries on in the background.
 trap 'stop_container; exit 143' TERM
@@ -167,6 +182,7 @@ EXIT_CODE="$(docker inspect -f '{{.State.ExitCode}}' steamlink 2> /dev/null || e
 if [ "$KODI_STOPPED" = "0" ] && [ "$EXIT_CODE" != "0" ]; then
   echo "SteamLink container exited with $EXIT_CODE before SteamLink started"
   echo "###ERROR($EXIT_CODE):${PLATFORM_HINT:-}"
+  ERROR_REPORTED=1
   exit 1
 fi
 
