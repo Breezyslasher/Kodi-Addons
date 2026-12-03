@@ -43,7 +43,7 @@ def secret(v):
     if v:
         SECRETS.append(v)
         if os.environ.get("GITHUB_ACTIONS") == "true":
-            print("::add-mask::" + v)
+            print("::add-mask::" + v, file=sys.stderr, flush=True)
     return v
 
 

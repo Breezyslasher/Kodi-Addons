@@ -5,12 +5,28 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+# The job commits and pushes zips/ back to the branch.
+permissions:
+  contents: write
+
+# One run at a time per branch: two merges close together would otherwise
+# both push and one would be rejected as non-fast-forward. A run that waits
+# here builds from the branch as it is when it starts (ref below), so it
+# includes the earlier run's commit.
+concurrency:
+  group: generate-repo-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
     
     steps:
     - uses: actions/checkout@v4
+      with:
+        # The branch tip, not the pushed sha: a queued run must build on top
+        # of what earlier runs pushed.
+        ref: ${{ github.ref }}
     
     - name: Set up Python
       uses: actions/setup-python@v5
@@ -63,6 +79,72 @@ jobs:
             for _, version, _ in found:
                 print(f"  older version listed: {version}")
             return [entry for _, _, entry in found]
+
+        # Development files that must not ship inside the Kodi addon zip.
+        # The folders are skipped only at the add-on's top level, so a
+        # runtime package such as resources/lib/tools still ships.
+        skip_top_dirs = {'tests', 'tools', 'docs'}
+        skip_dirs = {'__pycache__'}
+        skip_files = {'Dockerfile', 'docker-compose.yml'}
+
+        def zip_entries(addon_path, addon_id):
+            """[(file path, name in zip)] for what ships in the add-on's zip."""
+            entries = []
+            for root_dir, dirs, files in os.walk(addon_path):
+                top = os.path.normpath(root_dir) == os.path.normpath(addon_path)
+                dirs[:] = sorted(d for d in dirs
+                                 if not d.startswith('.') and d not in skip_dirs
+                                 and not (top and d in skip_top_dirs))
+                for file in sorted(files):
+                    if file.startswith('.') or file in skip_files:
+                        continue
+                    file_path = os.path.join(root_dir, file)
+                    arcname = os.path.join(addon_id, os.path.relpath(file_path, addon_path))
+                    entries.append((file_path, arcname))
+            return entries
+
+        def counts(name):
+            """Whether a file's changes count as a change to the add-on.
+            Markdown (README, notes) is for people reading the repository:
+            a docs-only edit shouldn't demand a version bump, and the zip
+            already published for the version is kept as it is."""
+            return not name.lower().endswith('.md')
+
+        def tree_fingerprint(entries):
+            """{name in zip: sha256} for the files about to be zipped."""
+            out = {}
+            for file_path, arcname in entries:
+                if counts(arcname):
+                    with open(file_path, 'rb') as fh:
+                        out[arcname.replace(os.sep, '/')] = hashlib.sha256(fh.read()).hexdigest()
+            return out
+
+        def zip_fingerprint(zip_path):
+            """{name: sha256} for an existing zip. Content only: zip
+            timestamps differ on every checkout, so the zips themselves
+            never compare equal."""
+            out = {}
+            with zipfile.ZipFile(zip_path) as zf:
+                for info in zf.infolist():
+                    if info.is_dir() or not counts(info.filename):
+                        continue
+                    out[info.filename] = hashlib.sha256(zf.read(info)).hexdigest()
+            return out
+
+        def fingerprint_diff(old, new):
+            old = old or {}
+            added = sorted(set(new) - set(old))
+            removed = sorted(set(old) - set(new))
+            changed = sorted(n for n in set(old) & set(new) if old[n] != new[n])
+            lines = []
+            for label, names in (('changed', changed), ('added', added), ('removed', removed)):
+                for n in names[:20]:
+                    lines.append(f"    {label}: {n}")
+                if len(names) > 20:
+                    lines.append(f"    ... and {len(names) - 20} more {label}")
+            return lines
+
+        unbumped = []
 
         # Addon folders to process
         addon_folders = [
@@ -155,26 +237,28 @@ jobs:
             
             # Keep prior zip files so clients with a stale addons.xml cache
             # can still resolve the URL they expect (avoids 404s on update).
-            # If the current version's zip already exists, overwrite it.
+            entries = zip_entries(addon_path, actual_addon_id)
             if os.path.exists(zip_path):
-                os.remove(zip_path)
-
-            # Development files that must not ship inside the Kodi addon zip
-            skip_dirs = {'tests', '__pycache__', 'tools', 'docs'}
-            skip_files = {'Dockerfile', 'docker-compose.yml'}
-
-            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                for root_dir, dirs, files in os.walk(addon_path):
-                    # Skip hidden and development-only folders
-                    dirs[:] = [d for d in dirs if not d.startswith('.') and d not in skip_dirs]
-                    for file in files:
-                        if file.startswith('.') or file in skip_files:
-                            continue
-                        file_path = os.path.join(root_dir, file)
-                        arcname = os.path.join(actual_addon_id, os.path.relpath(file_path, addon_path))
+                # This version has already been published. Kodi only updates
+                # an install when the version goes up, so a changed zip under
+                # the same version would reach new installs but never the
+                # existing ones. Refuse that rather than ship it silently.
+                try:
+                    published = zip_fingerprint(zip_path)
+                except Exception as e:
+                    published = None
+                    print(f"  cannot read {zip_path}: {e}")
+                if published != tree_fingerprint(entries):
+                    unbumped.append((actual_addon_id, version, zip_path,
+                                     fingerprint_diff(published, tree_fingerprint(entries))))
+                    print(f"  CHANGED without a version bump; {zip_path} left as it is")
+                else:
+                    print(f"  {zip_path} already up to date")
+            else:
+                with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
+                    for file_path, arcname in entries:
                         zipf.write(file_path, arcname)
-            
-            print(f"Created {zip_path}")
+                print(f"Created {zip_path}")
             
             # Add to addons.xml (extract just the <addon>...</addon> part)
             addon_start = addon_xml.find('<addon')
@@ -199,7 +283,19 @@ jobs:
         with open('zips/addons.xml.md5', 'w', encoding='utf-8') as f:
             f.write(md5)
         print(f"Created zips/addons.xml.md5: {md5}")
-        
+
+        # Fail the job (nothing is committed) when an add-on's shipped files
+        # changed but its version did not.
+        if unbumped:
+            print()
+            for addon_id, version, zip_path, diff in unbumped:
+                msg = (f"{addon_id}: files that go into the zip changed but the version "
+                       f"is still {version}, which is already published as {zip_path}. "
+                       f"Bump the version in {addon_id}/addon.xml.")
+                print(f"::error title={addon_id} changed without a version bump::{msg}")
+                print("\n".join(diff))
+            raise SystemExit(1)
+
       shell: python
     
     - name: Commit and push changes
@@ -208,4 +304,5 @@ jobs:
         git config --local user.name "github-actions[bot]"
         git add -A
         git diff --staged --quiet || git commit -m "Auto-update repository files"
-        git push
+        # A human push can still land while this runs; rebase onto it once.
+        git push || { git pull --rebase && git push; }

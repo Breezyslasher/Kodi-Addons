@@ -163,7 +163,11 @@ def run_check(check, spec, env, by_id, depth=0):
             return False, "%s (cannot save %s from %s)" % (summary, name, source)
         env[name] = value
         if IN_ACTIONS and len(str(value)) > 6:
-            print("::add-mask::%s" % value)
+            # stderr, not stdout: the runner reads workflow commands from
+            # both, and stdout is tee'd into result.txt, which goes into the
+            # step summary and the public issue -- the mask line would post
+            # the raw value there.
+            print("::add-mask::%s" % value, file=sys.stderr, flush=True)
     shown = []
     for field in check.get("print") or []:
         try:

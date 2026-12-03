@@ -94,6 +94,11 @@ jobs:
             echo 'one of spec or script has to be given' | tee result.txt
             status=2
           fi
+          # result.txt goes into the step summary and, on a scheduled failure,
+          # a public issue. A checker that prints ::add-mask::<secret> to
+          # stdout (they should use stderr) would post the raw secret there;
+          # the mask has already reached the runner through tee, so drop it.
+          sed -i '/::add-mask::/d' result.txt
           echo "status=$status" >> "$GITHUB_OUTPUT"
 
       - name: Summary
