@@ -1,0 +1,184 @@
+# Kodi Media Center language file
+# Addon Name: App Launcher
+# Addon id: plugin.program.applauncher
+# Addon Provider: Breezyslasher
+msgid ""
+msgstr ""
+"Project-Id-Version: plugin.program.applauncher\n"
+"Report-Msgid-Bugs-To: https://github.com/Breezyslasher/Kodi-Addons\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: en_GB\n"
+
+msgctxt "#30002"
+msgid "Reset app container"
+msgstr ""
+
+msgctxt "#30003"
+msgid "Remove the App Launcher Docker container? The next start sets it up again (a few minutes). Installed apps, their logins and settings are kept."
+msgstr ""
+
+msgctxt "#30004"
+msgid "Container removed"
+msgstr ""
+
+msgctxt "#30005"
+msgid "Removes the Docker container apps run in, for when starting keeps failing. The next start re-creates it and reinstalls its packages; installed apps, their logins and settings are kept."
+msgstr ""
+
+msgctxt "#30010"
+msgid "Add an app from Flathub..."
+msgstr ""
+
+msgctxt "#30011"
+msgid "Add an AppImage..."
+msgstr ""
+
+msgctxt "#30012"
+msgid "Search Flathub"
+msgstr ""
+
+msgctxt "#30013"
+msgid "Flathub could not be searched:"
+msgstr ""
+
+msgctxt "#30014"
+msgid "Nothing found for %s"
+msgstr ""
+
+msgctxt "#30015"
+msgid "Choose an app"
+msgstr ""
+
+msgctxt "#30016"
+msgid "Added %s"
+msgstr ""
+
+msgctxt "#30020"
+msgid "From a GitHub project's releases"
+msgstr ""
+
+msgctxt "#30021"
+msgid "From a download link"
+msgstr ""
+
+msgctxt "#30022"
+msgid "From a file on this device"
+msgstr ""
+
+msgctxt "#30023"
+msgid "GitHub project (owner/repo or its address)"
+msgstr ""
+
+msgctxt "#30024"
+msgid "Download link of the AppImage"
+msgstr ""
+
+msgctxt "#30025"
+msgid "Choose the AppImage"
+msgstr ""
+
+msgctxt "#30026"
+msgid "Name"
+msgstr ""
+
+msgctxt "#30027"
+msgid "The file could not be copied."
+msgstr ""
+
+msgctxt "#30030"
+msgid "Rename"
+msgstr ""
+
+msgctxt "#30031"
+msgid "Remove"
+msgstr ""
+
+msgctxt "#30032"
+msgid "Remove %s from the list? Its downloaded files are deleted too."
+msgstr ""
+
+msgctxt "#30100"
+msgid "General"
+msgstr ""
+
+msgctxt "#30101"
+msgid "Updates"
+msgstr ""
+
+msgctxt "#30102"
+msgid "Check for app updates on every start"
+msgstr ""
+
+msgctxt "#30103"
+msgid "Updates an app (from Flathub or its GitHub releases) each time you start it. Without a network the installed version starts anyway."
+msgstr ""
+
+msgctxt "#30104"
+msgid "Stable GitHub releases only"
+msgstr ""
+
+msgctxt "#30105"
+msgid "For AppImages from GitHub: skip releases marked as pre-release."
+msgstr ""
+
+msgctxt "#30200"
+msgid "App Launcher"
+msgstr ""
+
+msgctxt "#30201"
+msgid "Starting %s..."
+msgstr ""
+
+msgctxt "#30203"
+msgid "%s could not be started."
+msgstr ""
+
+msgctxt "#30204"
+msgid "The full log is addon_data/plugin.program.applauncher/applauncher.log"
+msgstr ""
+
+msgctxt "#30300"
+msgid "Exit hotkey"
+msgstr ""
+
+msgctxt "#30301"
+msgid "Ctrl + Alt + Backspace closes the app"
+msgstr ""
+
+msgctxt "#30302"
+msgid "Gamepad combination"
+msgstr ""
+
+msgctxt "#30303"
+msgid "Hold gamepad buttons for (seconds)"
+msgstr ""
+
+msgctxt "#30304"
+msgid "Pressing Ctrl + Alt + Backspace on a keyboard closes the running app and returns to Kodi. Turn this off if an app needs that combination."
+msgstr ""
+
+msgctxt "#30305"
+msgid "Buttons to hold together to close the running app and return to Kodi. Pick another combination, or Off, if a game needs these buttons together."
+msgstr ""
+
+msgctxt "#30306"
+msgid "How long the gamepad buttons must be held together before the app closes."
+msgstr ""
+
+msgctxt "#30310"
+msgid "Off"
+msgstr ""
+
+msgctxt "#30311"
+msgid "L1 + R1 + Select + Start"
+msgstr ""
+
+msgctxt "#30312"
+msgid "L3 + R3 (both stick clicks) + Select + Start"
+msgstr ""
+
+msgctxt "#30313"
+msgid "Select + Start"
+msgstr ""

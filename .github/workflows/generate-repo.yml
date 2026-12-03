@@ -169,6 +169,7 @@ jobs:
             'plugin.video.nasa',
             'plugin.video.redbull.tv',
             'plugin.program.steamlink',
+            'plugin.program.applauncher',
             'plugin.video.frndlytv'
         ]
         

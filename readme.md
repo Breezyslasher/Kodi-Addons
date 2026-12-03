@@ -98,6 +98,15 @@ See the [addon README](plugin.program.steamlink/README.md) for details.
 
 ---
 
+### [App Launcher](plugin.program.applauncher/)
+Run desktop apps from Kodi on LibreELEC: pick any app on Flathub (RetroArch, Spotify, Moonlight, a web browser...) or an AppImage (from a GitHub project's releases, a download link or a file), and it shows up as an item you can start with the remote. Kodi stops while the app runs and comes back when you close it.
+
+See the [addon README](plugin.program.applauncher/README.md) for details.
+
+**Requirements:** LibreELEC 12+ on x86_64 (Intel/AMD graphics) or a Raspberry Pi 4/5, the LibreELEC Docker add-on
+
+---
+
 ### [scrcpy Launcher](script.scrcpy-launcher/)
 Stream your Android device screen — or the Samsung DeX desktop — to Kodi using scrcpy (USB or Wi-Fi, with LibreELEC/OSMC/Flatpak handling).
 
@@ -277,6 +286,7 @@ Kodi-Addons/
 ├── context.plexkodiconnect.download/ # Plex download addon
 ├── script.akl.heroic/               # Heroic Games Launcher AKL plugin
 ├── plugin.program.steamlink/        # Steamlink launcher addon
+├── plugin.program.applauncher/      # Generic app launcher addon
 ├── script.scrcpy-launcher/          # scrcpy launcher addon
 ├── script.webhook.runner/           # Webhook runner addon
 ├── service.watchparty/              # Watch Party sync addon
@@ -298,6 +308,7 @@ While these are personal projects, I welcome feedback and suggestions:
 ## License
 
 Each addon has its own license:
+- **App Launcher**: GPL-3.0-or-later
 - **Audiobookshelf**: GPL-3.0-or-later
 - **Heroic Games Launcher for AKL**: GPL-2.0
 - **PlexKodiConnect Download**: MIT
