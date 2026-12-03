@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.program.steamlink" name="Steamlink" version="0.2.6" provider-name="meekys, Breezyslasher">
+<addon id="plugin.program.steamlink" name="Steamlink" version="2026.12.3" provider-name="meekys, Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="service.system.docker" optional="false" version="9.80.11.133"/>
@@ -22,7 +22,7 @@
         <website>https://github.com/meekys/plugin.program.steamlink</website>
         <source>https://github.com/meekys/plugin.program.steamlink</source>
         <news>
-v0.2.6
+v2026.12.3 (0.2.6)
 - Fixed: the launch dialog hung forever when Docker was missing or not running, or the container could not be created (e.g. offline); it now says why
 - Fixed: Cancel could leave the container running (the stop was killed before it ran)
 - Fixed: systemd user mode was assumed whenever XDG_RUNTIME_DIR was set
