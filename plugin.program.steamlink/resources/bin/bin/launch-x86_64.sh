@@ -139,9 +139,13 @@ fi
 
 # --- Audio ------------------------------------------------------------------
 # Kodi's setting looks like 'ALSA:hdmi:CARD=PCH,DEV=0' (steamlink.py passes
-# the part after 'ALSA:'). Kodi uses '@' as a placeholder for its own device
-# type; plughw: opens the same card/device with format conversion.
-AUDIO_DEVICE="$(cat /data/.kodi-audio-device 2>/dev/null || true)"
+# the part after 'ALSA:'). Newer Kodi appends a display name after '|'
+# ('...|HDA Intel PCH, HDMI 0'), which is not part of the ALSA name: drop it
+# here too, in case an older steamlink.py passed it on. Kodi uses '@' as a
+# placeholder for its own device type; plughw: opens the same card/device with
+# format conversion.
+AUDIO_DEVICE="$(head -n 1 /data/.kodi-audio-device 2>/dev/null || true)"
+AUDIO_DEVICE="${AUDIO_DEVICE%%|*}"
 AUDIO_DEVICE="${AUDIO_DEVICE/#@:/plughw:}"
 
 PULSE_CONFIG="$PULSE_DIR/steamlink.pa"

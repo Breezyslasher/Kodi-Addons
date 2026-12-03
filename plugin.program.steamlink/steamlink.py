@@ -313,4 +313,12 @@ def set_kodi_setting(setting, value):
 
 
 def get_kodi_audio_device():
-    return get_kodi_setting('audiooutput.audiodevice').split(':', 1)
+    """Kodi's audio device as (service, device), e.g. ('ALSA', 'hdmi:CARD=PCH,DEV=0').
+
+    Newer Kodi versions append the device's display name after a '|'
+    ('ALSA:hdmi:CARD=PCH,DEV=0|HDA Intel PCH, HDMI 0'), which is not part of
+    the ALSA device name and must not be passed on.
+    """
+    setting = get_kodi_setting('audiooutput.audiodevice').split('|', 1)[0]
+    service, _, device = setting.partition(':')
+    return service, device
