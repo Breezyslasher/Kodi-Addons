@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.11.30" provider-name="Breezyslasher">
+<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.12.3" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -25,6 +25,17 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2026.12.3 - Fixes
+- Progress is reported only for the title that is playing: starting one
+  title while another still played could post the first one's position as
+  the second one's.
+- One resume question: when Kodi asks "Resume from", its answer is used
+  and the add-on does not ask again.
+- IPTV Manager refreshes no longer fail noisily when no account is set or
+  the service is down.
+- Signing out forgets which account owns the lists, so another account's
+  lists can be deleted after switching.
+
 2026.11.30 - Working again
 - Rebuilt for Shout! TV. Version 4.0.1 (from the Kodi repository) crashed
   on start on Kodi 20+ (it used a Python function removed in 3.9), and the

@@ -50,6 +50,12 @@ class Actor(object):
 xbmc.Actor = Actor
 
 
+# The add-on's own strings (some carry %s), as Kodi would give them.
+STRINGS = {int(m.group(1)): m.group(2) for m in re.finditer(
+    r'msgctxt "#(\d+)"\s*msgid "((?:[^"\\]|\\.)*)"',
+    open(os.path.join(ADDON, "resources", "language", "resource.language.en_gb", "strings.po"), encoding="utf-8").read())}
+
+
 class Addon(object):
     def __init__(self, *a):
         pass
@@ -64,7 +70,7 @@ class Addon(object):
         SETTINGS[key] = value
 
     def getLocalizedString(self, sid):
-        return "#%d" % sid
+        return STRINGS.get(sid, "#%d" % sid)
 
 
 _mod("xbmcaddon").Addon = Addon
@@ -200,7 +206,13 @@ def check_play(name, url):
         # language first; each a real WEBVTT. Audio track labelled too.
         sub_langs = [os.path.splitext(os.path.basename(p))[0] for p in li.subs]
         for p in li.subs:
-            if not (os.path.isfile(p) and open(p, encoding="utf-8").read(16).lstrip().startswith("WEBVTT")):
+            # UTF-8 as served: an accent read as Latin-1 and saved again turns
+            # into 'Ã' followed by another character.
+            try:
+                text = open(p, "rb").read().decode("utf-8") if os.path.isfile(p) else ""
+            except UnicodeDecodeError:
+                text = ""
+            if not text.lstrip("\ufeff").lstrip().startswith("WEBVTT") or re.search("Ã[\x80-\xbf©¨ª«¡³º±§]", text):
                 ok = False
         if "en" in sub_langs and sub_langs[0] != "en":
             ok = False
@@ -423,6 +435,66 @@ if nid:
 else:
     print("FAIL  no node id from search to test My List")
     failures.append("mylist nid")
+
+# Popular (root), More like this (context menu), and the website's overlays.
+pop = [u for u, li, f in root if li.label == STRINGS[32157]]
+if pop:
+    step("Popular", run(q(pop[0])))
+else:
+    print("FAIL  Popular missing from root")
+    failures.append("popular")
+menu = []
+for u, li, f in found:
+    if not f:
+        menu = [label for label, _ in getattr(li, "context", [])]
+        break
+if STRINGS[32156] in menu:
+    print("OK    context menu                  %s" % menu)
+else:
+    print("FAIL  context menu has no More like this: %s" % menu)
+    failures.append("context menu")
+if nid:
+    step("More like this (nid %s)" % nid, run("action=similar&nid=%s" % nid))
+
+# Coming soon / leaving soon / trailer / Widevine, on titles shaped like the
+# live ones (iFood.tv and Fawesome carry them; this site may not today).
+soon = default.video_item({"title": "Soon", "node_id": "1", "video_url": "comingsoon-2026-12-01"})
+leaving = default.video_item({"title": "Going", "node_id": "2", "video_hls_url": "https://x/a.m3u8", "leaving_soon": True})
+ok = "COMING" in soon.label and "LEAVING SOON" in leaving.label
+print("%s  overlays                      %r / %r" % ("OK  " if ok else "FAIL", soon.label, leaving.label))
+if not ok:
+    failures.append("overlays")
+real = default.get_api().detail(nid) if nid else {}
+orig_detail = default.FawesomeApi.detail
+try:
+    default.FawesomeApi.detail = lambda self, n: dict(real, video_hls_url="", video_url="comingsoon-2026-12-01")
+    res = run("action=play&nid=%s" % nid)
+    ok = res.get("resolved") is False and any("Coming" in line for line in LOG[-3:])
+    print("%s  play a coming-soon title      resolved=%s, said %s" % ("OK  " if ok else "FAIL", res.get("resolved"), LOG[-1][:80]))
+    if not ok:
+        failures.append("coming soon")
+    default.FawesomeApi.detail = lambda self, n: dict(real, video_hls_url="", video_url="https://example.invalid/a.mpd",
+                                                video_format="mpd", drm="1")
+    res = run("action=play&nid=%s" % nid)
+    key = (res.get("li").props.get("inputstream.adaptive.license_key") if res.get("li") else "") or ""
+    ok = res.get("resolved") and key.startswith(default.LICENSE_URL) and "CustomData=" in key and \
+        len(key.split("CustomData=", 1)[1].split("&", 1)[0]) > 40
+    print("%s  Widevine set-up               resolved=%s, licence %s, CustomData from drm.php: %s" % (
+        "OK  " if ok else "FAIL", res.get("resolved"), key.split("|", 1)[0], "CustomData=" in key))
+    if not ok:
+        failures.append("widevine")
+    default.FawesomeApi.detail = lambda self, n: dict(real, trailer_url="https://d8mvsutu6vcns.cloudfront.net/files/a8wn4hw/vi/09/75/10863056/s10863056.m3u8",
+        trailer_format="hls")
+    res = run("action=trailer&nid=%s" % nid)
+    ok = res.get("resolved") and res["li"].path.endswith(".m3u8")
+    print("%s  trailer                       resolved=%s %s" % ("OK  " if ok else "FAIL", res.get("resolved"),
+                                                                  res["li"].path[-40:] if res.get("li") else ""))
+    if ok:
+        check_play("  trailer stream answers", "plugin://x/?action=trailer&nid=%s" % nid)
+    if not ok:
+        failures.append("trailer")
+finally:
+    default.FawesomeApi.detail = orig_detail
 
 print("\nlog tail:")
 for line in LOG[-12:]:

@@ -55,7 +55,7 @@ msgstr ""
 
 # --- Messages ---
 msgctxt "#32110"
-msgid "This title is only available with DRM, which is not supported yet"
+msgid "This title could not be played"
 msgstr ""
 
 msgctxt "#32111"
@@ -109,4 +109,40 @@ msgstr ""
 
 msgctxt "#32141"
 msgid "Add Fawesome's live channels to Kodi's TV guide (needs IPTV Manager)"
+msgstr ""
+
+msgctxt "#32150"
+msgid "COMING SOON"
+msgstr ""
+
+msgctxt "#32151"
+msgid "COMING %s"
+msgstr ""
+
+msgctxt "#32152"
+msgid "LEAVING SOON"
+msgstr ""
+
+msgctxt "#32153"
+msgid "NEW"
+msgstr ""
+
+msgctxt "#32154"
+msgid "Coming %s. Not available to watch yet."
+msgstr ""
+
+msgctxt "#32155"
+msgid "Play trailer"
+msgstr ""
+
+msgctxt "#32156"
+msgid "More like this"
+msgstr ""
+
+msgctxt "#32157"
+msgid "Popular"
+msgstr ""
+
+msgctxt "#32158"
+msgid "No similar titles found"
 msgstr ""

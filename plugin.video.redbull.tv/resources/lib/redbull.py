@@ -4,7 +4,7 @@
 
 from __future__ import absolute_import, division, unicode_literals
 import xbmc
-from kodiutils import addon_icon, to_unicode, url_for
+from kodiutils import to_unicode, url_for
 
 
 class RedBullTV():
@@ -13,8 +13,22 @@ class RedBullTV():
     REDBULL_API = 'https://api.redbull.tv/v3/'
     REDBULL_RESOURCES = 'https://resources.redbull.tv/'
 
+    # How long a session token is used before asking for a new one. The
+    # add-on's interpreter is reused between calls (reuselanguageinvoker), so
+    # without this one token would live as long as Kodi does.
+    SESSION_TTL = 3600
+
     def __init__(self):
-        self.token = self.get_json(self.REDBULL_API + 'session?category=smart_tv&os_family=android', use_token=False)['token']
+        self._token, self._token_at = None, 0
+
+    @property
+    def token(self):
+        import time
+        if not self._token or time.time() - self._token_at > self.SESSION_TTL:
+            self._token = self.get_json(self.REDBULL_API + 'session?category=smart_tv&os_family=android',
+                                        use_token=False)['token']
+            self._token_at = time.time()
+        return self._token
 
     # The 24/7 channels (redbull.tv's 'Streaming 24/7' row). The API's own
     # list of them comes back empty, so they are read off redbull.tv's home
@@ -90,7 +104,7 @@ class RedBullTV():
     def get_search_url(self, query):
         return self.REDBULL_API + 'search?q=' + query
 
-    def get_json(self, url, use_token=False):
+    def get_json(self, url, use_token=False, retry=True):
         try:  # Python 3
             from urllib.error import URLError
             from urllib.request import Request, urlopen
@@ -101,8 +115,11 @@ class RedBullTV():
         if use_token:
             request.add_header('Authorization', self.token)
         try:
-            response = urlopen(request)
+            response = urlopen(request, timeout=20)
         except URLError as exc:
+            if use_token and retry and getattr(exc, 'code', None) in (401, 403):
+                self._token = None  # the session token lapsed: a new one, once
+                return self.get_json(url, use_token, retry=False)
             if getattr(exc, 'code', None) == 404:
                 # Red Bull still lists some retired collections (Discover's
                 # 'Athletes'); treat them as empty, so the menu says 'No
@@ -114,20 +131,30 @@ class RedBullTV():
         from json import loads
         xbmc.log('Access: {url}'.format(url=url), xbmc.LOGINFO)
         # NOTE: With Python 3.5 and older json.loads() does not support bytes or bytearray, so we convert to unicode
-        return loads(to_unicode(response.read()))
+        try:
+            return loads(to_unicode(response.read()))
+        except ValueError:
+            raise IOError('not JSON from {url}'.format(url=url))  # pylint: disable=raise-missing-from
 
-    @staticmethod
-    def get_iptv_channels():
-        # We only have a single live stream for Red Bul TV
-        return [
-            dict(
-                name='Red Bull TV',
-                stream='plugin://plugin.video.redbull.tv/iptv/play',
-                id='redbulltv',
-                logo=addon_icon(),
-                preset=88,
-            ),
-        ]
+    def _iptv_id(self, uid):
+        """IPTV Manager channel id: 'redbulltv' stays World of Red Bull's (the
+        id it had when it was the only channel), the others by their uuid."""
+        return 'redbulltv' if uid == 'linear-borb' else 'redbulltv.' + uid.rsplit(':', 1)[-1][:8]
+
+    def get_iptv_channels(self):
+        """All the 24/7 channels for Kodi's TV guide (it used to be only World
+        of Red Bull)."""
+        channels = []
+        for index, (uid, title) in enumerate(self.get_live_channels()):
+            art_id = self.WORLD_OF_RED_BULL if uid == 'linear-borb' else uid
+            channels.append(dict(
+                name=title if uid != 'linear-borb' else 'Red Bull TV',
+                stream=url_for('play_uid', uid=uid),
+                id=self._iptv_id(uid),
+                logo='{base}/{id}/rbtv_display_art_square/im:i:w_512,q_70'.format(base=self.REDBULL_RESOURCES.rstrip('/'), id=art_id),
+                preset=88 + index,
+            ))
+        return channels
 
     def get_epg(self):
         return self.get_json(self.REDBULL_API + 'epg?complete=true', use_token=True)
@@ -140,7 +167,16 @@ class RedBullTV():
         regexp = re.compile(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.\d{3}(Z|\+00:00)')
 
         # Process the individual EPG items
-        for item in self.get_epg().get('items'):
+        # v3/epg answers 404 since about 2026-12-03 (recon 17-18): Red Bull
+        # no longer publishes a schedule for its 24/7 channels (the website's
+        # EPG page is now just the channel list; each channel's upnext is
+        # empty). Read it if it comes back; otherwise every channel gets a
+        # two-day block under its own name, so Kodi's guide is not empty.
+        try:
+            schedule = (self.get_epg() or {}).get('items') or []
+        except IOError:
+            schedule = []
+        for item in schedule:
             if not regexp.match(item.get('start_time', '')):
                 xbmc.log("Invalid start_time '{start_time}' for Red Bull item ID '{id}'".format(**item))
                 continue
@@ -156,8 +192,23 @@ class RedBullTV():
                 description=item.get('long_description'),
                 subtitle=item.get('subheading'),
                 genre='Sport',
-                image=self.get_image_url(item.get('id'), item.get('resources'), 'landscape'),
+                image=self.get_image_url(item.get('id'), item.get('resources') or [], 'landscape'),
                 stream=url_for('play_uid', uid=item.get('id'))
+            ))
+        from datetime import datetime, timedelta
+        start = datetime.utcnow().replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)
+        for uid, title in self.get_live_channels():
+            channel = self._iptv_id(uid)
+            if epg.get(channel):
+                continue
+            epg[channel].append(dict(
+                start=start.strftime('%Y-%m-%dT%H:%M:%S.000Z'),
+                stop=(start + timedelta(days=2)).strftime('%Y-%m-%dT%H:%M:%S.000Z'),
+                title='World of Red Bull' if uid == 'linear-borb' else title,
+                description='Red Bull TV\'s 24/7 {title} channel. Red Bull does not publish its schedule.'.format(
+                    title='World of Red Bull' if uid == 'linear-borb' else title),
+                genre='Sport',
+                stream=url_for('play_uid', uid=uid),
             ))
         return epg
 

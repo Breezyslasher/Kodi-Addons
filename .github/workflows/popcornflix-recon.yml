@@ -32,4 +32,5 @@ jobs:
         run: |
           python3 plugin.video.popcornflix/tools/recon.py 2>&1 | tee recon.txt || true
           python3 plugin.video.popcornflix/tools/recon_ft.py 2>&1 | tee -a recon.txt || true
+          python3 plugin.video.popcornflix/tools/recon_player.py 2>&1 | tee -a recon.txt || true
           { echo '```'; head -c 900000 recon.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

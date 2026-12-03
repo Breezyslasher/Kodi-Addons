@@ -196,6 +196,19 @@ def scrub(text):
     return re.sub(r"(https?://[^\s\"?]+)\?[^\s\"]*", r"\1?***", text)
 
 
+def _report_crash(kind, value, tb):
+    """An error no check caught: print it, scrubbed (no credentials, no
+    signed URL query), to stdout, which is what the job's summary and the
+    endpoint-check issue carry -- a bare traceback would go to stderr only,
+    unscrubbed, and the issue would show a run that just stops."""
+    import traceback
+    print("FAIL  unexpected error (the run stopped here):")
+    print(scrub("".join(traceback.format_exception(kind, value, tb))))
+    sys.stdout.flush()
+
+
+sys.excepthook = _report_crash
+
 sys.path.insert(0, ADDON)
 sys.argv = ["plugin://plugin.video.shoutfactorytv/", "1", ""]
 import default  # noqa: E402
@@ -228,7 +241,12 @@ def check_play(name, query):
     li = res.get("li")
     ok, detail = False, "not resolved"
     if res.get("resolved") and li is not None and li.path:
-        r = requests.get(li.path, timeout=20, headers={"User-Agent": "Mozilla/5.0"})
+        try:
+            r = requests.get(li.path, timeout=20, headers={"User-Agent": "Mozilla/5.0"})
+        except requests.RequestException as exc:
+            print("FAIL  %-36s %s" % (name, scrub(exc)))  # the URL's signed query scrubbed
+            failures.append(name)
+            return
         var = [l for l in r.text.splitlines() if l and not l.startswith("#")]
         segs, keys = 0, []
         if var:

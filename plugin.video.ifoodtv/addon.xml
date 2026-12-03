@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.11.22.1" provider-name="Breezyslasher">
+<addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.12.3" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
 		<import addon="inputstream.adaptive" version="20.0.0"/>
-		<import addon="script.module.skipbuttons" version="1.0.1"/>
+		<import addon="script.module.skipbuttons" version="1.0.2"/>
 	</requires>
 	<extension point="xbmc.python.pluginsource" library="default.py">
 		<provides>video</provides>
@@ -27,6 +27,21 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2026.12.3 - Popular, More like this, trailers
+- Popular in the main menu: the most watched titles.
+- More like this in a title's context menu (the website's "You may also
+  like" row).
+- Play trailer in the context menu, and as Kodi's trailer, where a title
+  has one.
+- The website's overlays in the label: COMING with the date, LEAVING SOON,
+  NEW. A title that is coming soon says when, instead of failing.
+- Portrait posters, genre, mood tags and cast.
+- A title with only a Widevine stream plays the way the website plays it.
+- Subtitles with accents show correctly (they were decoded as Latin-1).
+- Subtitles in several languages download together, so titles start
+  sooner.
+- Needs Skip Buttons 1.0.2 (the paused countdown fix).
+
 2026.11.22 (.1) - Faster start for episodes
 - Next episode no longer delays the start of an episode: it is looked up
   after playback has begun, and only from the episode's own season on (long

@@ -262,9 +262,39 @@ class FtApi(object):
                                          "gridstyle": "flat-movie", "max-results": 1,
                                          "dltype": 1, "start-index": 0})
         res = data.get("results") or []
+        if isinstance(res, dict):  # sometimes keyed, as feed() and search() allow
+            res = list(res.values())
         if not res:
             raise ApiError("title %s not found" % node_id)
         return res[0]
+
+    def _list_feed(self, params, page):
+        data = self._get("recipes.php", dict(params, **{"start-index": page}))
+        if data.get("status") == "fail":
+            return [], False
+        items = data.get("results") or []
+        if isinstance(items, dict):
+            items = list(items.values())
+        return items, self._has_more(data, page)
+
+    def similar(self, node_id, page=0):
+        """'You may also like': titles like this one, as the web player's
+        title page lists them (recipes.php?searchType=similar&keys=<node_id>)."""
+        return self._list_feed({"searchType": "similar", "keys": node_id}, page)
+
+    def popular(self, page=0):
+        """The most watched titles (recipes.php?searchType=popular), which the
+        web player shows when a search finds nothing."""
+        return self._list_feed({"searchType": "popular"}, page)
+
+    def drm_customdata(self):
+        """The KeyOS token a Widevine licence request carries (drm.php's
+        customdata, sent as the CustomData header)."""
+        data = self._get("drm.php", {"r": int(time.time() * 1000)})
+        token = (data or {}).get("customdata")
+        if not token:
+            raise ApiError("no DRM token from drm.php")
+        return token
 
     # -- My List (queue) --------------------------------------------------
     #
@@ -384,25 +414,70 @@ def kind(item):
     return None
 
 
-def stream_for(item):
-    """(url, kind) for a title: 'hls' or 'mp4', or (None, reason).
+def coming_soon(item):
+    """The date ('2026-12-01') a title is coming on, '' if it is not -- the
+    web player's isComingSoon: a stream field naming 'comingsoon[-<date>]'
+    instead of a URL. True-ish ('soon') when no date is given."""
+    for key in ("video_hls_url", "video_url", "video_flv_url"):
+        value = str(item.get(key) or "")
+        if "comingsoon" in value.lower():
+            m = re.search(r"(\d{4}-\d{2}-\d{2})", value)
+            return m.group(1) if m else "soon"
+    return ""
 
-    Every title seen in the capture with drm=1 (a Widevine/PlayReady DASH
+
+def stream_for(item):
+    """(url, kind) for a title: 'hls', 'mp4' or 'dash-drm', or (None, reason)
+    with reason 'soon' (not out yet) or 'missing'.
+
+    Every title seen so far with drm=1 (a Widevine/PlayReady DASH
     'video_url') also has an unencrypted HLS rendition in 'video_hls_url'
-    (no EXT-X-KEY), which is what the add-on plays.
+    (no EXT-X-KEY), which is played first. A title with only the DASH one
+    plays it with Widevine (license_url, drm_customdata()).
     """
+    if coming_soon(item):
+        return None, "soon"
     hls = item.get("video_hls_url") or ""
     if hls.startswith("http"):
         return hls, "hls"
     vod = item.get("video_url") or ""
     fmt = (item.get("video_format") or "").lower()
-    if vod.startswith("http") and "comingsoon" not in vod.lower():
+    if vod.startswith("http"):
         if ".m3u8" in vod or fmt == "hls":
             return vod, "hls"
-        if str(item.get("drm")) != "1" and (".mp4" in vod or fmt == "mp4"):
+        if str(item.get("drm")) == "1" or ".mpd" in vod or fmt == "mpd":
+            return vod, "dash-drm"
+        if ".mp4" in vod or fmt == "mp4":
             return vod, "mp4"
-        return None, "drm"
     return None, "missing"
+
+
+# The web player's Widevine licence server (appConfig.drmWidevineServerUrl):
+# KeyOS, given drm.php's token in a CustomData header.
+LICENSE_URL = "https://wv-keyos.licensekeyserver.com/"
+
+
+def trailer(item):
+    """(url, 'hls'|'mp4') of a title's trailer, or (None, None)."""
+    url = str(item.get("trailer_url") or "")
+    if not url.startswith("http"):
+        return None, None
+    fmt = (item.get("trailer_format") or "").lower()
+    return url, ("hls" if fmt == "hls" or ".m3u8" in url else "mp4")
+
+
+def cast_names(item):
+    """Actor names: 'cast' ([{name, role}], on newer titles) or 'actors'."""
+    cast = item.get("cast")
+    if isinstance(cast, list):
+        names = [c.get("name") for c in cast if isinstance(c, dict) and c.get("name")
+                 and str(c.get("role") or "actor").lower() in ("actor", "actress", "cast", "")]
+        if names:
+            return names
+    actors = item.get("actors")
+    if isinstance(actors, list):
+        return [str(a).strip() for a in actors if a]
+    return [a.strip() for a in str(actors or "").split(",") if a.strip()]
 
 
 def _iso(name):
