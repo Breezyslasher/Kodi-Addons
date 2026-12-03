@@ -232,3 +232,31 @@ msgctxt "#30313"
 msgid "Select + Start"
 msgstr "Select + Start"
 
+#
+# Updates (x86_64)
+#
+
+msgctxt "#30320"
+msgid "Updates"
+msgstr "Updates"
+
+msgctxt "#30321"
+msgid "Check for Steam Link updates"
+msgstr "Check for Steam Link updates"
+
+msgctxt "#30322"
+msgid "x86_64 only: how often to look for a newer Steam Link when launching. Checking needs the internet and makes the launch slower."
+msgstr "x86_64 only: how often to look for a newer Steam Link when launching. Checking needs the internet and makes the launch slower."
+
+msgctxt "#30323"
+msgid "Every launch"
+msgstr "Every launch"
+
+msgctxt "#30324"
+msgid "Once a day"
+msgstr "Once a day"
+
+msgctxt "#30325"
+msgid "Once a week"
+msgstr "Once a week"
+

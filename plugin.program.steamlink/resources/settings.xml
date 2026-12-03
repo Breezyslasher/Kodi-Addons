@@ -47,6 +47,22 @@
                 </setting>
             </group>
         </category>
+        <category id="updates" label="30320">
+            <group id="update_settings" label="30320">
+                <setting id="update_check" type="integer" label="30321" help="30322">
+                    <level>0</level>
+                    <default>1</default>
+                    <constraints>
+                        <options>
+                            <option label="30323">0</option>
+                            <option label="30324">1</option>
+                            <option label="30325">2</option>
+                        </options>
+                    </constraints>
+                    <control type="spinner" format="string"/>
+                </setting>
+            </group>
+        </category>
         <!-- <category id="update" label="30002">
             <group id="update_settings" label="30002">
                 <setting id="update_action" label="30003" type="action">
