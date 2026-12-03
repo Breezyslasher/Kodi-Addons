@@ -176,6 +176,14 @@ msgctxt "#30203"
 msgid "Launch failed!"
 msgstr "Launch failed!"
 
+msgctxt "#30204"
+msgid "The Steamlink container was reset. The next launch sets it up again."
+msgstr "The Steamlink container was reset. The next launch sets it up again."
+
+msgctxt "#30205"
+msgid "Reset failed. See the Kodi log for details."
+msgstr "Reset failed. See the Kodi log for details."
+
 #
 # Exit hotkey (x86_64)
 #

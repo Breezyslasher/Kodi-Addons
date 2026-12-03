@@ -130,20 +130,36 @@ stop_kodi()
 
 rm -f "$ADDON_PROFILE_PATH/data/.waitforkodi"
 
+KODI_STOPPED=0
 parse_result() {
-  while read line; do
+  while read -r line; do
     echo "$line"
 
     if [[ "$line" = '###ACTION(kodi-stop)'* ]]; then
+      KODI_STOPPED=1
       stop_kodi &
     fi
   done
 }
 
 trap on_error ERR
-trap stop_container SIGINT
+# Cancelling the launch in Kodi runs 'systemctl stop steamlink', which sends
+# SIGTERM: stop the container as well, or it carries on in the background.
+trap 'stop_container; exit 143' TERM
+trap 'stop_container; exit 130' INT
 
 echo "###STATUS(103):Starting SteamLink container"
 parse_result < <(docker start --attach --interactive steamlink)
+
+# A container that failed before Steam Link started (no network for the first
+# download, a failed install...) used to look like success: the Kodi dialog
+# just closed. Report it so steamlink.py shows an error. Once Kodi has been
+# stopped, Steam Link ran and its exit code is not a launch failure.
+EXIT_CODE="$(docker inspect -f '{{.State.ExitCode}}' steamlink 2> /dev/null || echo 1)"
+if [ "$KODI_STOPPED" = "0" ] && [ "$EXIT_CODE" != "0" ]; then
+  echo "SteamLink container exited with $EXIT_CODE before SteamLink started"
+  echo "###ERROR($EXIT_CODE)"
+  exit 1
+fi
 
 echo "###ACTION(kodi-start)"

@@ -20,6 +20,10 @@
 # renders off-screen and stops Steam Link after that many seconds.
 set -e
 
+# 'docker stop' (cancelling the launch in Kodi) sends SIGTERM to this script,
+# PID 1 of the container, which ignores it unless trapped.
+trap 'echo "Stopped"; exit 143' TERM
+
 APP=com.valvesoftware.SteamLink
 RUN_USER=steamlink
 USER_HOME=/data/home
@@ -58,6 +62,9 @@ else
   # Don't block a launch when offline or when Flathub is unreachable.
   flatpak update --system --noninteractive -y "$APP" || echo "Steam Link update failed, starting installed version"
 fi
+# When Steam Link moves to a newer runtime the old one (hundreds of MB) stays
+# behind; remove what nothing uses any more.
+flatpak uninstall --system --unused --noninteractive -y || echo "Could not remove unused runtimes"
 
 echo "###STATUS(110):Checking SteamLink dependencies"
 

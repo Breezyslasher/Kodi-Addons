@@ -2,6 +2,7 @@ import getpass
 import json
 import re
 import io
+import subprocess
 from subprocess import Popen, PIPE, STDOUT, DEVNULL
 import os
 import pathlib
@@ -19,8 +20,10 @@ def launch(addon):
     systemd_args.append('--unit=steamlink')
 
     # Check if systemd-run can be used in user-mode
+    systemctl_mode = ''
     if os.environ.get('DBUS_SESSION_BUS_ADDRESS') is not None or os.environ.get('XDG_RUNTIME_DIR') is not None:
         systemd_args.append('--user')
+        systemctl_mode = ' --user'  # the unit has to be stopped in the same mode
     elif os.geteuid() != 0:
         # If systemd user-mode can't be used and the current kodi-user is not root, try sudo for switching (OSMC)
         steamlink_command = f'sudo -u {getpass.getuser()} {steamlink_command}'
@@ -57,7 +60,7 @@ def launch(addon):
 
     # Prepare the command
     command = f'{launch_command} ' + ' '.join(steamlink_args)
-    stop_command = 'systemctl stop steamlink'
+    stop_command = f'systemctl{systemctl_mode} stop steamlink'
 
     # Log the command so debugging problems is easier
     xbmc.log(f'Launching steamlink: {command}', xbmc.LOGINFO)
@@ -90,10 +93,21 @@ def launch(addon):
     message=''
     sub_message=''
 
-    # Wait for log file to exist
+    # Wait for log file to exist. launch.sh can fail before it creates it (for
+    # example on an unsupported platform), so give up after a while, and let
+    # the user cancel meanwhile.
     xbmc.log(f'Waiting to read: {logfile}', xbmc.LOGINFO)
+    waited_ms = 0
     while not os.path.exists(logfile):
+        if p_dialog.iscanceled() or waited_ms >= 30000:
+            xbmc.log(f'steamlink: no log after {waited_ms} ms, stopping: {stop_command}', xbmc.LOGERROR)
+            os.system(stop_command)
+            p_dialog.close()
+            if waited_ms >= 30000:
+                xbmcgui.Dialog().ok(addon.getLocalizedString(30200), addon.getLocalizedString(30203))
+            return
         xbmc.sleep(50)
+        waited_ms += 50
 
     # If the command was successful, display status messages and wait for steamlink to shut down kodi
     xbmc.log(f'Reading: {logfile}', xbmc.LOGINFO)
@@ -138,13 +152,15 @@ def launch(addon):
 
             match = re.search(r"###STATUS\((\d+)\):(.+)", line);
             if match is not None:
-                match match.group(1): # Bump the progress along at certain milestones
-                    case '110': # Steamlink dependencies (check and possibly installing)
-                        xbmc.log(f'Line count: {line_nr}', xbmc.LOGINFO)
-                        line_nr = 1800
-                    case '120': # Starting steamlink 'shell'
-                        xbmc.log(f'Line count: {line_nr}', xbmc.LOGINFO)
-                        line_nr = line_max * 2
+                # Bump the progress along at certain milestones. (No 'match'
+                # statement: it needs Python 3.10, Kodi 19 has 3.8.)
+                status = match.group(1)
+                if status == '110': # Steamlink dependencies (check and possibly installing)
+                    xbmc.log(f'Line count: {line_nr}', xbmc.LOGINFO)
+                    line_nr = 1800
+                elif status == '120': # Starting steamlink 'shell'
+                    xbmc.log(f'Line count: {line_nr}', xbmc.LOGINFO)
+                    line_nr = line_max * 2
 
                 message = match.group(2)
                 sub_message = ''
@@ -164,9 +180,13 @@ def reset(addon):
     if confirm_reset is False:
         return
 
-    cmd = f'bash {get_resource_path("bin/cleanup.sh")}'
-    xbmc.log(cmd, xbmc.LOGINFO)
-    exit_code = os.system(cmd)
+    cmd = ['bash', get_resource_path('bin/cleanup.sh')]
+    xbmc.log(f'steamlink: {" ".join(cmd)}', xbmc.LOGINFO)
+    result = subprocess.run(cmd, stdout=PIPE, stderr=STDOUT, text=True)
+    xbmc.log(f'steamlink: reset exited {result.returncode}: {result.stdout}', xbmc.LOGINFO)
+
+    message = addon.getLocalizedString(30204 if result.returncode == 0 else 30205)
+    xbmcgui.Dialog().ok(addon.getLocalizedString(30002), message)
 
 def speaker_test(addon, speakers):
     dialog = xbmcgui.Dialog()
