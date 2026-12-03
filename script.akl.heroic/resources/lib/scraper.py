@@ -63,8 +63,9 @@ class HeroicScraper(Scraper):
         self.config_dir = None
         self.extra_cache = {}
 
-        cache_dir = settings.getSettingAsFilePath('scraper_cache_dir')
-        super(HeroicScraper, self).__init__(cache_dir)
+        # No disk caches are used (supports_disk_cache() is False), so let the
+        # base class fall back to its default cache directory.
+        super(HeroicScraper, self).__init__(None)
 
     # --- Base class abstract methods ------------------------------------------------------------
     def get_name(self):
@@ -235,14 +236,23 @@ class HeroicScraper(Scraper):
     def _search_by_title(self, search_term: str):
         if not search_term:
             return None
+        # Exact (case-insensitive) title first, then a normalized title that
+        # ignores punctuation and symbols such as TM/(R). No substring fallback:
+        # it picks the wrong game (e.g. "Portal" matching "Portal 2").
         term = search_term.lower().strip()
         for game in self.games_by_app_name.values():
-            if heroic.get_title(game).lower() == term:
+            if heroic.get_title(game).lower().strip() == term:
                 return game
+        norm_term = self._normalize_title(search_term)
+        if not norm_term:
+            return None
         for game in self.games_by_app_name.values():
-            if term in heroic.get_title(game).lower():
+            if self._normalize_title(heroic.get_title(game)) == norm_term:
                 return game
         return None
+
+    def _normalize_title(self, title: str) -> str:
+        return ' '.join(re.sub(r'[^\w\s]', ' ', title.lower()).split())
 
     def _clean_HTML_from_text(self, txt):
         if not txt:

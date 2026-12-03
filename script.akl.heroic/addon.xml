@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="script.akl.heroic" name="Heroic Games Launcher plugin for AKL" version="2026.8.12.7" provider-name="Breezyslasher">
+<addon id="script.akl.heroic" name="Heroic Games Launcher plugin for AKL" version="2026.12.3" provider-name="Breezyslasher">
   <requires>
       <import addon="xbmc.python" version="3.0.0"/>
       <import addon="script.module.akl" version="1.2.0"/>
@@ -24,6 +24,6 @@ No credentials or API keys needed.
       <icon>media/icon.png</icon>
       <fanart>media/fanart.jpg</fanart>
     </assets>
-    <news>Scraper now pulls year, genre, rating, store tags, poster/banner art and screenshots from Heroic-side caches (Epic metadata, Amazon details, PCGamingWiki scores).</news>
+    <news>Scanner honours the Heroic config directory setting; title fallback matching no longer picks partial matches (e.g. Portal 2 for Portal); Flatpak-sandboxed launch quotes executable paths with spaces.</news>
   </extension>
 </addon>

@@ -17,6 +17,7 @@ from __future__ import division
 
 import logging
 import collections
+import shlex
 
 # --- AKL packages ---
 from akl import api
@@ -158,8 +159,9 @@ class HeroicLauncher(LauncherABC):
         # neither the flatpak binary nor a host Heroic install exist in-sandbox.
         if heroic.kodi_in_flatpak():
             host_app = self.launcher_settings['application']
+            # AKL splits args with shlex, so quote paths that may contain spaces.
             self.launcher_settings['args'] = '--host {} {}'.format(
-                host_app, self.launcher_settings['args'])
+                shlex.quote(host_app), self.launcher_settings['args'])
             self.launcher_settings['application'] = 'flatpak-spawn'
 
         self.launcher_settings['secname'] = 'Heroic'
