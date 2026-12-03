@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.program.steamlink" name="Steamlink" version="0.2.3" provider-name="meekys, Breezyslasher">
+<addon id="plugin.program.steamlink" name="Steamlink" version="0.2.4" provider-name="meekys, Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="service.system.docker" optional="false" version="9.80.11.133"/>
@@ -22,6 +22,14 @@
         <website>https://github.com/meekys/plugin.program.steamlink</website>
         <source>https://github.com/meekys/plugin.program.steamlink</source>
         <news>
+v0.2.4
+- Fixed: cancelling the launch left the container running in the background
+- Fixed: a failed start (e.g. no network for the first download) closed the dialog without an error
+- Fixed: the launch dialog could hang forever, without Cancel, if the launcher failed early
+- Fixed: Reset could not find docker on LibreELEC; it now reports whether it worked
+- Fixed: Cancel used the wrong systemctl mode when Kodi runs with a user session
+- x86_64: remove Flatpak runtimes Steam Link no longer uses, so storage doesn't fill up
+- Fixed: the add-on did not load on Kodi 19 (Python 3.8)
 v0.2.3
 - Fixed: no sound on x86_64 with newer Kodi, which saves the audio device as 'ALSA:hdmi:...|HDA Intel ...'; the display name after '|' was passed to PulseAudio as part of the device
 v0.2.2
