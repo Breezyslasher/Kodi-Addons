@@ -17,4 +17,4 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
-      - run: python3 plugin.video.redbull.tv/tools/recon19.py || true
+      - run: python3 plugin.video.redbull.tv/tools/recon20.py || true
