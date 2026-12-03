@@ -22,7 +22,9 @@ on:
     paths:
       - '.github/workflows/frndlytv-recon.yml'
       - 'plugin.video.frndlytv/tools/probe_markers.py'
-      - 'plugin.video.frndlytv/lib/auth.py'
+      - 'plugin.video.frndlytv/tools/test_service.py'
+      - 'plugin.video.frndlytv/service.py'
+      - 'plugin.video.frndlytv/lib/**'
 
 concurrency:
   group: frndlytv-recon-${{ github.ref }}
@@ -40,6 +42,8 @@ jobs:
           python-version: '3.x'
       - name: Install requests
         run: python3 -m pip install --quiet requests
+      - name: Service state machine, offline (fails the job on error)
+        run: python3 plugin.video.frndlytv/tools/test_service.py
       - name: Skip markers probe (research; never fails the job)
         run: |
           python3 plugin.video.frndlytv/tools/probe_markers.py \

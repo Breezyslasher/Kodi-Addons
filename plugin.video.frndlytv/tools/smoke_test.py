@@ -19,6 +19,7 @@ failure.
 """
 
 import os
+import re
 import sys
 import tempfile
 import time
@@ -99,6 +100,16 @@ from lib import auth, parse, playback  # noqa: E402
 
 # -- reporting ------------------------------------------------------------------
 
+# A requests error quotes the url it failed on, and a Friendly TV manifest
+# url carries a signed token. This output goes to the job summary and into a
+# public issue, so no exception text reaches either with a url left in it.
+_URL = re.compile(r"https?://\S+")
+
+
+def scrub(text, limit=200):
+    return _URL.sub("<url>", str(text))[:limit]
+
+
 def report(ok, name, detail):
     print("%s  %-34s %s" % ("OK  " if ok else "FAIL", name[:34], detail), flush=True)
     if not ok:
@@ -112,7 +123,7 @@ def step(name, call):
         report(True, name, detail)
         return True
     except Exception as exc:  # noqa: BLE001
-        report(False, name, "%s: %s" % (type(exc).__name__, str(exc)[:200]))
+        report(False, name, "%s: %s" % (type(exc).__name__, scrub(exc)))
         return False
 
 
@@ -130,7 +141,7 @@ found = {}
 def sign_in():
     session.anonymous_token()
     session.sign_in(EMAIL, PASSWORD)
-    assert session.signed_in(), "no session after sign-in"
+    assert session.signed_in, "no session after sign-in"
     return "anonymous token, then signed in"
 
 
@@ -209,7 +220,8 @@ def stream():
                 api.end_session(poll_key)
                 print("      stream slot given back", flush=True)
             except Exception as exc:  # noqa: BLE001
-                report(False, "give the stream slot back", "%s: %s" % (type(exc).__name__, str(exc)[:120]))
+                report(False, "give the stream slot back",
+                       "%s: %s" % (type(exc).__name__, scrub(exc, 120)))
 
 
 print("Friendly TV smoke test (the add-on's own lib/ code, Kodi stubbed)")
