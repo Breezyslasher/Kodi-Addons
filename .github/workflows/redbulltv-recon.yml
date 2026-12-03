@@ -1,0 +1,20 @@
+name: Red Bull TV recon (temporary)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/redbulltv-recon.yml'
+      - 'plugin.video.redbull.tv/tools/recon*.py'
+
+jobs:
+  recon:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: python3 plugin.video.redbull.tv/tools/recon19.py || true
