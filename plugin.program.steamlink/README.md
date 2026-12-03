@@ -64,6 +64,13 @@ the official [Flathub build of Steam Link](https://flathub.org/apps/com.valvesof
 Once Kodi has stopped, Steam Link runs full screen inside [cage](https://github.com/cage-kiosk/cage), a small kiosk Wayland compositor
 that drives the display directly, and sound goes to the ALSA device Kodi was set to use. Quitting Steam Link brings Kodi back.
 
+On Intel graphics the add-on also installs the Flatpak runtime's Intel VA-API driver, so Steam Link can decode the stream in
+hardware (Flatpak only does this by itself for GPUs on the older `i915` kernel driver, not the newer `xe`). AMD graphics are covered
+by the Mesa drivers in the runtime.
+
+Steam Link updates come from Flathub. By default the add-on checks once a day; *Settings > Updates* can make that every launch or
+once a week. Between checks a launch needs no internet. The first download shows its progress in the launch dialog.
+
 If you used an earlier version on x86_64, its (ARM) container is replaced automatically on the next start.
 
 Tested on LibreELEC 12 x86_64: pairs with a gaming PC and streams Steam Big Picture.
@@ -85,6 +92,8 @@ Tested on LibreELEC 12 x86_64: pairs with a gaming PC and streams Steam Big Pict
 ## Known problems
 
 - x86_64: NVIDIA's proprietary driver is not supported (the Flatpak uses Mesa); Intel and AMD graphics work.
+- ARM devices other than the Raspberry Pi (Amlogic, Rockchip, Allwinner TV boxes...) are not supported: Valve publishes Steam Link
+  for ARM only as its Raspberry Pi package, and the Flathub build is x86_64 only. If the launch fails on such a device, the add-on says so.
 
 ### Help, it still doesn't work
 You can always open an issue if Steamlink doesn't launch/update or the game menu doesn't work.

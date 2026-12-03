@@ -25,6 +25,7 @@ set -e
 trap 'echo "Stopped"; exit 143' TERM
 
 APP=com.valvesoftware.SteamLink
+UPDATED=''
 RUN_USER=steamlink
 USER_HOME=/data/home
 
@@ -52,19 +53,95 @@ if [ -n "$missing_deps" ]; then
 fi
 
 # --- Steam Link (Flathub) ---------------------------------------------------
-echo "###STATUS(107):Checking for SteamLink updates"
-flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+# flatpak prints its progress as one line per update ('Installing 2/6… ███ 45%
+# 12.3 MB/s') when its output is not a terminal (this container has a tty, so
+# pipe it). Turn those into ###PROGRESS(percent):text for the Kodi dialog.
+# (--noninteractive would print no progress at all; -y answers its questions.)
+flatpak_progress() {
+  local line overall last=''
+  while IFS= read -r line; do
+    # 'Installing 2/6… ███ 45%', or just 'Installing… ███ 45%' for one item
+    if [[ "$line" =~ ^(Installing|Updating)(\ ([0-9]+)/([0-9]+))?.*\ ([0-9]+)% ]]; then
+      local verb=${BASH_REMATCH[1]} n=${BASH_REMATCH[3]:-1} m=${BASH_REMATCH[4]:-1} pct=${BASH_REMATCH[5]}
+      overall=$(( ((n - 1) * 100 + pct) / m ))
+      if [ "$overall" != "$last" ]; then
+        last=$overall
+        if [ "$m" -gt 1 ]; then
+          echo "###PROGRESS($overall):$verb $n of $m ($pct%)"
+        else
+          echo "###PROGRESS($overall):$verb ($pct%)"
+        fi
+      fi
+    else
+      echo "$line"
+    fi
+  done
+}
+run_flatpak() {
+  flatpak "$@" 2>&1 | flatpak_progress
+  return "${PIPESTATUS[0]}"
+}
+
+# Only touch the network when needed: remote-add downloads the .flatpakrepo
+# file even when the remote exists.
+if ! flatpak remotes --system --columns=name | grep -qx flathub; then
+  flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+fi
+
+# How often to look for a Steam Link update (add-on setting, written by run.sh):
+# 0 = every launch, otherwise every that many days. Checking needs the network
+# and takes a while, so by default it happens once a day.
+UPDATE_DAYS="$(head -n 1 /data/.update-check 2>/dev/null || true)"
+[[ "$UPDATE_DAYS" =~ ^[0-9]+$ ]] || UPDATE_DAYS=1
+UPDATE_STAMP=/data/.steamlink-updated
+LAST_UPDATE="$(head -n 1 "$UPDATE_STAMP" 2>/dev/null || true)"
+[[ "$LAST_UPDATE" =~ ^[0-9]+$ ]] || LAST_UPDATE=0
+NOW="$(date +%s)"
 
 if ! flatpak info --system "$APP" >/dev/null 2>&1; then
   echo "###STATUS(108):Downloading SteamLink (first start takes a few minutes)"
-  flatpak install --system --noninteractive -y flathub "$APP"
-else
+  run_flatpak install --system -y flathub "$APP"
+  echo "$NOW" > "$UPDATE_STAMP"
+  UPDATED=1
+elif (( NOW - LAST_UPDATE >= UPDATE_DAYS * 86400 )); then
+  echo "###STATUS(107):Checking for SteamLink updates"
   # Don't block a launch when offline or when Flathub is unreachable.
-  flatpak update --system --noninteractive -y "$APP" || echo "Steam Link update failed, starting installed version"
+  if run_flatpak update --system -y "$APP"; then
+    echo "$NOW" > "$UPDATE_STAMP"
+    UPDATED=1
+  else
+    echo "Steam Link update failed, starting installed version"
+  fi
+else
+  echo "Last checked for Steam Link updates $(( (NOW - LAST_UPDATE) / 3600 )) hours ago, not checking again yet (every $UPDATE_DAYS day(s))"
 fi
-# When Steam Link moves to a newer runtime the old one (hundreds of MB) stays
-# behind; remove what nothing uses any more.
-flatpak uninstall --system --unused --noninteractive -y || echo "Could not remove unused runtimes"
+
+# Hardware video decoding on Intel GPUs needs the runtime's VA-API extension.
+# flatpak installs it by itself only when it sees the i915 kernel module; newer
+# Intel GPUs use the xe driver and would decode in software. Install it for any
+# Intel GPU, matching the runtime Steam Link uses now.
+if grep -qsx 0x8086 /sys/class/drm/card*/device/vendor; then
+  RUNTIME="$(flatpak info --system --show-runtime "$APP")"  # org.freedesktop.Platform/x86_64/25.08
+  VAAPI="org.freedesktop.Platform.VAAPI.Intel/${RUNTIME#*/}"
+  if ! flatpak info --system "runtime/$VAAPI" >/dev/null 2>&1; then
+    echo "###STATUS(109):Downloading Intel video decoder"
+    run_flatpak install --system -y flathub "runtime/$VAAPI" || echo "Could not install $VAAPI, video will be decoded in software"
+  fi
+  # An explicitly installed runtime is pinned, so remove the ones for older
+  # runtimes here ('uninstall --unused' keeps pinned ones).
+  for ref in $(flatpak list --system --runtime --columns=ref | grep '^org\.freedesktop\.Platform\.VAAPI\.Intel/' || true); do
+    if [ "$ref" != "$VAAPI" ]; then
+      flatpak uninstall --system --noninteractive -y "$ref" || true
+      flatpak pin --system --remove "runtime/$ref" 2>/dev/null || true
+    fi
+  done
+fi
+
+if [ -n "$UPDATED" ]; then
+  # When Steam Link moves to a newer runtime the old one (hundreds of MB) stays
+  # behind; remove what nothing uses any more.
+  flatpak uninstall --system --unused --noninteractive -y || echo "Could not remove unused runtimes"
+fi
 
 echo "###STATUS(110):Checking SteamLink dependencies"
 

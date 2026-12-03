@@ -38,6 +38,8 @@ def launch(addon):
             1 if addon.getSettingBool('exit_hotkey_keyboard') else 0))
         systemd_args.append(f'--setenv=STEAMLINK_EXIT_GAMEPAD={gamepad}')
         systemd_args.append('--setenv=STEAMLINK_EXIT_HOLD={}'.format(addon.getSettingInt('exit_hotkey_hold')))
+        update_days = [0, 1, 7][addon.getSettingInt('update_check')]
+        systemd_args.append(f'--setenv=STEAMLINK_UPDATE_DAYS={update_days}')
     except Exception as e:
         xbmc.log(f'steamlink: could not read exit hotkey settings: {e}', xbmc.LOGWARNING)
 
@@ -143,12 +145,24 @@ def launch(addon):
                 return
 
             if line.startswith("###ERROR("):
-                xbmc.log(f'steamlink: Finished waiting due to error', xbmc.LOGINFO)
+                xbmc.log(f'steamlink: Finished waiting due to error: {line.strip()}', xbmc.LOGINFO)
                 p_dialog.close()
+                # '###ERROR(code)' or '###ERROR(code):explanation'
+                detail = line.split(':', 1)[1].strip() if ':' in line else ''
                 dialog = xbmcgui.Dialog()
-                dialog.ok(addon.getLocalizedString(30200), 'Failed to launch')
+                dialog.ok(addon.getLocalizedString(30200), f'Failed to launch\n{detail}'.strip())
 
                 return
+
+            # Download progress from flatpak (x86_64): fills the bar up to
+            # where status 110 continues, so the first start shows real
+            # progress instead of a guess.
+            progress = re.search(r"###PROGRESS\((\d+)\):(.*)", line)
+            if progress is not None:
+                line_nr = max(line_nr, 200 + int(progress.group(1)) * 1550 // 100)
+                sub_message = progress.group(2)
+                p_dialog.update(int(round(line_nr / line_max * 100)), f'{message}\n{sub_message}')
+                continue
 
             match = re.search(r"###STATUS\((\d+)\):(.+)", line);
             if match is not None:

@@ -9,6 +9,7 @@ source $TOP/common.sh
 function die()
 {
   echo "$@"
+  echo "###ERROR(1):$*"
   exit 1
 }
 
@@ -73,6 +74,13 @@ echo "${KODI_AUDIO_DEVICE:-}" > "$ADDON_PROFILE_PATH/data/.kodi-audio-device"
   echo "EXIT_GAMEPAD=${STEAMLINK_EXIT_GAMEPAD:-l1r1}"
   echo "EXIT_HOLD=${STEAMLINK_EXIT_HOLD:-1}"
 } > "$ADDON_PROFILE_PATH/data/.exit-hotkey"
+
+# How often (days, 0 = every launch) to check for Steam Link updates (x86_64)
+echo "${STEAMLINK_UPDATE_DAYS:-1}" > "$ADDON_PROFILE_PATH/data/.update-check"
+
+if [ -n "$PLATFORM_HINT" ]; then
+  echo "Warning: $PLATFORM_HINT"
+fi
 
 # A container created by an earlier version may use a different image (before
 # x86_64 support it always got the ARM Raspberry Pi OS image, which can never
@@ -158,7 +166,7 @@ parse_result < <(docker start --attach --interactive steamlink)
 EXIT_CODE="$(docker inspect -f '{{.State.ExitCode}}' steamlink 2> /dev/null || echo 1)"
 if [ "$KODI_STOPPED" = "0" ] && [ "$EXIT_CODE" != "0" ]; then
   echo "SteamLink container exited with $EXIT_CODE before SteamLink started"
-  echo "###ERROR($EXIT_CODE)"
+  echo "###ERROR($EXIT_CODE):${PLATFORM_HINT:-}"
   exit 1
 fi
 
