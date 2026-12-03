@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.program.steamlink" name="Steamlink" version="0.2.4" provider-name="meekys, Breezyslasher">
+<addon id="plugin.program.steamlink" name="Steamlink" version="0.2.5" provider-name="meekys, Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="service.system.docker" optional="false" version="9.80.11.133"/>
@@ -22,6 +22,11 @@
         <website>https://github.com/meekys/plugin.program.steamlink</website>
         <source>https://github.com/meekys/plugin.program.steamlink</source>
         <news>
+v0.2.5
+- x86_64: hardware video decoding on newer Intel GPUs (installs the Intel VA-API driver)
+- x86_64: checks for Steam Link updates once a day instead of every launch (new setting), so launches are faster and work offline
+- x86_64: real download progress on the first start
+- ARM: explain the failure on devices that are not a Raspberry Pi; launch errors now show their reason
 v0.2.4
 - Fixed: cancelling the launch left the container running in the background
 - Fixed: a failed start (e.g. no network for the first download) closed the dialog without an error
