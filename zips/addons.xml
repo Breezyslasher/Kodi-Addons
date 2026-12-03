@@ -1460,7 +1460,7 @@ No credentials or API keys needed.
     <platform>all</platform>
   </extension>
 </addon>
-<addon id="script.scrcpy-launcher" name="scrcpy Launcher" version="2026.6.12" provider-name="Breezyslasher">
+<addon id="script.scrcpy-launcher" name="scrcpy Launcher" version="2026.12.3" provider-name="Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
     </requires>
@@ -1480,6 +1480,19 @@ No credentials or API keys needed.
             <icon>resources/Android_Robot.png</icon>
         </assets>
         <news>
+v2026.12.3 - arm64 and LibreELEC launch fixes
+- FIXED: bundled arm64 scrcpy is 1.25 (not 3.3.4): the client version
+  is now detected and only supported flags are passed (no audio,
+  H.264 only, --bit-rate/--display/--forward-all-clicks on 1.x;
+  Virtual Desktop needs 3.0+)
+- FIXED: LibreELEC launch script now exports LD_LIBRARY_PATH,
+  SCRCPY_SERVER_PATH, ADB and PATH so bundled libs are found
+- FIXED: settings values are shell-quoted in the root launch script
+- FIXED: USB auto-start had no setting; added (off by default), no
+  relaunch loop after Kodi restarts, adb failures are logged
+- FIXED: chmod failures no longer crash the add-on
+- REMOVED: ~19 MB of unused duplicate/32-bit libraries from lib_arm64
+
 v2026.6.12 - Samsung DeX + simpler menu
 - NEW: Samsung DeX mirroring with auto-detected display id
 - NEW: Virtual Desktop mode (--new-display) - desktop windowing
@@ -1491,9 +1504,30 @@ v2026.6.12 - Samsung DeX + simpler menu
 - FIXED: dropped removed --forward-all-clicks flag; uses
   --mouse-bind for scrcpy 2.0+ (forwards right/middle clicks)
 - UPDATED: bundled scrcpy 3.3.4 to 4.0 on x86_64 (SDL3,
-  self-contained); aarch64 stays on 3.3.4 (no official arm64 build)
+  self-contained); aarch64 bundles scrcpy 1.25 (no official arm64 build)
 - Inspired by TuxDex, without miraclecast/root/network changes
         </news>
+    </extension>
+</addon>
+<addon id="script.scrcpy-launcher" name="scrcpy Launcher" version="2026.6.12" provider-name="Breezyslasher">
+    <requires>
+        <import addon="xbmc.python" version="3.0.0"/>
+    </requires>
+    <extension point="xbmc.python.script" library="main.py">
+        <provides>executable</provides>
+    </extension>
+    <extension point="xbmc.service" library="service.py" start="startup"/>
+    <extension point="xbmc.addon.metadata">
+        <summary lang="en_GB">Android device and Samsung DeX streaming with auto-detect</summary>
+        <description lang="en_GB">Stream your Android device screen or the Samsung DeX desktop on Kodi using scrcpy. DeX display id is auto-detected; Virtual Desktop mode (--new-display) works without an active DeX session. Works with LibreELEC and desktop Linux.</description>
+        <platform>linux</platform>
+        <license>MIT</license>
+        <website>https://github.com/Schlumpf7/scrcpy-launcher-matrix-</website>
+        <source>https://github.com/Schlumpf7/scrcpy-launcher-matrix-</source>
+        <disclaimer>Requires USB debugging enabled on your Android device.</disclaimer>
+        <assets>
+            <icon>resources/Android_Robot.png</icon>
+        </assets>
     </extension>
 </addon>
 <addon id="script.scrcpy-launcher" name="scrcpy Launcher" version="2025.12.27" provider-name="Breezyslasher">
