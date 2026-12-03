@@ -2487,12 +2487,12 @@ Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.video.fawesome" name="Fawesome" version="2026.11.29" provider-name="Breezyslasher">
+<addon id="plugin.video.fawesome" name="Fawesome" version="2026.12.3" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
 		<import addon="inputstream.adaptive" version="20.0.0"/>
-		<import addon="script.module.skipbuttons" version="1.0.1"/>
+		<import addon="script.module.skipbuttons" version="1.0.2"/>
 	</requires>
 	<extension point="xbmc.python.pluginsource" library="default.py">
 		<provides>video</provides>
@@ -2517,6 +2517,21 @@ This add-on uses Fawesome's undocumented website API and may need updating when 
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2026.12.3 - Popular, More like this, trailers
+- Popular in the main menu: the most watched titles.
+- More like this in a title's context menu (the website's "You may also
+  like" row).
+- Play trailer in the context menu, and as Kodi's trailer, where a title
+  has one.
+- The website's overlays in the label: COMING with the date, LEAVING SOON,
+  NEW. A title that is coming soon says when, instead of failing.
+- Portrait posters, genre, mood tags and cast.
+- A title with only a Widevine stream plays the way the website plays it.
+- Subtitles with accents show correctly (they were decoded as Latin-1).
+- Subtitles in several languages download together, so titles start
+  sooner.
+- Needs Skip Buttons 1.0.2 (the paused countdown fix).
+
 2026.11.29 - Live TV
 - Live TV: Fawesome's ~190 free live channels (the line-up its TV apps
   show), by genre, with what is on now.
@@ -2550,6 +2565,37 @@ This add-on uses Fawesome's undocumented website API and may need updating when 
 - Known gaps: one muxed audio track per title (no alternate audio exists);
   ad insertion and the TV apps' FAST channels are not included.
 		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.fawesome" name="Fawesome" version="2026.11.29" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="script.module.skipbuttons" version="1.0.1"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free movies and TV shows from Fawesome (unofficial)</summary>
+		<description lang="en_GB">Browse and play Fawesome's free, on-demand catalogue of movies and TV shows: Home, Collections, Shows, Movies, En Español and Handpicked rows, with search, seasons and episodes, and subtitles where Fawesome has them. Live TV: the free live channels from Fawesome's TV apps, also in Kodi's TV guide through IPTV Manager. No account or sign-up -- Fawesome has none.
+
+Streams are plain HLS played through InputStream Adaptive; no DRM module is needed.
+
+Known gaps: Fawesome is ad-supported and its web player requests ads separately from the video (client-side VMAP). This add-on plays the programme stream only and does not insert those ads. Fawesome is US-centric; its catalogue may differ or be unavailable elsewhere.
+
+This add-on uses Fawesome's undocumented website API and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Future Today Inc. Fawesome is a trademark of Future Today Inc.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.fawesome" name="Fawesome" version="2026.11.21.3" provider-name="Breezyslasher">
@@ -2612,6 +2658,69 @@ This add-on uses Fawesome's undocumented website API and may need updating when 
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.12.3" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="script.module.skipbuttons" version="1.0.2"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free recipe and cooking videos from iFood.tv (unofficial)</summary>
+		<description lang="en_GB">Browse and play iFood.tv's free cooking catalogue: Home, Top Youtubers, Movies &amp; Shows, Dish, Fun With Food, Ingredients, Cuisine, Healthy, Method, Speciality and Taste, with search and My List. Videos are plain MP4 or HLS; no DRM module is needed.
+
+No account or sign-up -- the service has none. iFood.tv runs on Future Today's platform (the same one as Fawesome); this add-on uses its undocumented website API and may need updating when the site changes.
+
+Known gaps: the service is ad-supported and its web player requests ads separately from the video (client-side VMAP). This add-on plays the programme stream only and does not insert those ads. It is US-centric; the catalogue may differ or be unavailable elsewhere.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Future Today Inc. iFood.tv is a trademark of Future Today Inc.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>
+2026.12.3 - Popular, More like this, trailers
+- Popular in the main menu: the most watched titles.
+- More like this in a title's context menu (the website's "You may also
+  like" row).
+- Play trailer in the context menu, and as Kodi's trailer, where a title
+  has one.
+- The website's overlays in the label: COMING with the date, LEAVING SOON,
+  NEW. A title that is coming soon says when, instead of failing.
+- Portrait posters, genre, mood tags and cast.
+- A title with only a Widevine stream plays the way the website plays it.
+- Subtitles with accents show correctly (they were decoded as Latin-1).
+- Subtitles in several languages download together, so titles start
+  sooner.
+- Needs Skip Buttons 1.0.2 (the paused countdown fix).
+
+2026.11.22 (.1) - Faster start for episodes
+- Next episode no longer delays the start of an episode: it is looked up
+  after playback has begun, and only from the episode's own season on (long
+  shows used to page through every season first).
+2026.11.22 - Skip intro and Next episode
+- Shows and movies in Movies &amp; Shows: a Next episode countdown with Watch
+  credits when an episode's credits start, and Skip intro where the service
+  gives an intro time (rare) -- the same Skip Buttons as the Fawesome add-on.
+  Recipe clips have no such times, so they play as before.
+- Episodes without a credits time play the next episode when they end. Turn
+  this off with "Autoplay next episode" in the settings.
+- Restart Kodi once after installing or updating so the new background
+  service starts.
+2026.11.21 - First test build
+- Browse iFood.tv's recipe sections (dish, cuisine, ingredient, method...), search, and play.
+- My List (watchlist), search, subtitles where available, and a self-heal
+  when the site ships a new build -- all shared with the Fawesome add-on.
+		</news>
+	</extension>
+</addon>
 <addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.11.22.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -2639,25 +2748,6 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>
-2026.11.22 (.1) - Faster start for episodes
-- Next episode no longer delays the start of an episode: it is looked up
-  after playback has begun, and only from the episode's own season on (long
-  shows used to page through every season first).
-2026.11.22 - Skip intro and Next episode
-- Shows and movies in Movies &amp; Shows: a Next episode countdown with Watch
-  credits when an episode's credits start, and Skip intro where the service
-  gives an intro time (rare) -- the same Skip Buttons as the Fawesome add-on.
-  Recipe clips have no such times, so they play as before.
-- Episodes without a credits time play the next episode when they end. Turn
-  this off with "Autoplay next episode" in the settings.
-- Restart Kodi once after installing or updating so the new background
-  service starts.
-2026.11.21 - First test build
-- Browse iFood.tv's recipe sections (dish, cuisine, ingredient, method...), search, and play.
-- My List (watchlist), search, subtitles where available, and a self-heal
-  when the site ships a new build -- all shared with the Fawesome add-on.
-		</news>
 	</extension>
 </addon>
 <addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.11.22" provider-name="Breezyslasher">
@@ -2689,6 +2779,61 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.popcornflix" name="Popcornflix" version="2026.12.3" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="script.module.skipbuttons" version="1.0.2"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free movies and TV shows from Popcornflix (unofficial)</summary>
+		<description lang="en_GB">Browse and play Popcornflix's free catalogue of movies and TV shows: Home, Movies and TV shows, with their rows, shows by season, search and My List. Skip intro and a Next episode countdown from Popcornflix's own intro and credits times, and subtitles where Popcornflix has them. Streams are plain HLS played through InputStream Adaptive; no DRM module is needed.
+
+No account or sign-up -- the service has none. Popcornflix now runs on Future Today's platform (the same one as Fawesome); this add-on uses its undocumented website API and may need updating when the site changes.
+
+Known gaps: the service is ad-supported and its web player requests ads separately from the video (client-side VMAP). This add-on plays the programme stream only and does not insert those ads. It is US-centric; the catalogue may differ or be unavailable elsewhere.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Future Today Inc. Popcornflix is a trademark of Future Today Inc.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>
+2026.12.3 - Popular, More like this, trailers
+- Popular in the main menu: the most watched titles.
+- More like this in a title's context menu (the website's "You may also
+  like" row).
+- Play trailer in the context menu, and as Kodi's trailer, where a title
+  has one.
+- The website's overlays in the label: COMING with the date, LEAVING SOON,
+  NEW. A title that is coming soon says when, instead of failing.
+- Portrait posters, genre, mood tags and cast.
+- A title with only a Widevine stream plays the way the website plays it.
+- Subtitles with accents show correctly (they were decoded as Latin-1).
+- Subtitles in several languages download together, so titles start
+  sooner.
+- Needs Skip Buttons 1.0.2 (the paused countdown fix).
+
+2026.11.29 - Working again
+- Rebuilt for the new popcornflix.com. The site moved off the unreel.me API
+  that version 7.0.0 (from the Kodi repository) used -- every one of its calls
+  now answers 404 -- onto Future Today's platform, the same one as Fawesome.
+- Home, Movies and TV shows with their rows, shows by season, search, My List,
+  subtitles (English, plus French and others where available), Skip intro and
+  a Next episode countdown.
+- Plays clear HLS through InputStream Adaptive; no t1mlib dependency.
+- Restart Kodi once after installing so the background service starts.
+		</news>
+	</extension>
+</addon>
 <addon id="plugin.video.popcornflix" name="Popcornflix" version="2026.11.29" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -2716,16 +2861,57 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
+	</extension>
+</addon>
+<addon id="plugin.video.aswim" name="Adult Swim" version="2026.12.3" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free Adult Swim episodes and the 24/7 live streams (unofficial)</summary>
+		<description lang="en_GB">Browse Adult Swim's shows and play the episodes it offers free on adultswim.com, plus its 24/7 live marathon streams (Rick and Morty, Aqua Teen Hunger Force, The Venture Bros., Robot Chicken, Samurai Jack and more). Streams are AES-128 HLS through InputStream Adaptive; no DRM module is needed.
+
+Without an account the free episodes are listed. Sign in with your TV provider (YouTube TV, DIRECTV, Xfinity, Spectrum and about 400 more) from the main menu to unlock the rest: Kodi shows a QR code, you scan it with your phone and sign in there, so no password is typed into Kodi. Adult Swim's site is US-only.
+
+This add-on uses Adult Swim's undocumented website API and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Adult Swim or Warner Bros. Discovery.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 		<news>
+2026.12.3 - Sign-in fixes
+- A dropped connection while waiting for the TV-provider sign-in no longer
+  cancels it; it keeps waiting.
+- Signing out always works, even when Adobe cannot be reached.
+- A provider sign-in the provider no longer accepts is signed out, so the
+  next play offers to sign in again instead of repeating the same message.
+- A sign-in or sign-out shows in the menu reliably (it could be undone by
+  the menu reloading too early).
+- Live channels are marked live: no resume prompt, no watched mark.
+
+2026.11.30 - TV provider sign-in
+- New: Sign in with your TV provider (main menu): pick yours (YouTube TV,
+  DIRECTV, Xfinity, Spectrum and about 400 more), scan the QR code Kodi
+  shows and sign in on your phone. Signed in, every episode is listed and
+  locked ones play. No password is typed into Kodi.
+- A provider account without Adult Swim says so.
 2026.11.29 - Working again
-- Rebuilt for the new popcornflix.com. The site moved off the unreel.me API
-  that version 7.0.0 (from the Kodi repository) used -- every one of its calls
-  now answers 404 -- onto Future Today's platform, the same one as Fawesome.
-- Home, Movies and TV shows with their rows, shows by season, search, My List,
-  subtitles (English, plus French and others where available), Skip intro and
-  a Next episode countdown.
-- Plays clear HLS through InputStream Adaptive; no t1mlib dependency.
-- Restart Kodi once after installing so the background service starts.
+- Rebuilt for the current adultswim.com. Version 4.0.0 (from the Kodi
+  repository) asked for "//videos", which now 404s, and played stream URLs
+  on turner.com hosts that no longer exist. Playback now follows the
+  website's own player: NGTV media, a CDN token, then AES-128 HLS.
+- New: the 24/7 live streams.
+- No t1mlib dependency.
 		</news>
 	</extension>
 </addon>
@@ -2754,21 +2940,6 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>
-2026.11.30 - TV provider sign-in
-- New: Sign in with your TV provider (main menu): pick yours (YouTube TV,
-  DIRECTV, Xfinity, Spectrum and about 400 more), scan the QR code Kodi
-  shows and sign in on your phone. Signed in, every episode is listed and
-  locked ones play. No password is typed into Kodi.
-- A provider account without Adult Swim says so.
-2026.11.29 - Working again
-- Rebuilt for the current adultswim.com. Version 4.0.0 (from the Kodi
-  repository) asked for "//videos", which now 404s, and played stream URLs
-  on turner.com hosts that no longer exist. Playback now follows the
-  website's own player: NGTV media, a CDN token, then AES-128 HLS.
-- New: the 24/7 live streams.
-- No t1mlib dependency.
-		</news>
 	</extension>
 </addon>
 <addon id="plugin.video.aswim" name="Adult Swim" version="2026.11.29.1" provider-name="Breezyslasher">
@@ -2825,7 +2996,7 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.11.30" provider-name="Breezyslasher">
+<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.12.3" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -2851,6 +3022,17 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2026.12.3 - Fixes
+- Progress is reported only for the title that is playing: starting one
+  title while another still played could post the first one's position as
+  the second one's.
+- One resume question: when Kodi asks "Resume from", its answer is used
+  and the add-on does not ask again.
+- IPTV Manager refreshes no longer fail noisily when no account is set or
+  the service is down.
+- Signing out forgets which account owns the lists, so another account's
+  lists can be deleted after switching.
+
 2026.11.30 - Working again
 - Rebuilt for Shout! TV. Version 4.0.1 (from the Kodi repository) crashed
   on start on Kodi 20+ (it used a Python function removed in 3.9), and the
@@ -2868,6 +3050,33 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
 - Needs a free Shout! TV account (settings); a wrong email or password
   says so.
 		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.11.30" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Shout! TV (formerly Shout! Factory TV): cult films, classic TV and live channels (unofficial)</summary>
+		<description lang="en_GB">Browse and play Shout! TV's catalogue -- films and TV shows by row and genre, shows by season, and its live channels, also in Kodi's TV guide through IPTV Manager. Streams are clear HLS through InputStream Adaptive, with subtitles; no DRM module is needed.
+
+Shout! TV's free, ad-supported tier needs a free account: enter its email and password in the add-on settings (sign up at watch.shout-tv.com). A paid account works too.
+
+This add-on uses Shout! TV's undocumented web API and may need updating when the service changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Shout! Studios or Endeavor Streaming.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.nasa" name="NASA+" version="2026.11.30" provider-name="Breezyslasher">
@@ -2913,10 +3122,11 @@ This add-on reads NASA+'s public website API (plus.nasa.gov) and may need updati
 		</news>
 	</extension>
 </addon>
-<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.11.30" provider-name="piejanssens, Breezyslasher">
+<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.12.3" provider-name="piejanssens, Breezyslasher">
   <requires>
     <import addon="script.module.dateutil" version="2.8.0"/>
     <import addon="script.module.routing" version="0.2.0"/>
+    <import addon="inputstream.adaptive" version="20.0.0"/>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
   <extension point="xbmc.python.pluginsource" library="resources/lib/addon_entry.py">
@@ -2943,6 +3153,17 @@ This add-on reads NASA+'s public website API (plus.nasa.gov) and may need updati
       <screenshot>resources/media/screenshot04.jpg</screenshot>
     </assets>
     <news>
+2026.12.3 - Fixes
+- Signing in or out takes effect straight away: My List, Continue
+  watching and progress saving no longer need a Kodi restart after
+  signing in.
+- Kodi's TV guide has all nine 24/7 channels. Red Bull stopped publishing
+  their schedule, so each shows as one block under its own name.
+- Searches with a slash in them (AC/DC) work.
+- A phone sign-in that does not give Kodi a usable sign-in says so, and a
+  sign-in Red Bull no longer accepts is signed out.
+- Menus that fail to load no longer leave Kodi waiting.
+
 2026.11.30 (.1)
 - Live TV is now a folder of all nine 24/7 channels: World of Red Bull,
   Padel, Bike, Adventure, Motorsports, Surfing, Skateboarding, Winter and
@@ -2992,6 +3213,38 @@ v3.1.0
 v3.0.0
 - Harder, Better, Faster, Stronger
     </news>
+    <reuselanguageinvoker>true</reuselanguageinvoker>
+  </extension>
+</addon>
+<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.11.30" provider-name="piejanssens, Breezyslasher">
+  <requires>
+    <import addon="script.module.dateutil" version="2.8.0"/>
+    <import addon="script.module.routing" version="0.2.0"/>
+    <import addon="xbmc.python" version="3.0.0"/>
+  </requires>
+  <extension point="xbmc.python.pluginsource" library="resources/lib/addon_entry.py">
+    <provides>video</provides>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Watch Red Bull TV, live and on demand.</summary>
+    <description lang="en_GB">Red Bull TV gives you front-row access to live events, the best inaction sports, new music and entertainment, and thrilling videos from world adventurers.</description>
+    <disclaimer lang="en_GB">This add-on is not endorsed by Red Bull GmbH and is provided 'as is' without any warranty of any kind.</disclaimer>
+    <summary lang="nl_NL">Bekijk Red Bull TV, live en op aanvraag.</summary>
+    <description lang="nl_NL">Red Bull TV geeft je toegang vanop de eerste rij voor live evenementen, de beste actie sporten, muziek en entertainment, en spannende videos van avonturiers.</description>
+    <disclaimer lang="nl_NL">Deze add-on wordt niet herkend door Red Bull GmbH en wordt zonder enige garantie van welke aard dan ook aangeboden.</disclaimer>
+    <license>GPL-2.0-only</license>
+    <forum>https://forum.kodi.tv/showthread.php?tid=355054</forum>
+    <website>http://www.redbull.tv/</website>
+    <platform>all</platform>
+    <source>https://github.com/add-ons/plugin.video.redbull.tv</source>
+    <assets>
+      <icon>resources/media/icon.png</icon>
+      <fanart>resources/media/fanart.jpg</fanart>
+      <screenshot>resources/media/screenshot01.jpg</screenshot>
+      <screenshot>resources/media/screenshot02.jpg</screenshot>
+      <screenshot>resources/media/screenshot03.jpg</screenshot>
+      <screenshot>resources/media/screenshot04.jpg</screenshot>
+    </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
   </extension>
 </addon>
