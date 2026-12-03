@@ -99,6 +99,11 @@
     <!-- DEVICE -->
     <category id="device" label="Device">
 
+        <setting id="auto_start"
+                 label="Auto-start scrcpy when a USB device is connected (LibreELEC)"
+                 type="bool"
+                 default="false" />
+
         <setting id="stay_awake"
                  label="Keep Device Awake"
                  type="bool"
