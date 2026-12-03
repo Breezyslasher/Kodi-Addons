@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.11.30" provider-name="piejanssens, Breezyslasher">
+<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.12.3" provider-name="piejanssens, Breezyslasher">
   <requires>
     <import addon="script.module.dateutil" version="2.8.0"/>
     <import addon="script.module.routing" version="0.2.0"/>
+    <import addon="inputstream.adaptive" version="20.0.0"/>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
   <extension point="xbmc.python.pluginsource" library="resources/lib/addon_entry.py">
@@ -29,6 +30,17 @@
       <screenshot>resources/media/screenshot04.jpg</screenshot>
     </assets>
     <news>
+2026.12.3 - Fixes
+- Signing in or out takes effect straight away: My List, Continue
+  watching and progress saving no longer need a Kodi restart after
+  signing in.
+- Kodi's TV guide has all nine 24/7 channels. Red Bull stopped publishing
+  their schedule, so each shows as one block under its own name.
+- Searches with a slash in them (AC/DC) work.
+- A phone sign-in that does not give Kodi a usable sign-in says so, and a
+  sign-in Red Bull no longer accepts is signed out.
+- Menus that fail to load no longer leave Kodi waiting.
+
 2026.11.30 (.1)
 - Live TV is now a folder of all nine 24/7 channels: World of Red Bull,
   Padel, Bike, Adventure, Motorsports, Surfing, Skateboarding, Winter and

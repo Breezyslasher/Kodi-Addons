@@ -23,13 +23,19 @@ import urllib.parse
 import requests
 
 
+# script.module.routing at a fixed commit (not master): this runs with a token
+# that may file issues, so it imports only code that was read.
+ROUTING_URL = ("https://raw.githubusercontent.com/tamland/kodi-plugin-routing/"
+               "c3fb9eaa60f09504f53e11568308a8b0bbd59382/lib/routing.py")
+
+
 def _bootstrap():
     """routing.py and dateutil, which Kodi installs from its repository.
     Looked up, not imported: routing needs the Kodi stubs set up below."""
     import importlib.util
     if importlib.util.find_spec("routing") is None:
         libs = tempfile.mkdtemp(prefix="rbtv-libs-")
-        r = requests.get("https://raw.githubusercontent.com/tamland/kodi-plugin-routing/master/lib/routing.py", timeout=30)
+        r = requests.get(ROUTING_URL, timeout=30)
         r.raise_for_status()
         with open(os.path.join(libs, "routing.py"), "w", encoding="utf-8") as handle:
             handle.write(r.text)
@@ -273,6 +279,23 @@ def check_play(name, path):
 
 
 root = step("main menu", "/")
+# The interpreter is reused between calls (reuselanguageinvoker): a sign-in
+# or sign-out in one call must show in the next. A stand-in account file
+# (made-up tokens, never sent anywhere: listing the menu calls no account API).
+import json as _json  # noqa: E402
+acc_file = os.path.join(PROFILE, "account.json")
+with open(acc_file, "w") as handle:
+    _json.dump({"refresh_token": "made-up", "id_token": "made.up.token"}, handle)
+signed = [li.label for _, li, _ in step("menu, signed in", "/")]
+os.remove(acc_file)
+signed_out = [li.label for _, li, _ in step("menu, signed out", "/")]
+report(any("My List" in l for l in signed) and not any("My List" in l for l in signed_out),
+       "sign-in is re-read every call", "signed in: My List shown; signed out: gone")
+# A search with '/' in it ('AC/DC') must open its groups.
+acdc = step("search 'AC/DC'", "/search/" + urllib.parse.quote("AC/DC", safe=""))
+for u, li, f in acdc[:1]:
+    if "/search/" in u:
+        step("  group of 'AC/DC'", u, want_items=False)
 for u, li, f in root:
     print("      menu: %-30s -> %s" % (li.label, u.replace("plugin://plugin.video.redbull.tv", "")))
 check_play("live: World of Red Bull", "/iptv/play")
@@ -419,9 +442,11 @@ try:
 except Exception as exc:  # noqa: BLE001
     report(False, "progress WebSocket", "%r" % exc)
 try:
+    chans = addon.redbull.get_iptv_channels()
     epg = addon.redbull.get_iptv_epg()
     n = sum(len(v) for v in epg.values())
-    report(n > 0, "IPTV guide", "%d programmes for %s" % (n, list(epg)))
+    report(len(chans) >= 9 and all(epg.get(c["id"]) for c in chans), "IPTV channels and guide",
+           "%d channels, %d programmes (Red Bull publishes no schedule since 2026-12: one block each)" % (len(chans), n))
 except Exception as exc:  # noqa: BLE001
     report(False, "IPTV guide", "%r" % exc)
 

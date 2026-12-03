@@ -71,6 +71,20 @@ def resume_offset(info):
     return pos if choice == 0 else 0
 
 
+def kodi_resume(info):
+    """The start position, asked once. A list item with a resume point makes
+    Kodi ask "Resume from ..." itself and pass the answer as the call's
+    fourth argument (resume:true / resume:false) -- then that answer stands
+    and the add-on does not ask again. Otherwise (no resume point in the
+    list, or an older Kodi) the add-on asks."""
+    said = sys.argv[3] if len(sys.argv) > 3 else ""
+    if said == "resume:false":
+        return 0
+    if said == "resume:true":
+        return _int(info.get("watchProgress"))
+    return resume_offset(info)
+
+
 def _rating(item):
     r = item.get("rating") or item.get("contentRating") or {}
     return r.get("rating") if isinstance(r, dict) else ""
@@ -409,7 +423,10 @@ def sync_progress(api, vid, session_id, url):
         return
     stem = url.split("?")[0]
     if stem not in file_now and file_now.split("?")[0] != stem:
-        ku.log("progress sync: playing %s, not this stream" % file_now.split("?")[0])
+        # Something else is playing (this title has not started yet, or the
+        # viewer moved on): its position is not this title's.
+        ku.log("progress sync: playing %s, not this stream; nothing reported" % file_now.split("?")[0])
+        return
     pos, sent_at, sent_pos = 0, 0, -1
 
     def send(p):
@@ -477,6 +494,9 @@ def router(paramstring):
     try:
         if iptv.handle(sys.argv[0] if sys.argv else "", params.get("port"), api, log=ku.log):
             return
+    except Exception as exc:  # noqa: BLE001  no account yet, or the service down
+        ku.log_error("IPTV Manager: %r" % (exc,))
+        return
     finally:
         save_state(api)
     if action == "logout":
@@ -536,7 +556,7 @@ def router(paramstring):
             return
         elif action == "play":
             info, url, subs, _markers = api.vod(params["id"])
-            start = 0 if params.get("auto") else resume_offset(info)
+            start = 0 if params.get("auto") else kodi_resume(info)
             if start is None:
                 xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
                 return

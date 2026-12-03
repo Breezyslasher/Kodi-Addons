@@ -5,6 +5,7 @@ import sys
 import time
 import urllib.parse
 
+import requests
 import xbmc
 import xbmcgui
 import xbmcplugin
@@ -12,7 +13,7 @@ import xbmcplugin
 from lib import kodiutils as ku
 from lib.api import AdultSwim, ApiError, AuthRequired
 from lib.qr import png as qr_png, solid
-from lib.tve import NotAuthorized, NotSignedIn, Tve
+from lib.tve import NotAuthorized, NotSignedIn, Tve, TveError
 
 HANDLE = int(sys.argv[1]) if len(sys.argv) > 1 else -1
 BASE = sys.argv[0] if sys.argv else "plugin://plugin.video.aswim/"
@@ -34,6 +35,16 @@ def get_tve(api):
 
 def save_state(api):
     ku.write_json(STATE_FILE, api.state)
+
+
+# A listing refresh asked for by this call, done once its state is saved: a
+# refresh started earlier could read the old state.json and write it back
+# (undoing a sign-in or sign-out).
+REFRESH = []
+
+
+def refresh_after_save():
+    REFRESH.append(True)
 
 
 def end(content="videos", cache=True):
@@ -101,9 +112,14 @@ class SignInWindow(xbmcgui.WindowDialog):
             while not w.cancelled and time.time() < code["expires"] and not mon.abortRequested():
                 left = int(code["expires"] - time.time())
                 status.setLabel(ku.localize(32129) % (left // 60, left % 60))
-                if tve.poll(code["code"]):
-                    ok = True
-                    break
+                try:
+                    if tve.poll(code["code"]):
+                        ok = True
+                        break
+                except (requests.RequestException, TveError) as exc:
+                    # A dropped connection: keep waiting -- the code is still
+                    # good, and the person may be mid-sign-in on their phone.
+                    ku.log("sign-in poll failed, retrying: %r" % (exc,))
                 if mon.waitForAbort(5):
                     break
         finally:
@@ -135,14 +151,14 @@ def login(api):
     if ok:
         tve.mark_signed_in(name)
         ku.notify(ku.localize(32125) % name)
-        xbmc.executebuiltin("Container.Refresh")
+        refresh_after_save()
 
 
 def logout(api):
     tve = get_tve(api)
     if xbmcgui.Dialog().yesno(ku.ADDON_NAME, ku.localize(32126)):
         tve.logout()
-        xbmc.executebuiltin("Container.Refresh")
+        refresh_after_save()
 
 
 def shows(api):
@@ -200,11 +216,12 @@ def live(api):
         tag.setTitle(s["title"])
         tag.setPlot(s.get("description") or "")
         li.setProperty("IsPlayable", "true")
+        li.setProperty("IsLive", "true")  # no resume point, no watched mark
         xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play_live", id=s["stream"]), li, False)
     end("videos", cache=False)
 
 
-def resolve(url, headers=None, title=""):
+def resolve(url, headers=None, title="", live=False):
     hdr = "&".join("%s=%s" % (k, urllib.parse.quote(v, safe="")) for k, v in (headers or {}).items())
     li = xbmcgui.ListItem(title, path=url, offscreen=True)
     li.setMimeType("application/vnd.apple.mpegurl")
@@ -217,6 +234,8 @@ def resolve(url, headers=None, title=""):
             li.setProperty("inputstream.adaptive.stream_headers", hdr)
     elif hdr:
         li.setPath(url + "|" + hdr)
+    if live:
+        li.setProperty("IsLive", "true")
     ku.log("play %s" % url.split("?")[0])
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
@@ -243,6 +262,12 @@ def router(paramstring):
                 xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
                 return
             except (AuthRequired, NotSignedIn):
+                if tve.signed_in():
+                    # The provider's token was refused: the sign-in is gone
+                    # on their side, so drop it here too, or every play
+                    # would end at this same message.
+                    tve.logout()
+                    refresh_after_save()
                 ku.ok_dialog(ku.localize(32127))
                 xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
                 return
@@ -252,7 +277,7 @@ def router(paramstring):
         elif action == "logout":
             logout(api)
         elif action == "play_live":
-            resolve(api.live_url(params["id"]))
+            resolve(api.live_url(params["id"]), live=True)
     except (ApiError, Exception) as exc:  # noqa: BLE001  surface, don't crash Kodi
         ku.log_error("%s failed: %r" % (action, exc))
         ku.notify(ku.localize(32111), icon=xbmcgui.NOTIFICATION_ERROR)
@@ -262,6 +287,9 @@ def router(paramstring):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
     finally:
         save_state(api)
+        if REFRESH:
+            del REFRESH[:]
+            xbmc.executebuiltin("Container.Refresh")
 
 
 if __name__ == "__main__":

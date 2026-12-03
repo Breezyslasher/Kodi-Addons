@@ -6,7 +6,9 @@ import re
 import sys
 import urllib.parse
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
+import requests
 import xbmc
 import xbmcgui
 import xbmcplugin
@@ -14,8 +16,8 @@ import xbmcplugin
 from lib import iptv
 from lib import kodiutils as ku
 from lib.live import LiveApi, LiveError, now_on
-from lib.api import (FawesomeApi, FawesomeError, is_episode, kind, skip_markers, stream_for,
-                     subtitle_tracks)
+from lib.api import (FawesomeApi, FawesomeError, LICENSE_URL, cast_names, coming_soon, is_episode, kind,
+                     skip_markers, stream_for, subtitle_tracks, trailer)
 
 SUBTITLE_DIR = "subtitles"
 # Hand-off to service.py (Skip Buttons): the title now starting, its intro /
@@ -81,7 +83,8 @@ def _list(v):
 
 
 def _art(item):
-    poster = item.get("main_picture") or item.get("hd_image_portrait") or item.get("hd_image") or ""
+    poster = (item.get("bg_image_portrait") or item.get("main_picture") or item.get("hd_image_portrait") or
+              item.get("hd_image") or "")
     land = (item.get("bg_image_landscape") or item.get("hero_image") or
             item.get("hd_image_landscape") or item.get("bgimage") or "")
     art = {"poster": poster, "thumb": land or poster, "fanart": land,
@@ -100,15 +103,48 @@ def _clean_title(item):
     return title
 
 
-def video_item(item):
+def _date(iso):
+    """'2026-12-01' -> 'Tue 01 Dec' (as the website shows it, short)."""
+    try:
+        import time
+        return time.strftime("%a %d %b", time.strptime(iso, "%Y-%m-%d"))
+    except ValueError:
+        return iso
+
+
+def _flag(v):
+    return str(v).strip().lower() in ("true", "1", "yes")
+
+
+def badge(item):
+    """What the website overlays on a title, for the label: COMING SOON (with
+    its date), LEAVING SOON, NEW."""
+    soon = coming_soon(item)
+    if soon:
+        return "[COLOR gray]%s[/COLOR]" % (ku.localize(32150) if soon == "soon"
+                                           else ku.localize(32151) % _date(soon))
+    if _flag(item.get("leaving_soon")):
+        return "[COLOR orange]%s[/COLOR]" % ku.localize(32152)
+    if _flag(item.get("new_overlay")) or _flag(item.get("new_episode_overlay")):
+        return "[COLOR lime]%s[/COLOR]" % ku.localize(32153)
+    return ""
+
+
+def video_item(item, label=True):
     title = _clean_title(item)
-    li = xbmcgui.ListItem(title, offscreen=True)
+    mark = badge(item) if label else ""
+    li = xbmcgui.ListItem("%s  %s" % (mark, title) if mark else title, offscreen=True)
     li.setArt(_art(item))
     tag = li.getVideoInfoTag()
     season, episode = _int(item.get("season")), _int(item.get("episode"))
     tag.setMediaType("episode" if episode else "movie")
     tag.setTitle(title)
-    tag.setPlot(item.get("description") or "")
+    plot = item.get("description") or ""
+    soon = coming_soon(item)
+    if soon:
+        plot = (ku.localize(32154) % (_date(soon) if soon != "soon" else ku.localize(32150))) + \
+            ("\n\n" + plot if plot else "")
+    tag.setPlot(plot)
     if item.get("series_name") and episode:
         tag.setTvShowTitle(item["series_name"])
     if season:
@@ -119,15 +155,20 @@ def video_item(item):
         tag.setDuration(_int(item.get("runtime")))
     if _year(item):
         tag.setYear(_year(item))
-    genres = _list(item.get("content_genre"))
+    genres = _list(item.get("content_genre")) or _list(item.get("primary_genre"))
     if genres:
         tag.setGenres(genres)
+    moods = _list(item.get("mood_tags"))
+    if moods:
+        tag.setTags(moods)  # 'Touching, Romantic' -- the website's mood tags
     directors = _list(item.get("directors"))
     if directors:
         tag.setDirectors(directors)
-    actors = _list(item.get("actors"))
+    actors = cast_names(item)
     if actors:
         tag.setCast([xbmc.Actor(a) for a in actors])
+    if trailer(item)[0] and item.get("node_id"):
+        tag.setTrailer(url_for(action="trailer", nid=item["node_id"]))
     if item.get("age_appropriate_rating"):
         tag.setMpaa(str(item["age_appropriate_rating"]))
     li.setProperty("IsPlayable", "true")
@@ -159,12 +200,16 @@ def add_items(items, in_mylist=False):
             if not it.get("node_id"):
                 continue
             li = video_item(it)
+            nid = it["node_id"]
+            menu = []
+            if trailer(it)[0]:
+                menu.append((ku.localize(32155), "PlayMedia(%s)" % url_for(action="trailer", nid=nid)))
+            menu.append((ku.localize(32156), "Container.Update(%s)" % url_for(action="similar", nid=nid)))
             if in_mylist:
-                li.addContextMenuItems([(ku.localize(32122), "RunPlugin(%s)"
-                                         % url_for(action="queue_remove", nid=it["node_id"]))])
+                menu.append((ku.localize(32122), "RunPlugin(%s)" % url_for(action="queue_remove", nid=nid)))
             else:
-                li.addContextMenuItems([(ku.localize(32121), "RunPlugin(%s)"
-                                         % url_for(action="queue_add", nid=it["node_id"]))])
+                menu.append((ku.localize(32121), "RunPlugin(%s)" % url_for(action="queue_add", nid=nid)))
+            li.addContextMenuItems(menu)
             if _int(it.get("episode")):
                 episodes += 1
             else:
@@ -206,6 +251,9 @@ def root(api):
             continue
         li = xbmcgui.ListItem(sec["name"], offscreen=True)
         xbmcplugin.addDirectoryItem(HANDLE, url_for(action="section", parent=sec["name"]), li, True)
+    li = xbmcgui.ListItem(ku.localize(32157), offscreen=True)
+    li.setArt({"icon": "DefaultMovies.png"})
+    xbmcplugin.addDirectoryItem(HANDLE, url_for(action="popular"), li, True)
     li = xbmcgui.ListItem(ku.localize(32120), offscreen=True)
     li.setArt({"icon": "DefaultPlaylist.png"})
     xbmcplugin.addDirectoryItem(HANDLE, url_for(action="mylist"), li, True)
@@ -323,6 +371,44 @@ def open_feed(api, url, page=0):
     end(content)
 
 
+def popular(api, page=0):
+    items, more = api.popular(page)
+    content = add_items(items)
+    if more:
+        next_page(action="popular", page=page + 1)
+    end(content)
+
+
+def similar(api, nid, page=0):
+    """'More like this' (the website's 'You may also like' row)."""
+    items, more = api.similar(nid, page)
+    if not items and page == 0:
+        ku.notify(ku.localize(32158))
+    content = add_items(items)
+    if more:
+        next_page(action="similar", nid=nid, page=page + 1)
+    end(content)
+
+
+def play_trailer(api, nid):
+    item = api.detail(nid)
+    url, how = trailer(item)
+    if not url:
+        ku.notify(ku.localize(32111), icon=xbmcgui.NOTIFICATION_ERROR)
+        xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+        return
+    li = xbmcgui.ListItem(ku.localize(32155) + ": " + _clean_title(item), path=url, offscreen=True)
+    li.setArt(_art(item))
+    li.setContentLookup(False)
+    if how == "hls":
+        li.setMimeType("application/vnd.apple.mpegurl")
+        if ku.get_setting_bool("use_isa", True):
+            li.setProperty("inputstream", "inputstream.adaptive")
+    else:
+        li.setMimeType("video/mp4")
+    xbmcplugin.setResolvedUrl(HANDLE, True, li)
+
+
 def mylist(api):
     items = api.queue_list()
     if not items:
@@ -364,14 +450,30 @@ def play(api, nid):
     item = api.detail(nid)
     url, how = stream_for(item)
     if not url:
-        msg = ku.localize(32110 if how == "drm" else 32111)
-        ku.notify(msg, icon=xbmcgui.NOTIFICATION_ERROR)
+        if how == "soon":
+            soon = coming_soon(item)
+            ku.notify(ku.localize(32154) % (_date(soon) if soon != "soon" else ku.localize(32150)))
+        else:
+            ku.notify(ku.localize(32111), icon=xbmcgui.NOTIFICATION_ERROR)
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
         return
-    li = video_item(item)
+    li = video_item(item, label=False)
     li.setPath(url)
     headers = "User-Agent=" + urllib.parse.quote(api.s.headers["User-Agent"])
-    if how == "hls":
+    if how == "dash-drm":
+        # Only a Widevine DASH stream: as the web player plays it -- KeyOS,
+        # with drm.php's token in a CustomData header.
+        li.setMimeType("application/dash+xml")
+        li.setContentLookup(False)
+        li.setProperty("inputstream", "inputstream.adaptive")
+        li.setProperty("inputstream.adaptive.manifest_type", "mpd")  # ignored on ISA 21+
+        li.setProperty("inputstream.adaptive.license_type", "com.widevine.alpha")
+        li.setProperty("inputstream.adaptive.license_key", "%s|%s&CustomData=%s&Content-Type=%s|R{SSM}|" % (
+            LICENSE_URL, headers, urllib.parse.quote(api.drm_customdata()),
+            urllib.parse.quote("application/octet-stream")))
+        li.setProperty("inputstream.adaptive.manifest_headers", headers)
+        li.setProperty("inputstream.adaptive.stream_headers", headers)
+    elif how == "hls":
         li.setMimeType("application/vnd.apple.mpegurl")
         li.setContentLookup(False)
         if ku.get_setting_bool("use_isa", True):
@@ -455,21 +557,31 @@ def fetch_subtitles(api, item):
                 os.remove(os.path.join(sub_dir, old))
     except Exception:
         pass
-    out, seen = [], set()
+    first = []  # one track per language; Kodi reads the lang from "<iso>.vtt"
     for code, url in tracks:
-        if code in seen:  # one track per language; Kodi reads the lang from "<iso>.vtt"
-            continue
+        if code not in [c for c, _ in first]:
+            first.append((code, url))
+    headers = dict(api.s.headers)
+
+    def fetch(track):
+        code, url = track
         path = os.path.join(sub_dir, "%s.vtt" % code)
         try:
-            r = api.s.get(url, timeout=20)
+            # Each its own request (a requests.Session is not thread-safe).
+            r = requests.get(url, headers=headers, timeout=10)
             r.raise_for_status()
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(r.text)
-            out.append(path)
-            seen.add(code)
+            # The bytes as served: WebVTT is UTF-8, but the server names no
+            # charset, so r.text would decode it as ISO-8859-1 ("Ã©").
+            with open(path, "wb") as fh:
+                fh.write(r.content)
+            return path
         except Exception as exc:
             ku.log_error("subtitle %s failed: %s" % (code, exc))
-    return out
+            return None
+
+    # All at once, so a title with many languages starts as fast as one.
+    with ThreadPoolExecutor(max_workers=min(6, len(first))) as pool:
+        return [p for p in pool.map(fetch, first) if p]
 
 
 def reset_device():
@@ -489,7 +601,7 @@ def main():
         return reset_device()
     # queue_add / queue_remove are invoked via RunPlugin (no directory handle),
     # so they must not end a directory; the rest build one under HANDLE.
-    directory = action in (None, "section", "open", "search", "mylist", "live")
+    directory = action in (None, "section", "open", "search", "mylist", "live", "popular", "similar")
     api = get_api()
     try:
         page = int(params.get("page") or 0)
@@ -503,6 +615,12 @@ def main():
             search(api, params.get("q"), page)
         elif action == "mylist":
             mylist(api)
+        elif action == "popular":
+            popular(api, page)
+        elif action == "similar":
+            similar(api, params["nid"], page)
+        elif action == "trailer":
+            play_trailer(api, params["nid"])
         elif action == "play":
             play(api, params["nid"])
         elif action == "live":
@@ -516,7 +634,7 @@ def main():
     except (FawesomeError, LiveError, Exception) as exc:  # noqa: BLE001  surface, don't crash Kodi
         ku.log_error("%s failed: %r" % (action or "root", exc))
         ku.notify(ku.localize(32113), icon=xbmcgui.NOTIFICATION_ERROR)
-        if action in ("play", "play_live"):
+        if action in ("play", "play_live", "trailer"):
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
         elif directory:
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)

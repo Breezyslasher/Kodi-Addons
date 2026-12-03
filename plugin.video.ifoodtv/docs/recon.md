@@ -38,3 +38,24 @@ E.g. *Generation Cooks* S01E02: runtime 1377, credits 1347-1377; *Mask of
 Deception*: intro 0-10, credits 5609-5730. Next episode works the same way
 (detail `show_id` -> seasons -> next): *Generation Cooks* S01E01 -> 10758284,
 checked by `tools/smoke_test.py`.
+
+## What the API offers beyond the add-on (2026-11-30)
+
+An audit of the shared web player (`tools/recon_player.py`, run on all three
+Future Today sites: Popcornflix, Fawesome, iFood.tv) against what the add-on
+calls and reads. Added:
+
+| | |
+|---|---|
+| `recipes.php?searchType=popular` | Popular (main menu); up to 1000 titles |
+| `recipes.php?searchType=similar&keys=<node_id>` | More like this (context menu); up to 100 (`nid=` answers "fail") |
+| `trailer_url` / `trailer_format` (hls, mp4) | Play trailer; on ~7% of iFood.tv / Fawesome titles, none on Popcornflix |
+| `leaving_soon`, `new_overlay`, `new_episode_overlay` | label overlays |
+| a stream field `comingsoon-<YYYY-MM-DD>` | the player's isComingSoon: "Coming soon. Stay tuned!"; shown with the date |
+| `bg_image_portrait`, `primary_genre`, `mood_tags`, `cast` ([{name, role}]) | poster, genre, tags, cast |
+| `drm.php` -> `customdata`; Widevine licence `https://wv-keyos.licensekeyserver.com/` with header `CustomData` | a title with only a Widevine DASH stream (none seen yet: every drm=1 title also has a clear HLS) |
+
+Left out: `getSuggestions.php` (type-ahead), `tp.php` (seek thumbnails),
+`applogger.php` / `vmap-create.php` (ad and view logging), `get-ip.php`,
+share links. `rating_average`, `user_rating`, `top_overlay` came back empty
+on every title read.
