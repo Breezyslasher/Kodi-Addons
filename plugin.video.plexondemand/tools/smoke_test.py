@@ -203,10 +203,12 @@ check("watchlist add + list", any(m.get("ratingKey") == rk for m in wl), len(wl)
 check("watchlist keys (Remove offered in any listing)", rk in api.watchlist_keys())
 api.action("removeFromWatchlist", rk)
 import time as _time
-for _ in range(5):  # the watchlist list can lag a removal by a moment
+# The watchlist list is eventually consistent: a removal has taken over 5 s
+# to show up (2026-11-29 run), so give it up to ~20 s before failing.
+for wait in (1, 1, 2, 2, 3, 3, 4, 4):
     if not any(m.get("ratingKey") == rk for m in api.watchlist()[0]):
         break
-    _time.sleep(1)
+    _time.sleep(wait)
 check("watchlist remove", not any(m.get("ratingKey") == rk for m in api.watchlist()[0]))
 sim = api.related(rk)
 cast = api.related(rk, "more-from-credits")
@@ -353,10 +355,18 @@ progs = [e for v in guide.values() for e in v]
 check("IPTV guide for featured channels", len(guide) == len(featured) and len(progs) > len(featured) * 5,
       "%d programmes, %.1fs" % (len(progs), _time.time() - t0))
 check("IPTV guide entries well-formed", all(e["start"] < e["stop"] and e["title"] for e in progs), progs[:1])
-first = sorted(guide[iptv.channel_id(featured[0])], key=lambda e: e["start"])
+# A single channel can have a gap in Plex's grid (issue #94: the first
+# featured channel's day started at 16:29 when the check ran at 15:51), so
+# judge the guide across the featured channels rather than one of them.
 now_iso = iptv._iso(_time.time())
-check("IPTV guide reaches ahead", first and first[0]["start"] <= now_iso and first[-1]["stop"] > iptv._iso(_time.time() + 12 * 3600),
-      first and (first[0]["start"], first[-1]["stop"]))
+ahead_iso = iptv._iso(_time.time() + 12 * 3600)
+per_channel = [sorted(v, key=lambda e: e["start"]) for v in guide.values() if v]
+covers_now = [v for v in per_channel if any(e["start"] <= now_iso < e["stop"] for e in v)]
+reaches = [v for v in per_channel if v[-1]["stop"] > ahead_iso]
+check("IPTV guide covers now on most channels", len(covers_now) >= len(per_channel) // 2,
+      "%d/%d" % (len(covers_now), len(per_channel)))
+check("IPTV guide reaches 12 h ahead on most channels", len(reaches) >= len(per_channel) // 2,
+      "%d/%d, latest %s" % (len(reaches), len(per_channel), max((v[-1]["stop"] for v in per_channel), default=None)))
 # round trip over a socket the way IPTV Manager receives it
 srv = _socket.socket()
 srv.bind(("127.0.0.1", 0))

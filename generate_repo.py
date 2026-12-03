@@ -16,6 +16,7 @@ ADDON_FOLDERS = [
     "context.plexkodiconnect.download",
     "plugin.audio.audiobookshelf",
     "plugin.video.appletv",
+    "plugin.video.netflix",
     "script.akl.heroic",
     "script.webhook.runner",
     "service.watchparty",
@@ -23,8 +24,14 @@ ADDON_FOLDERS = [
     "plugin.video.starz",
     "plugin.video.fawesome",
     "plugin.video.ifoodtv",
+    "plugin.video.popcornflix",
+    "plugin.video.aswim",
+    "plugin.video.shoutfactorytv",
+    "plugin.video.nasa",
+    "plugin.video.redbull.tv",
     "script.module.skipbuttons",
-    "plugin.program.steamlink"
+    "plugin.program.steamlink",
+    "plugin.video.frndlytv"
 ]
 
 def get_addon_xml_content(folder):

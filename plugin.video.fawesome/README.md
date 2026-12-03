@@ -46,8 +46,9 @@ makes; see [docs/recon.md](docs/recon.md). A daily check on GitHub (`Fawesome` i
 when one changes.
 
 Development: the cloud dev container cannot reach fawesome.tv, so
-`.github/workflows/fawesome-recon.yml` runs the recon scripts and
-`tools/smoke_test.py` on GitHub's runners and commits the results to
-`docs/recon/`.
+`.github/workflows/fawesome-recon.yml` runs the recon scripts on GitHub's
+runners, and the endpoint checks (`.github/workflows/endpoint-checks.yml`, via
+`tools/check_endpoints.py`) run the spec, `tools/smoke_test.py` and the
+offline Skip Buttons service test on every change and daily.
 
 Not affiliated with or endorsed by Future Today Inc.

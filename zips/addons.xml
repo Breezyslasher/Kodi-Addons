@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="repository.breezyslasher" name="Breezyslasher Repository" version="2026.11.29" provider-name="Breezyslasher">
+<addon id="repository.breezyslasher" name="Breezyslasher Repository" version="2026.11.30" provider-name="Breezyslasher">
     <requires>
         <import addon="xbmc.addon" version="12.0.0"/>
     </requires>
@@ -1107,6 +1107,135 @@ Features:
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.netflix" name="Netflix" version="2026.12.1" provider-name="libdev, jojo, asciidisco, caphm, castagnait">
+  <requires>
+    <import addon="xbmc.python" version="3.0.0"/>
+    <import addon="script.module.addon.signals" version="0.0.6+matrix.1"/>
+    <import addon="script.module.inputstreamhelper" version="0.5.0+matrix.1"/>
+    <import addon="script.module.pycryptodome" version="3.4.3"/>
+    <import addon="script.module.requests"/>
+    <import addon="script.module.myconnpy" version="8.0.18+matrix.1"/> <!--MySQL Connector/Python-->
+    <import addon="script.module.skipbuttons" version="1.0.2"/>
+  </requires>
+  <extension point="xbmc.python.pluginsource" library="addon.py">
+    <provides>video</provides>
+  </extension>
+  <extension point="xbmc.service" library="service.py"/>
+  <extension point="xbmc.addon.metadata">
+    <reuselanguageinvoker>true</reuselanguageinvoker>
+    <summary lang="cs_CZ">Netflix</summary>
+    <description lang="cs_CZ">Plugin pro sledování filmů, seriálů online z Netflixu</description>
+    <disclaimer lang="cs_CZ">Použití tohoto doplňku nemusí být ve vaší zemi pobytu legální - před instalací dbejte na vaše zákony.</disclaimer>
+    <summary lang="de_DE">Netflix</summary>
+    <description lang="de_DE">Addon für Netflix VOD-Dienste</description>
+    <disclaimer lang="de_DE">Möglicherweise ist die Verwendung dieses Addons in Ihrem Land illegal, Sie sollten dies unbedingt vor der Installation überprüfen.</disclaimer>
+    <summary lang="en_GB">Netflix</summary>
+    <description lang="en_GB">Netflix VOD Services Add-on</description>
+    <disclaimer lang="en_GB">The use of this add-on may not be legal in your country of residence - please check with your local laws before installing.</disclaimer>
+    <summary lang="el_GR">Νέτφλιξ</summary>
+    <description lang="el_GR">Πρόσθετο υπηρεσιών κατά παραγγελία του Νέτφλιξ</description>
+    <disclaimer lang="el_GR">Η χρήση αυτού του προσθέτου μπορεί να μην είναι νόμιμη στην χώρα που κατοικείτε - παρακαλώ ελέγξτε τους τοπικούς νόμους πριν την εγκατάσταση.</disclaimer>
+    <summary lang="nl_NL">Netflix</summary>
+    <description lang="nl_NL">Bekijk Netflix films en tvprogramma's in Kodi.</description>
+    <disclaimer lang="nl_NL">Sommige delen van deze add-on zijn mogelijk onwettig in jouw land - raadpleeg de lokale wetgeving alvorens deze add-on te installeren.</disclaimer>
+    <summary lang="ja_JP">Netflix</summary>
+    <description lang="ja_JP">Netflix VOD サービスアドオン</description>
+    <disclaimer lang="ja_JP">一部の国では、このアドオンを使用するのが不法でありますので、設置する前に必ず関連法律を確認してください</disclaimer>
+    <summary lang="ko_KR">Netflix</summary>
+    <description lang="ko_KR">Netflix VOD 서비스애드온</description>
+    <disclaimer lang="ko_KR">일부 국가에서는 이 애드온을 사용하는 것이 불법일 수도 있으니, 설치하기전 관련 법을 확인하기 바랍니다.</disclaimer>
+    <description lang="it_IT">Netflix Add-on servizi VOD</description>
+    <disclaimer lang="it_IT">L'utilizzo di questo add-on potrebbe non essere legale nel vostro paese di residenza - si prega di verificare le leggi in vigore prima dell'installazione.</disclaimer>
+    <summary lang="es_ES">Netflix</summary>
+    <description lang="es_ES">Complemento para los Servicios VOD de Netflix</description>
+    <disclaimer lang="es_ES">El uso de este complemento puede no ser legal en su país de residencia - Por favor, consulte las leyes locales antes de instalarlo.</disclaimer>
+    <summary lang="hu_HU">Netflix</summary>
+    <description lang="hu_HU">Netflix VOD kiegészítő a Kodihoz</description>
+    <disclaimer lang="hu_HU">Előfordulhat, hogy a kiegészítő használata nem törvényes az Ön országában - telepítés előtt tájékozódjon a helyi törvényekről</disclaimer>
+    <summary lang="pt_BR">Netflix</summary>
+    <description lang="pt_BR">Add-on para os serviços VOD do Netflix</description>
+    <disclaimer lang="pt_BR">O uso deste addon pode não ser legal no seu país de residência - por favor, verifique as suas leis locais antes de instalar.</disclaimer>
+    <summary lang="tr_TR">Netflix</summary>
+    <description lang="tr_TR">Netflix VOD Hizmetleri Eklentisi</description>
+    <disclaimer lang="tr_TR">Bu eklentinin bazı bölümleri ikamet ettiğiniz ülkede yasal olmayabilir - lütfen yüklemeden önce yerel yasalarınıza bakın.</disclaimer>
+    <summary lang="ro_RO">Netflix</summary>
+    <description lang="ro_RO">Add-on pentru servicii video la cerere Netflix</description>
+    <disclaimer lang="ro_RO">Utilizarea acestui add-on ar putea fi ilegală în țara în care locuiți - vă rugăm să verificați legile locale înainte de instalare.</disclaimer>
+    <summary lang="sv_SE">Netflix</summary>
+    <description lang="sv_SE">Netflix VOD Service-tillägg</description>
+    <disclaimer lang="sv_SE">Användandet av detta tillägg kanske inte är lagligt i ditt hemland - kontrollera med dina lokala lagar innan du installerar.</disclaimer>
+    <summary lang="zh_CN">Netflix</summary>
+    <description lang="zh_CN">Netflix VOD服务附加组件</description>
+    <disclaimer lang="zh_CN">此附加组件在您的居住国可能不合法-请在安装前与您当地的法律核对。</disclaimer>
+    <summary lang="fr_FR">Netflix</summary>
+    <description lang="fr_FR">Extension Netflix SVoD</description>
+    <disclaimer lang="fr_FR">L'utilisation de cette extension n'est peut-être pas légale dans votre pays de résidence - renseignez-vous avant de l'installer</disclaimer>
+    <summary lang="pl_PL">Netflix</summary>
+    <description lang="pl_PL">Wtyczka dla usług VOD serwisu Netflix</description>
+    <disclaimer lang="pl_PL">Korzystanie z tego dodatku może być niezgodne z prawem w twoim kraju zamieszkania - przed zainstalowaniem zapoznaj się z lokalnymi przepisami.</disclaimer>
+    <summary lang="he_IL">Netflix</summary>
+    <description lang="he_IL">תוסף VOD לשירות של Netflix</description>
+    <disclaimer lang="he_IL">השימוש בתוסף זה עלול להיות לא חוקי במדינת מגוריך - אנא בדוק את החוק ברשות המקומית לפני ההתקנה</disclaimer>
+    <summary lang="zh_TW">Netflix</summary>
+    <description lang="zh_TW">Netflix VOD服務套件</description>
+    <disclaimer lang="zh_TW">在您居住的國家使用此套件可能並不合法 - 請在安裝前與您當地的法律核對</disclaimer>
+	  <assets>
+      <icon>resources/media/icon.png</icon>
+      <fanart>resources/media/fanart.jpg</fanart>
+      <screenshot>resources/media/screenshot-01.jpg</screenshot>
+      <screenshot>resources/media/screenshot-02.jpg</screenshot>
+      <screenshot>resources/media/screenshot-03.jpg</screenshot>
+      <screenshot>resources/media/screenshot-04.jpg</screenshot>
+      <screenshot>resources/media/screenshot-05.jpg</screenshot>
+    </assets>
+    <language>en cs de es fr he hr hu it ja ko nl pl pt ro sv tr zh</language>
+    <platform>all</platform>
+    <license>MIT</license>
+    <website>https://www.netflix.com</website>
+    <email></email>
+    <forum>https://forum.kodi.tv/showthread.php?tid=329767</forum>
+    <source>https://github.com/CastagnaIT/plugin.video.netflix</source>
+    <news>v2026.12.1 (2026-12-01)
+- Fix login with E-Mail/Password, the sign in is confirmed with the code sent by Netflix
+- Update the website GraphQL calls to the current persisted queries (rows, search, details, episodes, my list, reminders, ratings)
+- Update the sign in and identity check calls to the current website ids
+- Read the GraphQL ids from the website scripts, so a new website build does not break them
+- Show the plot, year and cast of the titles of Continue Watching
+- Present a current Chrome version to the website, My List sends the unified id, search reads the rows of results too
+- The old API falls back to the newer requests for any refused path, not only 404
+- Home rows: a row is listed once, and Continue Watching / My List / Top Picks are not repeated when the main menu shows them
+- Genres, TV shows, movies, sub-genres, New &amp; Popular, My List and the lists by id are read through GraphQL like the website, the previous API stays as fallback
+- The info of the titles (plot, cast, genres, year, maturity), the profiles, New releases / Current titles / Most viewed are read through GraphQL first too
+- New menus: Notifications (the titles of the website bell) and Popular searches
+- Up Next and the watched threshold get the start of the credits from the website player data when the metadata has none
+- Opening a home row does not download the home page again, a row is read in bigger pages
+- Skip recap, Skip intro and Next episode buttons of script.module.skipbuttons, with the times Netflix gives
+- Faster lists: a title that needs its poster costs one request again, the info of a long row is read 10 titles at time
+- The posters of the rows, genres, search and Continue Watching come with the rows (GraphQL), no request per title for them
+- The main menu, the playback data, the lists by id and the My List of the library sync go through GraphQL first; the playback sends the track id of the row like the website; faster search
+- The playback and library metadata (seasons, episodes, skip markers, credits) come from the player metadata of the website (GraphQL)
+- The episode lists read the player metadata (GraphQL, cached) in place of /metadata
+- New menu: Viewing history; the parental control is saved through GraphQL; the posters of the search come with it
+- The posters of Notifications, Viewing history, the similar titles, the lists by id and the info come from GraphQL (the portrait title art), one request a list
+- The start of a playback no longer asks the old LoCo API for Continue Watching; removing a title from it checks the GraphQL list; the info dialog gets the trailer and the cast from GraphQL without /metadata
+- All the posters missing from a list (rows, Continue Watching, search, genres) come from GraphQL in one request a list, /metadata only for a title left without one
+- Fixes found in other forks and pull requests: the database works per thread (errors when several requests write at once), seasons with more than 50 episodes are complete, a stale widget menu shows a message, the service stops without waiting, Chrome 155 user agent, 40s IPC timeout, Top Picks under its other name, My List marks in search, the list refreshes after a My List change, the DRM pre-init on Android too (HD ladder, PR 1811), tolerant playback event data
+- ARM64 (aarch64): with the native Linux Widevine of InputStream Helper 0.8.6 the add-on presents itself as Linux, not Chrome OS, and renews the ESN when the user agent changes (fix of rysson, #1804)
+- The authURL of the old API requests is URL-encoded like the website does, a token with + / = was misread by the server (#1795)
+- A login cookie without expiry (some auth keys) no longer crashes the login check (#1786)
+- The old API backup requests ask only what Netflix still answers: the retired image paths (refused with 404) and the fields it no longer gives are left out, the images come with itemSummary (as upstream wip)
+- Search by genre id: the name of the genre comes from the genre page of the website (GraphQL), the old API is the backup
+- Viewing history and the lists by id: the titles are asked 25 at time, a batch Netflix refuses is split so one title no longer empties the whole list
+- Fix the crash "list index out of range" of the lists of matrix.117 (the art of the items)
+- Faster lists: plot, year, rating and runtime come 25 titles a request (VideoDetailsModalSimilars) in place of one request a title; the cast (one title a request) is loaded as before (setting "Load the cast in the lists", on by default) and remembered once loaded
+- Continue Watching and Top Picks reuse the home page read in the last 2 minutes, their titles are still asked fresh
+- A title not yet released (Coming This Week / Next Week) is not sent to the player: Netflix refused it with an MSL error, now its date is shown ("Coming December 8") and "Remind me" is offered
+v1.23.5 (2025-08-24)
+- Fix esn error on login due to website changes
+- Fix Nonetype error on startup due to website changes
+    </news>
+  </extension>
+</addon>
 <addon id="script.akl.heroic" name="Heroic Games Launcher plugin for AKL" version="2026.8.12.7" provider-name="Breezyslasher">
   <requires>
       <import addon="xbmc.python" version="3.0.0"/>
@@ -2030,6 +2159,30 @@ Features:
 - Profiles, parental controls with the PIN asked at play time, and device management</news>
 	</extension>
 </addon>
+<addon id="script.module.skipbuttons" name="Skip Buttons" version="1.0.2" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.0"/>
+	</requires>
+	<extension point="xbmc.python.module" library="lib"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Skip recap, Skip intro and Next episode buttons for video add-ons</summary>
+		<description lang="en_GB">A shared module for video add-ons: shows Skip recap and Skip intro buttons over the video while those parts play, and at the credits a Next episode countdown with Watch credits. The add-on supplies the times (for example from its service's metadata). Used by the Starz add-on.</description>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<news>v1.0.2
+- Paused video: the Next episode countdown and the Skip buttons wait instead of running on
+
+v1.0.1
+- A click or tap anywhere but the buttons dismisses the pop-up
+
+v1.0.0
+- First release: Skip recap, Skip intro, Next episode countdown and Watch credits</news>
+		<assets>
+			<icon>icon.png</icon>
+		</assets>
+	</extension>
+</addon>
 <addon id="script.module.skipbuttons" name="Skip Buttons" version="1.0.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
@@ -2041,23 +2194,18 @@ Features:
 		<platform>all</platform>
 		<license>GPL-3.0-or-later</license>
 		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
-		<news>v1.0.1
-- A click or tap anywhere but the buttons dismisses the pop-up
-
-v1.0.0
-- First release: Skip recap, Skip intro, Next episode countdown and Watch credits</news>
 		<assets>
 			<icon>icon.png</icon>
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.11.20.12" provider-name="Breezyslasher">
+<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.11.24" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
 		<import addon="inputstream.adaptive" version="21.0.0"/>
 		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
-		<import addon="script.module.skipbuttons" version="1.0.1"/>
+		<import addon="script.module.skipbuttons" version="1.0.2"/>
 	</requires>
 	<extension point="xbmc.python.pluginsource" library="default.py">
 		<provides>video</provides>
@@ -2082,7 +2230,16 @@ Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>v2026.11.20.12
+		<news>v2026.11.24
+- A title whose playback never started is no longer reported to Plex (or counted down) when the next, unrelated video plays
+- Pausing at the credits pauses the Next episode countdown (Skip Buttons 1.0.2)
+- Paused playback is reported to Plex as paused
+- No connection: an error message instead of a broken menu
+- A revoked Plex sign-in falls back to anonymous with a notice instead of failing every call
+- Android on Kodi 21: Widevine titles ask for the secure decoder the way InputStream Adaptive 21 expects
+- Live TV: a channel without an id no longer breaks IPTV Manager
+
+v2026.11.20.12
 - Live TV channels are never marked as watched (no resume prompt either)
 - What's on later: a channel's context menu lists the next 24 hours
 
@@ -2163,6 +2320,39 @@ v2026.11.19
 - Continue Watching, resume points and watched marks shared with Plex
 - Subtitles on DRM titles too; trailers from the context menu
 - Next episode countdown at the credits (Skip Buttons), autoplay setting</news>
+	</extension>
+</addon>
+<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.11.20.12" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="21.0.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+		<import addon="script.module.skipbuttons" version="1.0.1"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Plex's free, ad-supported Movies &amp; Shows and Live TV (unofficial)</summary>
+		<description lang="en_GB">Browse and play the free on-demand movies and TV shows Plex streams from its own cloud. No Plex Media Server and no account needed; signing in with plex.tv/link is optional and only syncs watch progress to your Plex account.
+
+Live TV: Plex's free live channels (about 700 in the US) by genre, with what's on now and next, and in Kodi's TV guide through IPTV Manager (optional).
+
+Clear titles play as HLS; Widevine-protected titles play as DASH through InputStream Adaptive (SD on most L3 devices).
+
+The catalogue is region-limited (mainly the US). Plex refuses some titles from VPN or datacenter addresses. This add-on does not play Plex's ads. Rentals and purchases made on Plex's own apps or site play here once you sign in; renting is not possible from Kodi.
+
+Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
+		<disclaimer lang="en_GB">Unofficial client. Plex is a trademark of Plex, Inc. Content availability is decided by Plex and its licensors.</disclaimer>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.fawesome" name="Fawesome" version="2026.11.29" provider-name="Breezyslasher">
@@ -2367,6 +2557,312 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.popcornflix" name="Popcornflix" version="2026.11.29" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="script.module.skipbuttons" version="1.0.1"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free movies and TV shows from Popcornflix (unofficial)</summary>
+		<description lang="en_GB">Browse and play Popcornflix's free catalogue of movies and TV shows: Home, Movies and TV shows, with their rows, shows by season, search and My List. Skip intro and a Next episode countdown from Popcornflix's own intro and credits times, and subtitles where Popcornflix has them. Streams are plain HLS played through InputStream Adaptive; no DRM module is needed.
+
+No account or sign-up -- the service has none. Popcornflix now runs on Future Today's platform (the same one as Fawesome); this add-on uses its undocumented website API and may need updating when the site changes.
+
+Known gaps: the service is ad-supported and its web player requests ads separately from the video (client-side VMAP). This add-on plays the programme stream only and does not insert those ads. It is US-centric; the catalogue may differ or be unavailable elsewhere.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Future Today Inc. Popcornflix is a trademark of Future Today Inc.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>
+2026.11.29 - Working again
+- Rebuilt for the new popcornflix.com. The site moved off the unreel.me API
+  that version 7.0.0 (from the Kodi repository) used -- every one of its calls
+  now answers 404 -- onto Future Today's platform, the same one as Fawesome.
+- Home, Movies and TV shows with their rows, shows by season, search, My List,
+  subtitles (English, plus French and others where available), Skip intro and
+  a Next episode countdown.
+- Plays clear HLS through InputStream Adaptive; no t1mlib dependency.
+- Restart Kodi once after installing so the background service starts.
+		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.aswim" name="Adult Swim" version="2026.11.30" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free Adult Swim episodes and the 24/7 live streams (unofficial)</summary>
+		<description lang="en_GB">Browse Adult Swim's shows and play the episodes it offers free on adultswim.com, plus its 24/7 live marathon streams (Rick and Morty, Aqua Teen Hunger Force, The Venture Bros., Robot Chicken, Samurai Jack and more). Streams are AES-128 HLS through InputStream Adaptive; no DRM module is needed.
+
+Without an account the free episodes are listed. Sign in with your TV provider (YouTube TV, DIRECTV, Xfinity, Spectrum and about 400 more) from the main menu to unlock the rest: Kodi shows a QR code, you scan it with your phone and sign in there, so no password is typed into Kodi. Adult Swim's site is US-only.
+
+This add-on uses Adult Swim's undocumented website API and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Adult Swim or Warner Bros. Discovery.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>
+2026.11.30 - TV provider sign-in
+- New: Sign in with your TV provider (main menu): pick yours (YouTube TV,
+  DIRECTV, Xfinity, Spectrum and about 400 more), scan the QR code Kodi
+  shows and sign in on your phone. Signed in, every episode is listed and
+  locked ones play. No password is typed into Kodi.
+- A provider account without Adult Swim says so.
+2026.11.29 - Working again
+- Rebuilt for the current adultswim.com. Version 4.0.0 (from the Kodi
+  repository) asked for "//videos", which now 404s, and played stream URLs
+  on turner.com hosts that no longer exist. Playback now follows the
+  website's own player: NGTV media, a CDN token, then AES-128 HLS.
+- New: the 24/7 live streams.
+- No t1mlib dependency.
+		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.aswim" name="Adult Swim" version="2026.11.29.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free Adult Swim episodes and the 24/7 live streams (unofficial)</summary>
+		<description lang="en_GB">Browse Adult Swim's shows and play the episodes it offers free on adultswim.com, plus its 24/7 live marathon streams (Rick and Morty, Aqua Teen Hunger Force, The Venture Bros., Robot Chicken, Samurai Jack and more). Streams are AES-128 HLS through InputStream Adaptive; no DRM module is needed.
+
+Only the free episodes are listed: the rest of the catalogue needs a TV provider login, which this add-on does not do. Adult Swim's site is US-only.
+
+This add-on uses Adult Swim's undocumented website API and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Adult Swim or Warner Bros. Discovery.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+	</extension>
+</addon>
+<addon id="plugin.video.aswim" name="Adult Swim" version="2026.11.29" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free Adult Swim episodes and the 24/7 live streams (unofficial)</summary>
+		<description lang="en_GB">Browse Adult Swim's shows and play the episodes it offers free on adultswim.com, plus its 24/7 live marathon streams (Rick and Morty, Aqua Teen Hunger Force, The Venture Bros., Robot Chicken, Samurai Jack and more). Streams are AES-128 HLS through InputStream Adaptive; no DRM module is needed.
+
+Only the free episodes are listed: the rest of the catalogue needs a TV provider login, which this add-on does not do. Adult Swim's site is US-only.
+
+This add-on uses Adult Swim's undocumented website API and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Adult Swim or Warner Bros. Discovery.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+	</extension>
+</addon>
+<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.11.30" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Shout! TV (formerly Shout! Factory TV): cult films, classic TV and live channels (unofficial)</summary>
+		<description lang="en_GB">Browse and play Shout! TV's catalogue -- films and TV shows by row and genre, shows by season, and its live channels, also in Kodi's TV guide through IPTV Manager. Streams are clear HLS through InputStream Adaptive, with subtitles; no DRM module is needed.
+
+Shout! TV's free, ad-supported tier needs a free account: enter its email and password in the add-on settings (sign up at watch.shout-tv.com). A paid account works too.
+
+This add-on uses Shout! TV's undocumented web API and may need updating when the service changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Shout! Studios or Endeavor Streaming.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>
+2026.11.30 - Working again
+- Rebuilt for Shout! TV. Version 4.0.1 (from the Kodi repository) crashed
+  on start on Kodi 20+ (it used a Python function removed in 3.9), and the
+  site pages and Zype stream it scraped are gone: shoutfactorytv.com now
+  redirects to watch.shout-tv.com, on Endeavor's DICE platform.
+- Home rows, film and TV genres, shows by season, live channels (also in
+  Kodi's TV guide through IPTV Manager), subtitles.
+- Search: everything, films and episodes, shows, or live channels.
+- Resume from your Shout! TV position, a History folder, and progress sync:
+  what you watch in Kodi updates your position on the website and apps.
+- My List: your Shout! TV lists, Add to / Remove from My List in context
+  menus, and New / Rename / Delete list.
+- Next episode plays automatically (setting, on by default).
+- Titles your account cannot play (paid tier) are hidden by default.
+- Needs a free Shout! TV account (settings); a wrong email or password
+  says so.
+		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.nasa" name="NASA+" version="2026.11.30" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">NASA+: NASA's free live TV and on-demand videos</summary>
+		<description lang="en_GB">NASA+ in Kodi: the 24/7 NASA+ channel and live events (launches, dockings, spacewalks), with what is coming up, and NASA's on-demand library -- latest videos, series, topics and search. Free, no account, no ads. Streams are clear HLS, played by Kodi's own player; no DRM module is needed.
+
+NASA's YouTube channels are listed too (they play through the YouTube add-on).
+
+This add-on reads NASA+'s public website API (plus.nasa.gov) and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by NASA. NASA content is generally not subject to copyright in the United States.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-only</license>
+		<website>https://plus.nasa.gov/</website>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>icon.png</icon>
+			<fanart>fanart.jpg</fanart>
+		</assets>
+		<news>
+2026.11.30 (.1) - No IPTV Manager
+- The TV-guide channels are gone: NASA publishes no schedule for the 24/7
+  NASA+ channel and few events ahead, so the guide rows were empty. The
+  Live folder has the channel, what is on now and what is coming up.
+2026.11.30 - Working again, on NASA+
+- Rebuilt on NASA+ (plus.nasa.gov). Version 3.0.3 (from the Kodi
+  repository) only wrapped YouTube: its live streams were five fixed
+  YouTube videos from 2022 (some now gone), and it needed xbmcswift2.
+- Live: the 24/7 NASA+ channel and NASA's live events, with upcoming
+  events and their start times.
+- On demand: latest videos, series, topics and search, played directly
+  from NASA's servers (no YouTube add-on needed).
+- NASA's YouTube channels are still listed.
+		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.11.30" provider-name="piejanssens, Breezyslasher">
+  <requires>
+    <import addon="script.module.dateutil" version="2.8.0"/>
+    <import addon="script.module.routing" version="0.2.0"/>
+    <import addon="xbmc.python" version="3.0.0"/>
+  </requires>
+  <extension point="xbmc.python.pluginsource" library="resources/lib/addon_entry.py">
+    <provides>video</provides>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Watch Red Bull TV, live and on demand.</summary>
+    <description lang="en_GB">Red Bull TV gives you front-row access to live events, the best inaction sports, new music and entertainment, and thrilling videos from world adventurers.</description>
+    <disclaimer lang="en_GB">This add-on is not endorsed by Red Bull GmbH and is provided 'as is' without any warranty of any kind.</disclaimer>
+    <summary lang="nl_NL">Bekijk Red Bull TV, live en op aanvraag.</summary>
+    <description lang="nl_NL">Red Bull TV geeft je toegang vanop de eerste rij voor live evenementen, de beste actie sporten, muziek en entertainment, en spannende videos van avonturiers.</description>
+    <disclaimer lang="nl_NL">Deze add-on wordt niet herkend door Red Bull GmbH en wordt zonder enige garantie van welke aard dan ook aangeboden.</disclaimer>
+    <license>GPL-2.0-only</license>
+    <forum>https://forum.kodi.tv/showthread.php?tid=355054</forum>
+    <website>http://www.redbull.tv/</website>
+    <platform>all</platform>
+    <source>https://github.com/add-ons/plugin.video.redbull.tv</source>
+    <assets>
+      <icon>resources/media/icon.png</icon>
+      <fanart>resources/media/fanart.jpg</fanart>
+      <screenshot>resources/media/screenshot01.jpg</screenshot>
+      <screenshot>resources/media/screenshot02.jpg</screenshot>
+      <screenshot>resources/media/screenshot03.jpg</screenshot>
+      <screenshot>resources/media/screenshot04.jpg</screenshot>
+    </assets>
+    <news>
+2026.11.30 (.1)
+- Live TV is now a folder of all nine 24/7 channels: World of Red Bull,
+  Padel, Bike, Adventure, Motorsports, Surfing, Skateboarding, Winter and
+  Action Reel.
+- Shows, Films and Calendar in the main menu.
+- Search shows every kind of result (Videos, Films, Shows, Events), not
+  just the top results.
+- Sign in with your Red Bull account: with your email (Red Bull emails a
+  code to type in) or with your phone (QR code / activation code). No
+  password in Kodi.
+- Signed in: My List and Continue watching, as on redbull.tv; Add to /
+  Remove from My List in the context menu; resume where you left off;
+  progress is saved to your account as you watch.
+- A film plays on select (Trailer &amp; related in the context menu); a show
+  opens on its episodes or seasons (Related in the context menu).
+- Lists longer than 20 have a Next page.
+
+2026.11.30
+- Works on Kodi 20 and 21 again: logging used xbmc.LOGNOTICE (gone since
+  Kodi 19), which stopped every playback, and the profile path used
+  xbmc.translatePath (gone since Kodi 20).
+- Collections Red Bull still lists but no longer serves say 'No Results'
+  instead of 'Error getting data'.
+- Lists show an event's status: LIVE, or UPCOMING with the start time
+  (selecting an upcoming event says when it starts; this used to crash).
+- Episodes carry show, season and episode; films and videos their year
+  and age rating.
+
+v3.2.2
+- Fix EPG loading
+- Support for Python 3.9
+- Allow installing IPTV Manager from the add-on settings 
+
+v3.2.1
+- Fix OK dialog
+- Catch missing EPG time markers
+
+v3.2.0
+- Support VOD playback from EPG via context menu
+- Add YouTube integration (requires YouTube add-on)
+- Improve channel listing
+- New add-on icon
+
+v3.1.0
+- IPTV Manager support
+
+v3.0.0
+- Harder, Better, Faster, Stronger
+    </news>
+    <reuselanguageinvoker>true</reuselanguageinvoker>
+  </extension>
+</addon>
 <addon id="plugin.program.steamlink" name="Steamlink" version="0.2.2" provider-name="meekys, Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
@@ -2454,5 +2950,394 @@ v0.0.1
             <screenshot>resources/screenshot.png</screenshot>
         </assets>
     </extension>
+</addon>
+<addon id="plugin.video.frndlytv" name="Friendly TV" version="2026.11.29" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.0"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.3.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Friendly TV live channels, guide and on-demand for Kodi</summary>
+		<description lang="en_GB">Watch the live channel lineup, the programme guide and the on-demand catalogue from your own Friendly TV subscription, playing back through InputStream Adaptive with Widevine DRM.
+
+Friendly TV runs on Revlet, and this addon speaks the same private endpoints as the web player at watch.frndlytv.com. Sign in with the email address and password you already use.
+
+Features:
+* Live TV: every channel in your lineup, each showing what is on right now
+* Guide: a day of schedule per channel
+* Search across the channel lineup and the next twelve hours of guide
+* Record an episode or a whole series, and stop or delete a recording
+* The service's own Home, Movies, TV and My Stuff pages
+* Widevine playback through InputStream Adaptive, with no licence proxy -- Friendly TV's licence server speaks raw Widevine, so Kodi talks to it directly
+* Concurrent-stream slots are released when playback stops, so the account does not lock itself out
+* Optional IPTV Manager integration, putting the lineup and guide in Kodi's own TV section
+
+Your subscription, your account, your lineup. Nothing is proxied through a third party.</description>
+		<disclaimer lang="en_GB">Not affiliated with or endorsed by Friendly Technologies or Frndly TV. This addon uses private, undocumented endpoints; use it with your own subscription.</disclaimer>
+		<language></language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.png</fanart>
+		</assets>
+		<news>
+2026.11.29
+- The stream keepalive, which was the biggest gap in the protocol notes. The
+  service now posts the play's poll key to stream/poll on the interval the
+  stream itself names (180000 ms in every capture), so a long unattended play
+  is no longer at risk of being reaped server-side. Caught at last in a
+  mid-playback capture; it had never appeared in an early one because the
+  player chunk that sends it was not loaded.
+- Autoplay the next episode. When an on-demand title reaches its end, the
+  add-on asks the service what follows it -- the same v2/next/videos call the
+  web player makes during playback -- and plays that. Only on a real ending:
+  stopping it yourself stops there. Never for live. Turn it off with "Play the
+  next episode automatically".
+- The stream slot is released before the next episode starts, which is the
+  whole reason the background service exists.
+
+2026.9.1 - First release
+- Recording works from a film or a show, Coming Soon films included, and can
+  be stopped again. Neither is recorded through the form mechanism: their
+  pages post the title's own path to a call of its own, which is why a film
+  that has not aired yet -- and so has no airing to record and nothing to
+  play -- can still be recorded. Which verb a title offers comes from the
+  card, so nothing offers to stop a recording that was never started. Guide
+  airings keep the form, where the choice between this episode and the whole
+  series is asked.
+- Recording is offered on every film and show, not only the ones showing on a
+  channel. A plain catalogue title's card says nothing about recording -- 4804
+  of the 5386 captured title cards carry none of those fields -- but its page
+  draws a Record button all the same, so the entry is there where the service
+  puts it.
+  A title recorded from Kodi can be stopped from Kodi: the listing comes back
+  from the service unchanged after recording -- a plain catalogue card has no
+  recorded flag to grow -- so the addon notes what it recorded and offers Stop
+  on it. What the service says still wins wherever it says anything.
+- Listings look up details for 100 titles rather than 40, and the setting goes
+  to 200.
+- The guide has a second way in: "What's on at...", which lists the half
+  hours, and each one lists every channel and what it is showing then. The
+  web guide is a grid and a Kodi listing cannot be, but both of the grid's
+  axes are now reachable.
+- A guide row's "On Now" badge no longer follows the programme into the
+  player: the markup was being passed along in the url, so it reached the
+  player as part of the title.
+- The log line describing the box no longer reads "on Busy", which is what
+  Kodi answers with while an info label is not ready.
+- The guide marks what is on now. A schedule row carries no badge -- the
+  guide endpoint sends a title and two times and nothing else -- but the times
+  say which one the channel is showing, and a listing card of the same
+  programme is badged "On Now" by the service, so the row says it in the same
+  words and the same colour.
+- Reaching a film through its own page no longer loses the menu that reaching
+  it through a row gives: "Search the cast...", "More like this" and "Up next"
+  are all there beside the favourite verb.
+- The main menu is ordered and illustrated. Home leads, then the things to
+  watch, then the ways to find something, then the account -- rather than the
+  order the web player's navigation bar happens to use, where Home comes
+  after Search. Each entry carries an icon, so the menu reads as a menu
+  instead of a column of identical folders, and a page the service adds later
+  still appears, after the ones named here.
+- "Up next" on anything that plays, which is the same question the web player
+  asks the service during playback: what follows this.
+- The addon asks where Friendly TV's APIs are rather than assuming. The web
+  player fetches a small file naming them before it does anything else, one
+  block per kind of client, and those blocks are not identical -- Roku's
+  search and Android's whole API live elsewhere. Reading it means a host that
+  moves is followed rather than fatal. It is cached for a day, falls back per
+  entry to the address built in, and refuses anything that is not an https
+  address, so a file that is missing, broken or hostile cannot send the addon
+  anywhere.
+- Signing in works again. Friendly TV asks which device is asking, the addon
+  answered with the number an early capture used, and the service has since
+  started refusing that one outright -- an empty HTTP 403, which surfaced as
+  "issued no session id" and left no way in. A capture of a browser signing in
+  from scratch names the number it uses now, which is the same one the addon
+  already sends when it asks for a stream.
+- Signed out, the menu offers signing in and nothing else. Live TV, the guide,
+  search and the rest need an account, and listing them was offering folders
+  that could only fail.
+- Sign in and sign out no longer end in "Error getting plugin://". They are
+  listed as folders, so Kodi calls them expecting a listing, and telling it
+  there was none is exactly what that message reports. Both now draw the menu
+  over the one being looked at, which after signing in is what is wanted
+  anyway. A guide row for something not yet on the air was the same shape and
+  is fixed with it.
+- A row opens in full rather than at whatever the page embedded. Every row
+  names where the rest of it lives, in one of two shapes, and the addon
+  follows the one the service's own page endpoint opens. The other is a
+  carousel, which no capture ever asks for on its own, so it is left alone
+  rather than guessed at.
+- A Coming Soon title says when it airs, and on which channel. The card
+  carries it, worded by the service and in its timezone, so a badge that
+  raised the obvious question now answers it. The field it lives in holds a
+  bare id on most other cards, so it is read only where it is shaped like a
+  date, and one card that puts it somewhere else entirely is read too.
+- A listing no longer fails on a row that is not shaped like a row. The
+  service's "data" list is general purpose and not everything in it is a
+  pane.
+- A Coming Soon title is no longer offered to the player. The service lists
+  these and then refuses them, so Kodi was trying, failing, and logging
+  "skipping unplayable item" once per attempt -- and a season of them takes
+  several tries to find one that plays. They still appear in their place in
+  the season, badged, and selecting one says what it is.
+- Stopping a video says so properly. Friendly TV has an event for it and no
+  capture had ever caught one, so the addon sent a final position instead
+  rather than invent a code; leaving a video with the back button turns out
+  to send it, with the player back to idle and the position it reached.
+- Badges are actually visible now. They were being written into the row's
+  label and then painted over: Kodi draws the info tag's title on top of the
+  label it was given, and for an episode the addon set that title a second
+  time from the episode's own name. So every badge computed on a season of
+  episodes -- which is where "Coming Soon" lives -- was correct, written, and
+  never seen.
+- A Trending folder, holding the three carousels the service's own search
+  screen opens with: Trending Movies, Trending TV Shows and Trending Searches,
+  twenty-five titles apiece. Their names and descriptions are the service's,
+  not ones invented here.
+- Add-Ons is a top-level folder now rather than one row of Home. It was being
+  skipped from the menu the service itself provides, which left it reachable
+  only by scrolling Home; it is a page like any other, so it sits with Movies
+  and TV, and the row that duplicated it is off Home.
+- A badge stays on the row it decorates. It was going into the url as well,
+  so the player was told it was playing "A New Beginning [COLOR gold](+
+  Add-On)[/COLOR]", markup and all.
+- A listing that does not filter says why. The account's packages decide what
+  is hidden, and when they cannot be read nothing is -- which looked exactly
+  like a listing with nothing to hide, so the same row filtered once and not
+  the next time with no way to tell which had happened.
+- Searching for a channel no longer risks losing MeTV. Friendly TV marks a
+  card as a network whether the channel is an add-on or part of the plan, and
+  MeTV, MeTV+ and MeTV Toons all carry that marking with pages of their own,
+  so hiding on it alone would have taken them out of a search for "metv". A
+  channel counts as an add-on only where the service names it as one.
+- The Add-ons folder lists only the channels the account actually has, unless
+  the setting says otherwise. Friendly TV sells six of them -- Hallmark+, UP
+  Faith &amp; Family, Great American Pure Flix, Lifetime Movie Club, A&amp;E
+  Crime Central and HISTORY Vault -- and its own page lists all six whether
+  they are paid for or not. Which ones are paid for is stated outright by the
+  account's packages, so this is exact rather than inferred: a package says
+  for itself that it is an add-on, which matters because the list of add-ons
+  on offer drops one the moment it is bought.
+- Titles on a channel the account does not pay for are left out of listings,
+  whatever else it pays for. One search settles what the "+ Add-On" badge
+  means: searching "good witch" while subscribed to one add-on and not another
+  answers with eleven titles at once -- six from a channel in the plan and
+  five from a channel that is not, and only the five are badged. In the same
+  session the subscribed channel's own films come back unbadged, the film that
+  had refused to play among them. The badge says "you cannot watch this", not
+  "this is add-on content".
+- Cards wear the badge the service gave them -- "On Now", "Coming Soon",
+  "New Episodes", "Expires in 24 hours", "+ Add-On" -- on films and shows
+  alike. Kodi has nowhere to draw a badge, so it goes in the label, in the
+  service's own words rather than any invented here.
+- "Coming Soon" matters most of the six: those episodes are listed and then
+  refused, with a message that reads like a fault -- "The content provider has
+  restricted this program from being available On Demand." Thirty-nine of the
+  forty-seven episodes of one captured series are Coming Soon, so finding one
+  that plays took several tries.
+- Titles that need an add-on subscription are left out of listings, and a
+  setting brings them back. The card says so itself, so nothing has to be
+  fetched to know: "+ Add-On" is the one badge in the whole capture that
+  carries a redirect-to-payment flag, and it carries it on every card it is
+  on. The flag is what is read, not the wording.
+- A film on a channel the subscription does not include says so, instead of
+  "Friendly TV's page for this offers nothing to play". Those titles have a
+  full page -- synopsis, cast, artwork -- with a subscribe button where the
+  play button would be, which read as a page with nothing on it. The offer is
+  repeated in the service's own words, because that is the only thing that
+  knows what it is.
+- Playback reports are no longer refused. The POST carries two form fields
+  and only one was being sent; the service said so plainly once it was asked
+  to. The missing one is a constant in the web player's own configuration,
+  not a secret and not per-account.
+- The device an event came from is described by Python rather than by Kodi's
+  info labels, which answer "Busy" when they are not ready yet and duly sent
+  a machine whose operating system was "Busy".
+- What you watch in Kodi now reaches Continue Watching, and remembers where
+  you left off. That row is written by whatever is playing, and this addon was
+  writing nothing: the web player posts player state and position throughout
+  playback, to a host that is not the API, and the addon posted none of it. So
+  the row was fed only by Friendly TV's own apps, and a film watched here left
+  no trace -- which is why Movies had a Continue Watching row with nothing in
+  it. Only the event types the capture shows the meaning of are sent; the two
+  it does not are left alone, and stopping sends a final position rather than
+  an invented "stopped". Under Playback, and it can be turned off.
+- Opening a section the page had not filled in no longer fails with an error
+  and an empty folder. Those come from a different endpoint, and it answers
+  with a bare list -- one element per section code asked for, in which
+  "section" is the code as a plain string -- where a page answers with an
+  object whose "section" holds the info, the data and the controls under it.
+  Read as a page it raised before it read anything.
+- The log no longer claims playback began 106 hours into a fifty minute film.
+  The stream slot is claimed the moment Kodi says it is playing, which is
+  before the demuxer has settled, and a multi-period manifest answered for its
+  position with a number the running time could not contain. The player is now
+  asked again until its answer fits, and told so in the log if it never does.
+- A film played the wrong stream entirely. The service answers with one entry
+  per DRM system -- Widevine and PlayReady as DASH, FairPlay as HLS -- and the
+  addon took whichever came first. With FairPlay first that gave Kodi an HLS
+  manifest encrypted for Apple while telling it the key system was Widevine,
+  which ISA reports as "Unhandled encrypted stream": the same words a missing
+  key system produces, so it read like a DRM fault rather than the wrong file.
+  The Widevine entry is now chosen by name, a DASH manifest is preferred, and
+  an answer with no Widevine in it says so instead of being played anyway.
+- The stream request now carries the provider-profile id exactly where the
+  web player was captured carrying it -- live channels and guide airings, not
+  on-demand titles -- rather than on everything.
+- Video quality is a setting, and it no longer opens at the worst copy the
+  service has. Friendly TV offers 288p, 360p, 432p and 720p and nothing
+  higher, all four in one adaptive set in all 21 periods of an ad-inserted
+  film, so nothing about the stream forced the choice. InputStream Adaptive
+  made it: its default chooser skips any rendition above 90% of its estimated
+  bandwidth, and it seeds that estimate from the speed of the manifest
+  download -- a 120 KB file over a connection it has just opened, handshake
+  time included. Between roughly 0.75 and 0.91 Mbit/s of estimate, 288p is the
+  only rendition left standing. The addon now asks for the best rendition that
+  fits and holds it, which for this service means 720p.
+- Playback on Kodi 21 is fixed. The DRM configuration was being written in
+  the form only InputStream Adaptive 22.1.5 and newer reads, and ISA 21 does
+  not warn about that -- it ignores the property and then refuses the stream
+  with "InitializePeriod: Unhandled encrypted stream". The form is now chosen
+  by the installed ISA version, and the log says which one went out.
+- Home shows its real rows. Friendly TV assembles that one screen from two
+  endpoints, and the obvious one carries only the Live Now row, so Home was
+  a single row of live channels. The rest come from the carousel endpoint,
+  paged behind a cursor.
+- Search is Friendly TV's own catalogue search, paged, now that a capture
+  reached the endpoint. Results mix pages to open with episodes that play,
+  and each is routed by what it is. Shows, Movies and Channels filters sit
+  at the top of the first page.
+- A film's page is no longer empty. Films and series are not built from the
+  section shape the rest of the service uses: what plays them is a button in
+  the page's content pane, and a film has nothing else on it at all.
+- A search that matches nothing says so instead of reporting an error. The
+  search API answers no-matches with status false and a 404, which is a
+  refusal in the protocol's terms and an empty list in anyone else's.
+- Search shows every result at once rather than a chain of "Next page"
+  folders. It walks the pages itself, which for the totals this service
+  returns is three to five requests.
+- A film plays in one click. Its card points at a page, but that page holds
+  a single play button and nothing else, so the page is fetched and the
+  button followed rather than listed as a folder to open. A series stays a
+  folder, because it really does have seasons under it.
+- Shows, films and episodes are labelled as such for Kodi, so skins lay them
+  out as shows and films instead of anonymous folders, and an episode
+  carries its own name and its season and episode numbers.
+- Descriptions, cast, director, year and certificate now reach Kodi's own
+  Information dialog. Friendly TV sends none of that with a listing -- it is
+  empty on all but a handful of the 8191 cards captured, and lives only on
+  each title's page -- so those pages are fetched for a listing's films and
+  shows on a small pool of threads. One request per title is a real cost, so
+  it is a setting with a cap, under Listings.
+- Picking the programme on the air in the guide asks whether to play live or
+  start it over. Those turn out to be two different paths to the same
+  endpoint rather than two kinds of request: the channel's gives the live
+  edge, the programme's own is answered with the programme from its start.
+- Add to and remove from Favourites, on anything with a path -- films,
+  shows, channels and guide airings alike. Only the verb that applies is
+  offered, because the cards carry whether they are already in. These are
+  Friendly TV's My Stuff, so they appear there and in its own apps.
+- "Remove from Continue Watching" on any part-watched title. The row is made
+  of cards carrying a resume position, so no flag is needed to know which
+  ones qualify, and the call is keyed by the card's own id and content type.
+- A listing no longer fails whole because of one row Kodi would not accept,
+  and an unexpected error no longer surfaces as Kodi's bare "Error getting
+  plugin://..." with nothing about the cause. The row is skipped and named,
+  or the traceback is logged and the folder opens empty with a message.
+- Favouriting a film from a listing and coming back no longer offers to add
+  it again. A listing card's isFavourite does not keep up with a change --
+  a live channel's and a guide airing's do -- but the title's own page states
+  it, and that page is already being fetched for the synopsis, so the
+  authoritative answer was free and was simply not being used.
+- Leaving a live channel no longer marks it watched. A channel's card
+  carries the running time of whatever is on it, and handing Kodi that as a
+  duration made a channel look like a finite video, so stopping partway
+  through counted as finishing it. A channel is never finished.
+- Start Over now opens at the beginning of the programme's window rather
+  than at the live edge. Asked for a programme still on the air, the service
+  answers with a live manifest -- not the VOD asset it returns once the
+  programme has finished -- and a live manifest opens where the channel is.
+- The guide marks what is already set to record, and offers only the
+  context-menu entry that applies rather than both. The flag is on no
+  schedule row anywhere, so it comes from a second endpoint that answers for
+  a whole batch of channels at once -- which is what makes it affordable.
+  It is a membership set and nothing more: every "info" object in every
+  captured response is empty, and the web player treats it the same way.
+- An "Active streams" entry showing what the account has playing anywhere,
+  from the concurrency counter's own view. Every capture caught that
+  endpoint empty, so the count is trustworthy and the shape of an entry is
+  not; entries are rendered from whatever fields they turn out to carry.
+- Searching by genre and by person, which turned out to need no new
+  endpoint: the search the addon already had ranks over titles, people and
+  genre together. "Raymond Burr" answers with Perry Mason and two of his
+  films, none carrying his name; "drama" answers with The Golden Girls and
+  Murder She Wrote. It is a ranking rather than a filter, so a word common
+  in titles gives those first. Two ways in: Home's Browse by Genre row now
+  works -- those fifteen cards are bare words with no page behind them, and
+  were opening nothing -- and any film or show has "Search the cast...".
+- A search of hundreds of results no longer arrives one page at a time. The
+  first page says how many there are, so the rest are fetched at once: a
+  genre word matching 447 titles was 28 round trips in sequence before
+  anything was drawn.
+- A cast written as prose is read as names. Most pages send a plain list,
+  but some send "Starring Marlon Brand, Karl Malden and Katy Jurado", which
+  split on commas alone gave a cast whose first member was "Starring Marlon
+  Brand" and whose last was "and Katy Jurado".
+- A title's page says whether it is already a favourite, so the right verb
+  is shown there rather than both.
+- Recording reaches beyond the guide. 1803 of the captured cards say they
+  may be recorded -- films and channels among them -- and each names the
+  form to use, which is not the one a guide airing names. The card's own
+  form code is what gets asked for.
+- A title opened from Information can be favourited from there too; its play
+  button had no context menu at all.
+- "More like this" on any film or show's context menu, and "Go to show" on a
+  guide airing that belongs to a series -- the airing's overlay is the only
+  thing that names the show it came from.
+- The guide carries descriptions, cast, artwork, episode numbers and
+  certificates. The schedule endpoint sends a title and two times per airing
+  and nothing else; everything readable is in each airing's overlay, fetched
+  the same way and under the same setting as a listing's.
+- Continue Watching resumes. The service sends how far in you got as a
+  fraction of the running time, and it was being read and thrown away, so
+  that row restarted everything from the beginning.
+- A guide row for something not yet airing no longer fills the log with
+  "InputStream: Error opening,". Those rows had an empty url, which Kodi
+  treats as something to open rather than as inert; selecting one now says
+  what it is and when it is on.
+- A lapsed session signs in once, not once per thread. Listings are fetched
+  on a pool, so an expiry mid-listing would have had a dozen threads sign in
+  at the same time, each invalidating the one before.
+- A film and a series describe themselves differently and both are now read
+  correctly: a series has a description element and its subtitles are the
+  episode on the air, while a film has no description element at all and its
+  synopsis is the subtitle. Reading one rule for both left films blank and
+  gave series their current episode's synopsis instead of their own.
+- Record an episode or a series, and stop or delete a recording, from the
+  context menu on any guide airing. The service describes the choices and
+  the addon echoes the chosen one back untouched, so it never has to know
+  what the instruction strings mean.
+- The icon and fanart are Friendly TV's own logo, taken from the capture.
+- Live TV, the guide, and the service's own Home/Movies/TV/My Stuff pages.
+- Playback is Widevine DASH through InputStream Adaptive. Friendly TV's
+  licence server takes a raw Widevine challenge and answers with raw licence
+  bytes, which is exactly what ISA speaks, so there is no licence proxy in
+  this addon and nothing listening on localhost.
+- Stream slots are handed back when playback stops. Friendly TV counts
+  concurrent streams and only frees one when its poll key is posted back, so
+  a client that never does locks the account out of its own subscription.
+- Optional IPTV Manager integration for Kodi's TV section.
+		</news>
+	</extension>
 </addon>
 </addons>

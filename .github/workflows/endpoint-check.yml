@@ -33,6 +33,21 @@ on:
         required: false
         type: boolean
         default: false
+      secret_1_name:
+        description: Environment variable the checker reads SECRET_1 from (e.g. SHOUT_EMAIL)
+        required: false
+        type: string
+        default: ''
+      secret_2_name:
+        description: Environment variable the checker reads SECRET_2 from
+        required: false
+        type: string
+        default: ''
+    secrets:
+      SECRET_1:
+        required: false
+      SECRET_2:
+        required: false
 
 permissions:
   contents: read
@@ -59,8 +74,16 @@ jobs:
         env:
           SPEC: ${{ inputs.spec }}
           SCRIPT: ${{ inputs.script }}
+          SECRET_1: ${{ secrets.SECRET_1 }}
+          SECRET_2: ${{ secrets.SECRET_2 }}
+          SECRET_1_NAME: ${{ inputs.secret_1_name }}
+          SECRET_2_NAME: ${{ inputs.secret_2_name }}
         run: |
           set +e
+          # An add-on's own secrets, under the names its checker reads.
+          [ -n "$SECRET_1_NAME" ] && export "$SECRET_1_NAME=$SECRET_1"
+          [ -n "$SECRET_2_NAME" ] && export "$SECRET_2_NAME=$SECRET_2"
+          unset SECRET_1 SECRET_2
           if [ -n "$SCRIPT" ]; then
             python3 "$SCRIPT" | tee result.txt
             status=${PIPESTATUS[0]}

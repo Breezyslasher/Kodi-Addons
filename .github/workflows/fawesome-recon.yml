@@ -4,9 +4,10 @@ name: Fawesome recon
 # reach fawesome.tv; GitHub's runners can. No account exists on Fawesome, so
 # there are no credentials.
 #
-#   check    -- on every push to the add-on's code: the offline Skip Buttons
-#               service test, the add-on's own router against the live API
-#               (Kodi stubbed) and the endpoint spec. Fails on error.
+#   probe    -- on every push to the add-on's code: the Live TV probe (the
+#               Android TV app's API; research, never fails). The add-on's
+#               checks (spec, smoke test, offline Skip Buttons service test)
+#               run in the endpoint checks (tools/check_endpoints.py).
 #   research -- run by hand (workflow_dispatch): the recon probes (site crawl,
 #               API walk, audio tracks, live channels, skip markers, My List,
 #               logos). They make hundreds of requests, so they never run on a
@@ -34,7 +35,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  probe:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -43,22 +44,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
-      - name: Install requests (the add-on's API client uses it)
-        run: python3 -m pip install --quiet requests
-      - name: Skip Buttons service, offline (real module, Kodi stubbed)
-        run: python3 plugin.video.fawesome/tools/test_service.py
-      - name: Smoke test and endpoint check (fails the job on error)
-        run: |
-          set +e
-          python3 plugin.video.fawesome/tools/smoke_test.py | tee smoke.txt; smoke=${PIPESTATUS[0]}
-          # The endpoint check prints ::add-mask:: lines for tokens; drop them.
-          python3 .github/endpoint-check/check_endpoints.py \
-            plugin.video.fawesome/tools/endpoints.json 2>&1 \
-            | grep -v '::add-mask::' | tee -a smoke.txt; ep=${PIPESTATUS[0]}
-          { echo '```'; cat smoke.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          [ "$smoke" -gt "$ep" ] && exit "$smoke" || exit "$ep"
+      - run: python3 -m pip install --quiet requests
       - name: Live TV probe (the Android TV app's API; never fails the job)
-        if: always()
         run: |
           [ -f plugin.video.fawesome/tools/probe_livetv.py ] || exit 0
           python3 plugin.video.fawesome/tools/probe_livetv.py | tee livetv.txt || true

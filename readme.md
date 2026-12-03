@@ -18,6 +18,21 @@ See the [addon README](plugin.audio.audiobookshelf/README.md) for the full featu
 
 ---
 
+### [Adult Swim](plugin.video.aswim/) *(unofficial)*
+Adult Swim's episodes and its 24/7 live streams in Kodi: the free episodes with no account, the rest with your TV provider. A rebuild of the Kodi-repository add-on (4.0.0, by t1m).
+
+**What was wrong:** the show list asked for `adultswim.com//videos`, which now answers 404, and every stream URL it played was on a turner.com host that is gone. Playback now follows the website's own player: Warner's NGTV media service, a short-lived CDN token, then AES-128 HLS (no DRM module needed).
+
+- Every show, with its free episodes in season order
+- The 13 24/7 live streams (Rick and Morty, Aqua Teen Hunger Force, The Venture Bros., Robot Chicken and more)
+- TV-provider sign-in (YouTube TV, DIRECTV, Xfinity, Spectrum and ~400 more): scan a QR code, sign in on your phone, and every episode is listed and plays
+
+**Known limits:** without a sign-in, free episodes only; US-only; ads are not played. See the [addon README](plugin.video.aswim/README.md).
+
+**Requirements:** Kodi 20+, InputStream Adaptive
+
+---
+
 ### [Apple TV](plugin.video.appletv/) *(experimental)*
 Sign in with your Apple ID and browse Apple TV+ Originals, the MLS and Formula 1 tabs, and Search in Kodi, with playback through InputStream Adaptive using Widevine DRM.
 
@@ -43,6 +58,21 @@ Bring your Heroic Games Launcher library (Epic Games Store, GOG, Amazon Games an
 See the [addon README](script.akl.heroic/README.md) for details.
 
 **Requirements:** Kodi 19+ on Linux, Windows or macOS, Advanced Kodi Launcher (`script.module.akl` 1.2.0+), Heroic Games Launcher
+
+---
+
+### [NASA+](plugin.video.nasa/) *(unofficial)*
+NASA+ in Kodi: NASA's free 24/7 channel, its live events and its on-demand library -- no account, no ads. A rebuild of the Kodi-repository add-on (3.0.3, by Tristan Fischer and enen92).
+
+**What was wrong:** 3.0.3 only wrapped YouTube -- its "live streams" were five fixed YouTube videos from 2022, some now deleted -- and needed xbmcswift2. This version plays from NASA+ (plus.nasa.gov) directly.
+
+- Live: the 24/7 NASA+ channel and live events (launches, dockings, spacewalks), with upcoming events
+- On demand: latest videos, series, topics and search
+- NASA's YouTube channels (through the YouTube add-on)
+
+**Known limits:** NASA+ publishes no programme guide for its 24/7 channel. See the [addon README](plugin.video.nasa/README.md).
+
+**Requirements:** Kodi 20+, InputStream Adaptive
 
 ---
 
@@ -130,6 +160,50 @@ Plex's free, ad-supported Movies & Shows catalogue in Kodi, with no Plex Media S
 **Known limits:** the catalogue is mainly US-only; Plex blocks some titles on VPN or datacenter connections; Plex's ads are not played. See the [addon README](plugin.video.plexondemand/README.md).
 
 **Requirements:** Kodi 21+, InputStream Adaptive, and a Widevine CDM for DRM titles
+
+### [Popcornflix](plugin.video.popcornflix/) *(unofficial)*
+Popcornflix's free movies and TV shows in Kodi -- no account needed. A rebuild of the Kodi-repository add-on (7.0.0, by t1m), kept here so it can be maintained as the site changes.
+
+**What was wrong:** Popcornflix left the `api.unreel.me` API the old add-on was written for -- every one of its calls (menu, shows, episodes, movies, play URL) now answers HTTP 404, so nothing in it worked. popcornflix.com now runs on Future Today's platform, the same backend as Fawesome and iFood.tv, so the add-on is rebuilt on that shared code with Popcornflix's site id, verified against the live service from GitHub's runners.
+
+- Home, Movies and TV shows with their rows, shows by season, search and My List
+- Clear HLS through InputStream Adaptive, with subtitles; Skip intro and a Next episode countdown (Skip Buttons)
+
+**Known limits:** US-centric; Popcornflix's ads are not played. See the [addon README](plugin.video.popcornflix/README.md).
+
+**Requirements:** Kodi 20+, InputStream Adaptive
+
+### [Red Bull TV](plugin.video.redbull.tv/) *(unofficial)*
+Red Bull TV in Kodi: the 24/7 World of Red Bull stream, live events, films, shows and clips. piejanssens' add-on (3.2.2, unchanged since 2021), kept working here.
+
+**What was wrong:** Red Bull's API still works; the add-on broke on Kodi itself. It logged with `xbmc.LOGNOTICE` (gone since Kodi 19), so no video could play, and used `xbmc.translatePath` (gone since Kodi 20).
+
+- Live 24/7 stream, live and upcoming events (LIVE / UPCOMING labels with start times), replays
+- Discover, Channels, Events, search; films, shows, episodes and clips with subtitles
+- TV guide for the 24/7 stream through IPTV Manager
+
+**Known limits:** two Discover rows Red Bull no longer serves show "No Results". See the [addon README](plugin.video.redbull.tv/README.md).
+
+**Requirements:** Kodi 20+, InputStream Adaptive
+
+---
+
+### [Shout! TV](plugin.video.shoutfactorytv/) *(unofficial)*
+Shout! TV (formerly Shout! Factory TV) in Kodi: cult films, classic TV and its live channels, with a free account. A rebuild of the Kodi-repository add-on (4.0.1, by t1m).
+
+**What was wrong:** 4.0.1 crashed on start on Kodi 20+ (`HTMLParser().unescape`, removed in Python 3.9), and the shoutfactorytv.com pages and Zype streams it scraped are gone -- the site now redirects to watch.shout-tv.com, on Endeavor's DICE platform. This version uses the new web app's API.
+
+- Home rows, film and TV genres, shows by season, search
+- Live channels, also in Kodi's TV guide through IPTV Manager
+- Resume, watch history and progress sync with your Shout! TV account
+- My List: add / remove titles, create / rename / delete lists
+- Next-episode autoplay; subtitles; clear HLS (no DRM module)
+
+**Known limits:** needs a free Shout! TV account; ads are not played. See the [addon README](plugin.video.shoutfactorytv/README.md).
+
+**Requirements:** Kodi 20+, InputStream Adaptive
+
+---
 
 ### [TubiTV](plugin.video.tubitv/)
 Browse and watch Tubi — free, ad-supported films and TV shows — from inside Kodi. A fork of Lunatixz's addon, kept here so it can be maintained as Tubi changes its API.
