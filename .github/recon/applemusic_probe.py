@@ -31,7 +31,7 @@ UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
 ORIGIN = "https://music.apple.com"
 AMP = "https://amp-api.music.apple.com"
 SF = "us"
-JWT_RE = re.compile(r'"(eyJh[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+)"')
+JWT_RE = re.compile(r'(eyJh[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,})')
 
 S = requests.Session()
 S.headers["User-Agent"] = UA
@@ -87,6 +87,8 @@ def find_dev_token():
     print("- page scripts: %s" % scripts)
     for path in scripts:
         js = S.get(ORIGIN + path, timeout=30)
+        print("- %s: HTTP %s, %d bytes, 'eyJh' at %s" % (
+            path, js.status_code, len(js.text), [mm.start() for mm in re.finditer("eyJh", js.text)][:5]))
         m = JWT_RE.search(js.text)
         if m:
             print("- token found in %s (%d bytes)" % (re.sub(r"-[\w]+\.js$", "-*.js", path), len(js.text)))
@@ -140,13 +142,20 @@ def catalogue(token):
     return ids
 
 
-def apple_tv_token_cross_test():
-    h("3. Does the Apple TV web token work on the Music API?")
+def apple_tv_token():
     r = S.get("https://tv.apple.com", headers={"Accept": "text/html"}, timeout=30)
     m = re.search(r'"developerToken"\s*:\s*"([A-Za-z0-9_.\-]{20,})"', r.text)
-    if not m:
-        print("- could not read the Apple TV token (HTTP %s)" % r.status_code)
+    return m.group(1) if m else None
+
+
+def apple_tv_token_cross_test():
+    h("3. Does the Apple TV web token work on the Music API?")
+    tok = apple_tv_token()
+    if not tok:
+        print("- could not read the Apple TV token")
         return
+    m = [tok]
+    m = type("M", (), {"group": lambda self, i: tok})()
     print("- Apple TV token claims: %s" % json.dumps(claims(m.group(1))))
     show("music search with the Apple TV token",
          amp(m.group(1), "/v1/catalog/%s/search" % SF, {"term": "radiohead", "types": "songs", "limit": 1}),
@@ -221,9 +230,10 @@ def main():
     token = find_dev_token()
     if token:
         print("- claims: %s" % json.dumps(claims(token)))
-        ids = catalogue(token)
     else:
-        ids = {}
+        token = apple_tv_token()
+        print("- falling back to the Apple TV web token for the checks below")
+    ids = catalogue(token) if token else {}
     apple_tv_token_cross_test()
     if token:
         playback(token, ids)
