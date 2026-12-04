@@ -289,7 +289,9 @@ class Api:
             if "%s=" % k not in have:
                 nxt += "&%s=%s" % (quote(str(k), safe=""), quote(str(v), safe=","))
         m = re.search(r"([?&]offset=)(\d+)", nxt)
-        template = nxt[:m.start(2)] + "%d" + nxt[m.end(2):]
+        # The link is used as a %-format template for the offset; any "%"
+        # already in it (URL escapes such as fields%5Bartists%5D) is doubled.
+        template = nxt[:m.start(2)].replace("%", "%%") + "%d" + nxt[m.end(2):].replace("%", "%%")
         second_at = int(m.group(2))
         second = self._page(template % second_at, user)
         page = 2
