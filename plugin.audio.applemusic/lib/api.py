@@ -853,6 +853,36 @@ class Api:
     def live_stations(self):
         return self.get_all(self.cat("/stations"), {"filter[featured]": "apple-music-live-radio"})
 
+    def radio_page_live(self):
+        """Every live station on Apple's Radio page (the editorial grouping
+        "radio", as the web player loads it): Apple's own and the broadcast
+        stations it features, about 40 against live_stations' 7. Each comes
+        with its schedule (include[stations]=events). Falls back to
+        live_stations if the page gives none."""
+        page = self.get("/v1/editorial/%s/groupings" % self.storefront(),
+                        {"name": "radio", "platform": "web", "include[stations]": "events"})
+        found, order = {}, []
+
+        def walk(o):
+            if isinstance(o, dict):
+                a = o.get("attributes")
+                if o.get("type") == "stations" and a:
+                    if a.get("isLive") and (a.get("playParams") or {}).get("format") == "stream":
+                        if o["id"] not in found:
+                            order.append(o["id"])
+                            found[o["id"]] = o
+                        elif not (found[o["id"]].get("relationships") or {}).get("events") and o.get("relationships"):
+                            found[o["id"]] = o    # the copy that carries the schedule
+                for v in o.values():
+                    walk(v)
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v)
+        walk(page)
+        stations = [found[i] for i in order]
+        kodiutils.log("Radio page: %d live station(s)" % len(stations))
+        return stations or self.live_stations()
+
     def personal_station(self):
         return self.get_all(self.cat("/stations"), {"filter[identity]": "personal"}, user=True, pages=1)
 
