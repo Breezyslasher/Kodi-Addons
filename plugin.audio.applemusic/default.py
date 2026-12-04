@@ -114,10 +114,6 @@ def edit_menu(res):
     ckind, cid = catalog_ref(res)
     if cid and ckind in ("songs", "albums", "playlists", "music-videos", "artists"):
         rating = (FAV_CTX.get("ratings") or {}).get(res.get("id"), "unknown")
-        if rating == "unknown" and not FAV_CTX.get("missed"):
-            FAV_CTX["missed"] = True
-            kodiutils.log("Favourite state unknown for %s %s (states for %d item(s))" % (
-                kind, res.get("id"), len(FAV_CTX.get("ratings") or {})))
         if rating != 1:
             items.append(("Favourite", "RunPlugin(%s)" % url(action="fav", kind=ckind, id=cid, on=1, name=name)))
         if rating in (1, "unknown"):

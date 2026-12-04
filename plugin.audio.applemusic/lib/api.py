@@ -713,16 +713,10 @@ class Api:
 
         def one(job):
             try:
-                data = self.get(job[0], job[1], user=True).get("data", [])
-                if data and not one.logged:
-                    one.logged = True
-                    kodiutils.log("Favourite states sample (%s): %s" % (
-                        list(job[1])[0], [(r.get("id"), r.get("type"), r.get("attributes")) for r in data[:2]]))
-                return data
+                return self.get(job[0], job[1], user=True).get("data", [])
             except Exception as exc:
                 kodiutils.log_error("Favourite states for %s failed: %s" % (list(job[1])[0], exc))
                 return []
-        one.logged = False
         out, t0 = {}, time.time()
         with ThreadPoolExecutor(max_workers=8) as pool:
             for data in pool.map(one, jobs):
