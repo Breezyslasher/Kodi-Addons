@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "102"
+BUILD = "103"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -506,6 +506,7 @@ def recent(api, kind=None):
 def radio(api, kind=None, genre=None):
     if not kind:
         folder("Live Radio", action="radio", kind="live")
+        folder("Broadcast Radio", action="radio", kind="broadcast")
         if media_user_token():
             folder("Your Station", action="radio", kind="personal")
             folder("Recent Stations", action="radio", kind="recent")
@@ -515,6 +516,13 @@ def radio(api, kind=None, genre=None):
         for g in api.station_genres():
             folder((g.get("attributes") or {}).get("name") or g["id"], action="radio", kind="genre", id=g["id"])
         return end()
+    if kind == "broadcast":
+        # The other broadcasters' live stations on Apple's Radio page (the
+        # Broadcast Radio group in Kodi's Radio section). Played here, the
+        # player shows each song's title, artist and cover.
+        add_any([r for r in api.radio_page_live()
+                 if ((r.get("attributes") or {}).get("stationProviderName") or "Apple Music") != "Apple Music"])
+        return end("songs")
     items = {"live": api.live_stations, "personal": api.personal_station,
              "recent": api.recent_stations}.get(kind)
     add_any(items() if items else api.genre_stations(genre))
