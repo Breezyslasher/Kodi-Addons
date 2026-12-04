@@ -125,6 +125,11 @@ def catalogue(token):
             print("  playParams: %s" % a.get("playParams"))
             print("  extendedAssetUrls keys: %s" % list((a.get("extendedAssetUrls") or {}).keys()))
             print("  audioTraits: %s" % a.get("audioTraits"))
+            ext = a.get("extendedAssetUrls") or {}
+            for kind in ("enhancedHls", "plus"):
+                if ext.get(kind):
+                    print("- extendedAssetUrls.%s (public, from the catalogue):" % kind)
+                    describe_master(ext[kind])
         except Exception:
             pass
     if ids.get("albums"):
@@ -154,11 +159,9 @@ def apple_tv_token_cross_test():
     if not tok:
         print("- could not read the Apple TV token")
         return
-    m = [tok]
-    m = type("M", (), {"group": lambda self, i: tok})()
-    print("- Apple TV token claims: %s" % json.dumps(claims(m.group(1))))
+    print("- Apple TV token claims: %s" % json.dumps(claims(tok)))
     show("music search with the Apple TV token",
-         amp(m.group(1), "/v1/catalog/%s/search" % SF, {"term": "radiohead", "types": "songs", "limit": 1}),
+         amp(tok, "/v1/catalog/%s/search" % SF, {"term": "radiohead", "types": "songs", "limit": 1}),
          max_depth=2)
 
 
@@ -201,7 +204,9 @@ def playback(token, ids):
     if not song:
         return
     h("4. webPlayback without a user token")
-    show("webPlayback (no MUT)", web_playback(token, song, False), max_depth=3)
+    d = show("webPlayback (no MUT)", web_playback(token, song, False), max_depth=3)
+    if isinstance(d, dict):
+        print("  failureType=%r customerMessage=%r" % (d.get("failureType"), d.get("customerMessage")))
     if not MUT:
         h("5. Signed-in checks skipped (no APPLE_MUSIC_MUT secret)")
         return
