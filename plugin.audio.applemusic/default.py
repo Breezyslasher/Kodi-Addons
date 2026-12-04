@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "93"
+BUILD = "94"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -982,6 +982,9 @@ def kodi_library_sync():
 
 
 UNSYNC = "applemusic.kodilib.remove"
+# Requests that are not folders for the music scanner to recurse into:
+# playback, IPTV Manager's channel calls and the old library listing.
+SCAN_SAFE = ("play", "station", "live", "video", "kodilib", "iptv_channels", "iptv_epg", "noop")
 BASE_FOLDER = "plugin://plugin.audio.applemusic/"
 # Kodi files a library song under its path up to the last "/". Songs listed
 # with this path are filed here, a folder only Kodi's scanner reads; songs
@@ -1770,6 +1773,17 @@ def router(paramstring):
             # The library folder: Kodi's scanner reads it (Add / Remove, and
             # its own library updates).
             kodi_library_listing(api)
+        elif (action and HANDLE >= 0 and action not in SCAN_SAFE
+                and xbmc.getCondVisibility("Library.IsScanningMusic")):
+            # Any other folder read during a music scan is one Kodi keeps in
+            # its library paths (from the scanner crawling the menus, build
+            # 85). Each page's subfolders were scanned in turn, adding new
+            # paths: during a scan the folder has nothing to recurse into,
+            # just a note, and Clean library then drops these paths.
+            kodiutils.log("Folder %s read during a music scan: a note only, so it isn't crawled" % action)
+            li = xbmcgui.ListItem("Kodi is updating its music library - come back in a moment")
+            xbmcplugin.addDirectoryItem(HANDLE, url(action="noop"), li, False)
+            end()
         elif not action and xbmc.getCondVisibility("Library.IsScanningMusic") and not xbmcgui.Window(10000).getProperty(UNSYNC):
             # Kodi rescans every path it has for this addon, the main menu's
             # among them (builds 83-88 filed songs there); given the menu, the
