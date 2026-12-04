@@ -110,10 +110,24 @@ class Api:
     # -- AMP API ---------------------------------------------------------
 
     def get(self, path, params=None, user=False):
+        # Catalogue requests ask for each item's "library" relationship (the
+        # recon found catalogue songs have one: /songs/{id}/library answers
+        # "No related resources" without a user token, where an unknown
+        # relationship is "Invalid Path Value"), so an item already in the
+        # library can offer "Remove from library". Needs the user token.
+        if path.startswith("/v1/catalog") and media_user_token():
+            params = dict(params or {})
+            if "?" not in path:
+                params.setdefault("relate", "library")
+            user = True
         url = path if path.startswith("http") else AMP + path
         resp = self.s.get(url, params=params, headers=self.headers(user), timeout=30)
         if resp.status_code == 401:
             self.token(refresh=True)
+            resp = self.s.get(url, params=params, headers=self.headers(user), timeout=30)
+        if resp.status_code == 400 and params and params.get("relate") == "library":
+            kodiutils.log("relate=library refused for %s; retrying without" % path.split("?")[0])
+            params = {k: v for k, v in params.items() if k != "relate"}
             resp = self.s.get(url, params=params, headers=self.headers(user), timeout=30)
         if resp.status_code != 200:
             kodiutils.log_error("GET %s -> HTTP %s %s" % (path.split("?")[0], resp.status_code, resp.text[:200]))
@@ -208,6 +222,13 @@ class Api:
     def library_remove(self, kind, library_id):
         """kind: songs, albums, playlists or music-videos (library ids)."""
         return self.send("DELETE", "/v1/me/library/%s/%s" % (kind, library_id))
+
+    def playlist_remove(self, playlist_id, library_song_id, kind="library-songs"):
+        """The web player's DELETE on a playlist's tracks (the route answers
+        "Authentication required" without a token; a per-track path is 404).
+        Not in the public API, so the outcome is logged."""
+        return self.send("DELETE", "/v1/me/library/playlists/%s/tracks" % playlist_id,
+                         params={"ids[%s]" % kind: library_song_id, "mode": "all"})
 
     def editable_playlists(self):
         return [p for p in self.library("playlists")

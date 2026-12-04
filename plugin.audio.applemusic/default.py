@@ -45,6 +45,9 @@ def is_library(res):
     return str(res.get("type", "")).startswith("library-")
 
 
+PLAYLIST_CTX = {}   # set while listing a library playlist's tracks
+
+
 def edit_menu(res):
     """Context menu entries for adding to / removing from the library and
     adding to a playlist. Remove needs a library id, so it is offered on
@@ -56,9 +59,17 @@ def edit_menu(res):
     base_kind = kind[len("library-"):] if lib else kind
     name = (res.get("attributes") or {}).get("name") or ""
     items = []
+    in_lib = ((res.get("relationships") or {}).get("library") or {}).get("data") or []
+    if PLAYLIST_CTX.get("id") and lib and base_kind in ("songs", "music-videos"):
+        items.append(("Remove from this playlist", "RunPlugin(%s)" % url(
+            action="plremove", pl=PLAYLIST_CTX["id"], kind=kind, id=res.get("id", ""), name=name)))
     if lib:
         items.append(("Remove from library", "RunPlugin(%s)" % url(
             action="libremove", kind=base_kind, id=res.get("id", ""), name=name)))
+    elif in_lib and in_lib[0].get("id"):
+        # A catalogue item already in the library: remove by its library id.
+        items.append(("Remove from library", "RunPlugin(%s)" % url(
+            action="libremove", kind=base_kind, id=in_lib[0]["id"], name=name)))
     elif base_kind in ("songs", "albums", "playlists", "music-videos"):
         items.append(("Add to library", "RunPlugin(%s)" % url(
             action="libadd", kind=base_kind, id=res.get("id", ""), name=name)))
@@ -161,6 +172,11 @@ def add_container(res):
 
 
 def add_any(items):
+    if media_user_token():
+        catalog = [r for r in items if not str(r.get("type", "")).startswith("library-")]
+        if catalog:
+            owned = sum(1 for r in catalog if ((r.get("relationships") or {}).get("library") or {}).get("data"))
+            kodiutils.log("%d of %d catalogue item(s) are in your library" % (owned, len(catalog)))
     for res in items:
         if "song" in res.get("type", ""):
             add_song(res)
@@ -329,6 +345,14 @@ def full_track(api, item_id, catalog_id, lib):
 def lib_add(api, p):
     api.library_add(p["kind"], p["id"])
     kodiutils.notify("Added to your library: %s" % p.get("name", ""))
+
+
+def playlist_remove(api, p):
+    if not xbmcgui.Dialog().yesno("Apple Music", "Remove \"%s\" from this playlist?" % p.get("name", "")):
+        return
+    api.playlist_remove(p["pl"], p["id"], p.get("kind") or "library-songs")
+    kodiutils.notify("Removed from the playlist: %s" % p.get("name", ""))
+    xbmc.executebuiltin("Container.Refresh")
 
 
 def lib_remove(api, p):
@@ -507,6 +531,8 @@ def router(paramstring):
             add_any(api.album_tracks(p["id"], p.get("lib") == "1"))
             end("songs")
         elif action == "playlist":
+            if p.get("lib") == "1":
+                PLAYLIST_CTX["id"] = p["id"]
             add_any(api.playlist_tracks(p["id"], p.get("lib") == "1"))
             end("songs")
         elif action == "artist":
@@ -517,6 +543,8 @@ def router(paramstring):
             lib_add(api, p)
         elif action == "libremove":
             lib_remove(api, p)
+        elif action == "plremove":
+            playlist_remove(api, p)
         elif action == "pladd":
             playlist_add(api, p)
         elif action == "play":
@@ -532,7 +560,7 @@ def router(paramstring):
     except Exception as exc:
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
-        if action in ("libadd", "libremove", "pladd"):
+        if action in ("libadd", "libremove", "pladd", "plremove"):
             pass
         elif action not in ("play", "station", "live", "video"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
