@@ -73,31 +73,27 @@
 			<movement>3</movement>
 			<scrolltime tween="cubic" easing="out">380</scrolltime>
 			<itemlayout height="86" width="730">
-				<!-- Two lines of font27 (27px, about 36px a line): long lines
-				     wrap instead of being cut off. -->
-				<control type="label">
+				<!-- A textbox, not a label: inside a list layout a label is
+				     always drawn as one line (wrapmultiline is ignored there),
+				     which cut long lines off with "...". Two lines of font27. -->
+				<control type="textbox">
 					<left>0</left>
-					<top>0</top>
+					<top>7</top>
 					<width>730</width>
-					<height>86</height>
+					<height>76</height>
 					<font>font27</font>
-					<aligny>center</aligny>
-					<wrapmultiline>true</wrapmultiline>
 					<textcolor>66FFFFFF</textcolor>
 					<label>$INFO[ListItem.Label]</label>
 				</control>
 			</itemlayout>
 			<focusedlayout height="156" width="730">
-				<!-- Three lines of font37 (37px, about 50px a line) for the
-				     line being sung. -->
-				<control type="label">
+				<!-- Three lines of font37 for the line being sung. -->
+				<control type="textbox">
 					<left>0</left>
-					<top>0</top>
+					<top>4</top>
 					<width>730</width>
-					<height>156</height>
+					<height>150</height>
 					<font>font37</font>
-					<aligny>center</aligny>
-					<wrapmultiline>true</wrapmultiline>
 					<textcolor>FFFFFFFF</textcolor>
 					<label>$INFO[ListItem.Label]</label>
 				</control>
