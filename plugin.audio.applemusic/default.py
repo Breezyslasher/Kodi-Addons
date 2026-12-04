@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "69"
+BUILD = "71"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -59,6 +59,7 @@ def is_library(res):
 
 
 PLAYLIST_CTX = {}   # set while listing a library playlist's tracks
+FAV_CTX = {}        # {"ratings": {item id: personalRating}} for the list being built
 PIN_CTX = {}        # set while listing the library's pins: {"ids": [...]}
 SUGGEST_CTX = {}    # set while listing a playlist's suggested songs
 
@@ -108,8 +109,11 @@ def edit_menu(res):
     # Favourites (the star in Apple's current apps; also adds to the library)
     ckind, cid = catalog_ref(res)
     if cid and ckind in ("songs", "albums", "playlists", "music-videos", "artists"):
-        items.append(("Favourite", "RunPlugin(%s)" % url(action="fav", kind=ckind, id=cid, on=1, name=name)))
-        items.append(("Remove from favourites", "RunPlugin(%s)" % url(action="fav", kind=ckind, id=cid, on=0, name=name)))
+        rating = (FAV_CTX.get("ratings") or {}).get(res.get("id"), "unknown")
+        if rating != 1:
+            items.append(("Favourite", "RunPlugin(%s)" % url(action="fav", kind=ckind, id=cid, on=1, name=name)))
+        if rating in (1, "unknown"):
+            items.append(("Remove from favourites", "RunPlugin(%s)" % url(action="fav", kind=ckind, id=cid, on=0, name=name)))
     # Pins sit at the top of the library and take library ids.
     lib_id = res.get("id", "") if lib else (in_lib[0].get("id") if in_lib else "")
     if lib_id and base_kind in ("songs", "albums", "playlists", "music-videos", "artists"):
@@ -297,6 +301,16 @@ def add_any(items):
             str(r.get("type", "")).startswith("library-")
             or ((r.get("relationships") or {}).get("library") or {}).get("data") for r in items):
         load_pins()
+    # Favourite or not, so the menu offers one of Favourite / Remove from
+    # favourites. Lists are checked up to 500 items (a request per 100 of
+    # each type); longer ones keep both entries.
+    if media_user_token() and 0 < len(items) <= 500 and "ratings" not in FAV_CTX:
+        try:
+            FAV_CTX["ratings"] = Api().ratings(
+                [r for r in items if str(r.get("type", "")).replace("library-", "") in
+                 ("songs", "albums", "playlists", "music-videos", "artists")])
+        except Exception as exc:
+            kodiutils.log_error("Favourite states failed: %s" % exc)
     if media_user_token():
         catalog = [r for r in items if not str(r.get("type", "")).startswith("library-")]
         if catalog:
@@ -886,15 +900,22 @@ def pin(api, p):
 def pin_move(api, p):
     """The web player moves a pin by placing it after another pin (or at the
     top), so up is "after the one two above" and down "after the next"."""
-    ids = [r.get("id") for r in api.pins()]
+    # "after" is the other pin's position id (meta.libraryPin.positionUUID,
+    # as the web player sends it), not its library id: a library id answered
+    # HTTP 500 "append pin failed: Missing location reference".
+    pins = api.pins()
+    ids = [r.get("id") for r in pins]
     if p["id"] not in ids:
         return kodiutils.notify("Pin not found")
     i = ids.index(p["id"])
     j = i + int(p.get("delta", "0"))
     if j < 0 or j >= len(ids) or j == i:
         return
-    rest = [x for x in ids if x != p["id"]]
-    after = rest[j - 1] if j > 0 else None
+    rest = [r for r in pins if r.get("id") != p["id"]]
+    after = (((rest[j - 1].get("meta") or {}).get("libraryPin") or {}).get("positionUUID")
+             if j > 0 else None)
+    if j > 0 and not after:
+        return kodiutils.notify("Apple gave no position for that pin")
     api.pin_move(p["id"], after)
     forget_pins()
     xbmc.executebuiltin("Container.Refresh")

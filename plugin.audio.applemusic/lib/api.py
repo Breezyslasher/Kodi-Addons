@@ -667,6 +667,37 @@ class Api:
         return self.send("POST" if on else "DELETE", "/v1/me/favorites",
                          params={"ids[%s]" % kind: item_id})
 
+    def ratings(self, items, chunk=100):
+        """{item id: personalRating} for catalogue and library items: 1 is a
+        favourite, -1 "suggest less". The web player's library-state request
+        (requestLibraryRelatonships): GET /v1/catalog/{sf} or /v1/me/library
+        with ids[<type>] and fields[<type>]=personalRating, per type."""
+        from concurrent.futures import ThreadPoolExecutor
+        groups = {}
+        for r in items:
+            t, i = r.get("type", ""), r.get("id")
+            if i and t:
+                groups.setdefault(t, []).append(i)
+        jobs = []
+        for t, ids in groups.items():
+            path = "/v1/me/library" if t.startswith("library-") else "/v1/catalog/%s" % self.storefront()
+            for n in range(0, len(ids), chunk):
+                jobs.append((path, {"ids[%s]" % t: ",".join(ids[n:n + chunk]),
+                                    "fields[%s]" % t: "personalRating", "platform": "web"}))
+
+        def one(job):
+            try:
+                return self.get(job[0], job[1], user=True).get("data", [])
+            except Exception as exc:
+                kodiutils.log_error("Favourite states for %s failed: %s" % (list(job[1])[0], exc))
+                return []
+        out = {}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for data in pool.map(one, jobs):
+                for r in data:
+                    out[r.get("id")] = (r.get("attributes") or {}).get("personalRating")
+        return out
+
     def pins(self):
         """The library's pinned items, with the web player's parameters
         (libraryPinsAPI)."""
@@ -681,7 +712,8 @@ class Api:
         return self.send("POST" if on else "DELETE", "/v1/me/library/pins/%s" % library_id)
 
     def pin_move(self, library_id, after=None):
-        """Place a pin after another pin's id, or first ("top")."""
+        """Place a pin after another pin, given that pin's position id
+        (meta.libraryPin.positionUUID), or first ("top")."""
         return self.send("POST", "/v1/me/library/pins/%s" % library_id, params={"after": after or "top"})
 
     def playlist_suggestions(self, library_playlist_id):
