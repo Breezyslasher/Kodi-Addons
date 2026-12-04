@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "90"
+BUILD = "91"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -895,6 +895,7 @@ def kodi_library_listing(api):
     (CPluginDirectory::AllowAll), so plugin:// song paths are kept. The
     album artist is not a setInfo key, so it is set on the tag after."""
     if xbmcgui.Window(10000).getProperty(UNSYNC):
+        xbmcgui.Window(10000).setProperty(UNSYNC + ".served", "1")
         kodiutils.log("Kodi library listing: empty, to remove this addon's songs")
         kodiutils.write_json(LIBRARY_ART_FILE, {})
         kodiutils.write_json(LIBRARY_ARTIST_ART_FILE, {})
@@ -962,6 +963,9 @@ def kodi_library_sync():
         return
     xbmcgui.Window(10000).clearProperty(UNSYNC)
     kodiutils.delete_file("kodi_listing.json")    # a sync reads the library afresh
+    if xbmc.getCondVisibility("Library.IsScanningMusic"):
+        return xbmcgui.Dialog().ok("Apple Music", "Kodi is updating its music library right now. "
+                                   "Try again when it has finished.")
     if legacy_library_songs():
         return xbmcgui.Dialog().ok("Apple Music", "Your Apple Music songs in Kodi's library were added by an "
                                    "older build. Run \"Remove from Kodi's music library\" first, then Kodi's "
@@ -982,10 +986,16 @@ LIB_FOLDER = BASE_FOLDER + "kodilib/"
 def legacy_library_songs():
     """Whether Kodi's library still has songs from this addon filed under
     the main menu's address (synced by builds 83-88)."""
-    res = json.loads(xbmc.executeJSONRPC(json.dumps({
+    answer = json.loads(xbmc.executeJSONRPC(json.dumps({
         "jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.GetSongs",
-        "params": {"properties": ["file"]}}))).get("result") or {}
-    return any(x.get("file", "").startswith(BASE_FOLDER + "?") for x in res.get("songs") or [])
+        "params": {"properties": ["file"]}})))
+    if "result" not in answer:
+        kodiutils.log_error("Could not read Kodi's songs: %s" % str(answer)[:300])
+        return None
+    songs = answer["result"].get("songs") or []
+    legacy = sum(1 for x in songs if x.get("file", "").startswith(BASE_FOLDER + "?"))
+    kodiutils.log("Kodi's library: %d song(s), %d from this addon filed under the main menu" % (len(songs), legacy))
+    return legacy > 0
 
 
 def kodi_library_unsync():
@@ -997,14 +1007,22 @@ def kodi_library_unsync():
     if not xbmcgui.Dialog().yesno("Apple Music", "Remove your Apple Music songs from Kodi's music library?\n\n"
                                   "Your Apple Music library itself is not changed."):
         return
-    xbmcgui.Window(10000).setProperty(UNSYNC, "1")
+    if xbmc.getCondVisibility("Library.IsScanningMusic"):
+        return xbmcgui.Dialog().ok("Apple Music", "Kodi is updating its music library right now. "
+                                   "Try again when it has finished.")
+    legacy = legacy_library_songs()
+    if legacy is None:
+        return xbmcgui.Dialog().ok("Apple Music", "Could not read Kodi's music library. Try again in a moment.")
+    home = xbmcgui.Window(10000)
+    home.setProperty(UNSYNC, "1")
+    home.clearProperty(UNSYNC + ".served")
     # Kodi files each song under the folder part of its path, split at the
     # last "/": plugin://plugin.audio.applemusic/ for every song here (the
     # rest, ?action=play&..., is the file name). A rescan clears only songs
     # filed under exactly the scanned folder, so it is this one that is
     # rescanned, served empty (kodi_library_listing) while the removal
     # runs; rescanning the ?action=kodilib listing left all 1539.
-    folder = BASE_FOLDER if legacy_library_songs() else LIB_FOLDER
+    folder = BASE_FOLDER if legacy else LIB_FOLDER
     req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
            "params": {"directory": folder, "showdialogs": True}}
     kodiutils.log("Kodi library removal (%s): %s" % (folder, xbmc.executeJSONRPC(json.dumps(req))))
@@ -1742,6 +1760,7 @@ def router(paramstring):
             kodiutils.log("Main menu read by Kodi's music scanner (songs still filed here): serving the song list")
             kodi_library_listing(api)
         elif not action and xbmcgui.Window(10000).getProperty(UNSYNC):
+            xbmcgui.Window(10000).setProperty(UNSYNC + ".served", "1")
             kodiutils.log("Main menu served empty, to remove the songs filed under it from Kodi's library")
             end()
         elif not action:

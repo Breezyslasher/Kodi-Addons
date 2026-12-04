@@ -247,7 +247,13 @@ class LibraryMonitor(xbmc.Monitor):
         if method == "AudioLibrary.OnScanFinished":
             home = xbmcgui.Window(10000)
             if home.getProperty("applemusic.kodilib.remove"):
+                if not home.getProperty("applemusic.kodilib.remove.served"):
+                    # Another scan finished (e.g. Kodi's own update); the
+                    # removal's scan hasn't read the empty list yet.
+                    kodiutils.log("A music scan finished before the removal's scan; waiting for it")
+                    return
                 home.clearProperty("applemusic.kodilib.remove")
+                home.clearProperty("applemusic.kodilib.remove.served")
                 left = len(addon_songs())
                 kodiutils.log("Kodi library removal: %d song(s) from this addon left" % left)
                 kodiutils.notify("Removed your Apple Music songs from Kodi's library" if not left else
