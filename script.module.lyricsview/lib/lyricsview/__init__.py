@@ -207,11 +207,19 @@ def _log(msg):
         xbmc.log("[%s] %s" % (MODULE_ID, msg), xbmc.LOGINFO)
 
 
-def show(lines, loader=None, title=None, subtitle=None):
-    """Open the lyrics view over the player; returns when it is closed.
-    title / subtitle replace the player's own title and artist labels."""
+def show(lines, loader=None, title=None, subtitle=None, follow=True, art=None):
+    """Open the lyrics view; returns when it is closed. title / subtitle
+    (and art, a thumbnail) replace the player's own title, artist and
+    artwork in the header.
+
+    follow=False is for an item that isn't playing: a scrollable lyrics
+    sheet that ignores the player (no following, no click to play) and
+    stays open until Back; pass title/subtitle/art for its header."""
+    if not follow:
+        lines = [dict(l, start=None, end=None, words=[]) for l in lines or []]
     view = LyricsDialog(SKIN_FILE, xbmcvfs.translatePath(xbmcaddon.Addon(MODULE_ID).getAddonInfo("path")),
-                        "default", "1080i", lines=lines, loader=loader, title=title, subtitle=subtitle)
+                        "default", "1080i", lines=lines, loader=loader, title=title, subtitle=subtitle,
+                        follow=follow, art=art)
     view.doModal()
     del view
 
@@ -236,6 +244,8 @@ if xbmcgui is not None:
             self.loader = kwargs.get("loader")
             self.title = kwargs.get("title")
             self.subtitle = kwargs.get("subtitle")
+            self.art = kwargs.get("art")
+            self.follow = kwargs.get("follow", True)
             self.player = xbmc.Player()
             self.running = True
             self.last_user = 0.0         # when the lyrics were last scrolled by hand
@@ -251,9 +261,12 @@ if xbmcgui is not None:
                 self.setProperty("title", self.title)
             if self.subtitle:
                 self.setProperty("subtitle", self.subtitle)
+            if self.art:
+                self.setProperty("art", self.art)
             self._fill(self.lines)
             self.setFocusId(self.LIST)
-            threading.Thread(target=self._follow, daemon=True).start()
+            if self.follow:
+                threading.Thread(target=self._follow, daemon=True).start()
 
         def _fill(self, lines):
             self.lines = list(lines or [])

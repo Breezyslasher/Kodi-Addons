@@ -22,7 +22,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "56"
+BUILD = "57"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1072,10 +1072,20 @@ def show_lyrics(api, catalog_id, name=""):
     if not catalog_id or catalog_id.startswith("i."):
         return kodiutils.notify("No Apple Music song is playing")
     if catalog_id != playing_id:
+        # A song that isn't playing: Lyrics View's static sheet (it can't
+        # follow a song that isn't playing), with the song in its header.
         ttml = api.lyrics_ttml(catalog_id)
         if not ttml:
             return kodiutils.notify("No lyrics for this song")
-        return xbmcgui.Dialog().textviewer(name or "Lyrics", "\n".join(l["text"] for l in lyrics.parse(ttml)))
+        artist, thumb = "", ""
+        try:
+            a = api.song(catalog_id).get("attributes") or {}
+            name = name or a.get("name") or ""
+            artist = " · ".join(x for x in (a.get("artistName"), a.get("albumName")) if x)
+            thumb = art(a)
+        except Exception as exc:
+            kodiutils.log("Song details for the lyrics header failed: %s" % exc)
+        return lyrics.show(lyrics.parse(ttml), title=name or "Lyrics", subtitle=artist, art=thumb, follow=False)
 
     def loader():
         # The view wants just the lines (returning a tuple here made it show

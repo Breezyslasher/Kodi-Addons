@@ -17,7 +17,7 @@ lyrics view music apps have, for any add-on that has lyrics:
 In your `addon.xml`:
 
 ```xml
-<import addon="script.module.lyricsview" version="1.0.0"/>
+<import addon="script.module.lyricsview" version="1.0.1"/>
 ```
 
 In your add-on:
@@ -29,7 +29,7 @@ lines = parse_lrc(lrc_text)          # or parse_ttml(ttml_text)
 show(lines)                          # returns when the viewer closes it
 ```
 
-`show(lines, loader=None, title=None, subtitle=None)`:
+`show(lines, loader=None, title=None, subtitle=None, follow=True, art=None)`:
 
 - `lines`: what `parse_lrc` / `parse_ttml` return, or your own list of
   `{"start": seconds, "end": seconds, "text": str, "words": [(start, end, text)]}`.
@@ -37,7 +37,11 @@ show(lines)                          # returns when the viewer closes it
   `words` may be empty.
 - `loader`: called with no arguments when the playing item changes while the
   view is open; return the new item's lines (or `[]`).
-- `title`, `subtitle`: replace the player's title and artist in the header.
+- `title`, `subtitle`, `art`: replace the player's title, artist and artwork
+  in the header.
+- `follow=False`: for an item that isn't playing. A scrollable lyrics sheet
+  that ignores the player (no following, no click to play) and stays open
+  until Back; give it `title`/`subtitle`/`art`.
 
 `to_lrc(lines)` gives `(lrc_text, plain_text, synced)`: LRC for a song's info
 tag (`ListItem.getMusicInfoTag().setLyrics()`), which Kodi's own lyrics
