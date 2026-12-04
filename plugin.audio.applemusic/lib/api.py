@@ -251,8 +251,10 @@ class Api:
             time.sleep(1)
             return self.get(url, params, user)
 
-    def get_all_parallel(self, path, params=None, user=False, pages=100, workers=8):
-        """get_all, with the later pages fetched `workers` at a time.
+    def get_all_parallel(self, path, params=None, user=False, pages=100, workers=16):
+        """get_all, with the later pages fetched `workers` at a time (16: a
+        1539-song library's 14 later pages in one batch; many more at once
+        risks Apple throttling).
 
         Apple's next links differ only in offset=, but the first page and
         the rest are different sizes: asked for 100, the first page has 100
@@ -327,26 +329,17 @@ class Api:
             out.extend(data.get("data", []))
         return out
 
-    # Big library lists are kept for a few minutes, so going back into
-    # Songs is instant; adding or removing anything here clears them.
-    LIBRARY_CACHE_SECS = 600
-
     def library_cached(self, kind):
-        name = "library2_%s.json" % re.sub(r"[^a-z-]", "", kind)
-        cached = kodiutils.read_json(name) or {}
-        if cached.get("items") is not None and time.time() - cached.get("time", 0) < self.LIBRARY_CACHE_SECS:
-            kodiutils.log("Library %s from the cache (%d item(s), %d s old)"
-                          % (kind, len(cached["items"]), time.time() - cached["time"]))
-            return cached["items"]
-        items = self.get_all_parallel("/v1/me/library/%s" % kind, {"limit": 100}, user=True, pages=200)
-        kodiutils.write_json(name, {"time": time.time(), "items": items})
-        return items
+        """The library list, fresh each time: in parallel it loads in a few
+        seconds (1539 songs in 4.0 s in a test), so the short cache builds
+        51-52 kept is gone. Their files are removed."""
+        for old in ("library_%s.json", "library2_%s.json"):
+            kodiutils.delete_file(old % re.sub(r"[^a-z-]", "", kind))
+        return self.get_all_parallel("/v1/me/library/%s" % kind, {"limit": 100}, user=True, pages=200)
 
     @staticmethod
     def clear_library_cache():
-        for kind in ("songs", "albums", "artists", "music-videos", "playlists"):
-            kodiutils.delete_file("library2_%s.json" % kind)
-            kodiutils.delete_file("library_%s.json" % kind)   # build 51's, which could be short
+        """Nothing is cached any more; kept so the edit calls stay simple."""
 
     def storefront(self):
         if self._sf:
