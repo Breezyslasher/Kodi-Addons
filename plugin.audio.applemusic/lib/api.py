@@ -205,8 +205,13 @@ class Api:
             params = {k: v for k, v in params.items() if k != "relate"}
             resp = self.s.get(url, params=params, headers=self.headers(user), timeout=30)
         if resp.status_code != 200:
-            kodiutils.log_error("GET %s -> HTTP %s %s" % (path.split("?")[0], resp.status_code, resp.text[:200]))
-            raise AppleMusicError("HTTP %s" % resp.status_code)
+            kodiutils.log_error("GET %s -> HTTP %s %s" % (path.split("?")[0], resp.status_code, resp.text[:600]))
+            try:
+                detail = (resp.json().get("errors") or [{}])[0].get("detail") or ""
+            except ValueError:
+                detail = ""
+            raise AppleMusicError(("HTTP %s: %s" % (resp.status_code, detail)) if detail else
+                                  "HTTP %s" % resp.status_code)
         return resp.json()
 
     def get_all(self, path, params=None, user=False, pages=5):
@@ -579,8 +584,18 @@ class Api:
     SOCIAL_INCLUDE = "followers,followees,pending-followers,shared-playlists,listening-to"
 
     def my_profile(self):
-        d = self.get("/v1/me/social/profile", {"include": self.SOCIAL_INCLUDE,
-                                               "extend": "pendingFollowersCount,followState"}, user=True)
+        try:
+            d = self.get("/v1/me/social/profile", {"include": self.SOCIAL_INCLUDE,
+                                                   "extend": "pendingFollowersCount,followState"}, user=True)
+        except AppleMusicError as exc:
+            if "signature" not in str(exc).lower():
+                raise
+            # Apple can refuse followees, followers, listening-to and
+            # pending-followers without "a valid request signature" (seen with
+            # this addon's own sign-in): show the profile with what it allows.
+            kodiutils.log("Social profile: %s; retrying with shared playlists only" % exc)
+            self.social_limited = True
+            d = self.get("/v1/me/social/profile", {"include": "shared-playlists"}, user=True)
         return (d.get("data") or [None])[0]
 
     def social_profile(self, profile_id):

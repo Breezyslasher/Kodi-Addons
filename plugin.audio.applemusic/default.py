@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "76"
+BUILD = "77"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -728,6 +728,10 @@ def social(api, section=None, profile_id=None):
                     ("Following", "followees"), ("Followers", "followers"))
         if not profile_id:
             sections += (("Follow Requests", "pending-followers"),)
+        if getattr(api, "social_limited", False) and not profile_id:
+            # Only what Apple gave without a request signature.
+            sections = (("Shared Playlists", "shared-playlists"),)
+            kodiutils.notify("Apple only shows following, followers and requests to some sign-ins")
         for label, key in sections:
             n = len((rels.get(key) or {}).get("data", []))
             folder("%s (%d)" % (label, n), action="profile" if profile_id else "social",
