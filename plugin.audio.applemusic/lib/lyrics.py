@@ -89,14 +89,14 @@ def convert(ttml):
 def karaoke(line, now):
     """The line with the words already sung in white and the rest dimmed."""
     if not line["words"]:
-        return "[COLOR FFFFFFFF]%s[/COLOR]" % line["text"]
+        return "[COLOR FFFFC23D]%s[/COLOR]" % line["text"]
     sung, rest = "", ""
     for start, end, text in line["words"]:
         if start is not None and now >= start:
             sung += text
         else:
             rest += text
-    return "[COLOR FFFFFFFF]%s[/COLOR][COLOR FF8A8A90]%s[/COLOR]" % (sung, rest)
+    return "[COLOR FFFFC23D]%s[/COLOR][COLOR FF8A8A90]%s[/COLOR]" % (sung, rest)
 
 
 def current_index(lines, now):
@@ -117,62 +117,129 @@ if xbmcgui is not None:
     ACTION_CLOSE = (9, 10, 92, 13)      # parent dir, previous menu, back, stop
     CENTER = 0x00000002 | 0x00000004    # XBFONT_CENTER_X | XBFONT_CENTER_Y
 
-    WHITE = os.path.join(os.path.dirname(BLACK), "white.png")
-    SLIDE = [("visible", "effect=slide start=0,40 end=0,0 time=260 tween=cubic easing=out")]
+    MEDIA = os.path.dirname(BLACK)
+    WHITE = os.path.join(MEDIA, "white.png")
+
+    def media(name):
+        return os.path.join(MEDIA, name)
+
+    def clock(seconds):
+        seconds = max(0, int(seconds))
+        return "%d:%02d" % (seconds // 60, seconds % 60)
+
+    SLIDE = [("visible", "effect=slide start=0,36 end=0,0 time=240 tween=cubic easing=out")]
 
     class LyricsView(xbmcgui.WindowDialog):
-        """The lyrics side sheet from Vita_plex (resources/xml/activity/
-        player.xml, PlayerActivity::buildLyricsRows / the highlight code in
-        src/activity/player_activity.cpp), drawn over Kodi's player:
+        """Vita_plex's full-screen lyrics view (resources/xml/activity/
+        player_mobile.xml, lyrics_overlay; the row and highlight code in
+        src/activity/player_activity.cpp), laid out for Kodi's 1280x720:
 
-          * a dim scrim (#08080973) over the player, which stays visible
-          * a sheet on the right, 460 of the Vita's 960 units wide (613 of
-            Kodi's 1280), #202022, padded 22, titled "Lyrics"
-          * left-aligned lines in three states: sung #5C5C63, to come
-            #8A8A90, the current one lit white and larger
-          * the current line held 40% of the way down the sheet
-          * word-timed lines light word by word
+          * opaque #1B1B1D ground
+          * header: collapse chevron, centred title (white) / artist
+            (#B4B4BA) / SYNCED or UNSYNCED (#8A8A90), queue button
+          * a centred lyric column, the current line held at its middle:
+            sung #5C5C63, to come #8A8A90, current gold #FFC23D and larger
+            (Vita sizes 19 rest / 27 active), words lighting gold one by one
+          * mini transport: elapsed (#B4B4BA) / scrubber / remaining
+            (#8A8A90), then previous, play/pause on a #E5A00D disc, next
+          * stays open across track changes and loads the new song's lyrics
         """
 
-        X, W = 1280 - 613, 613
-        PAD = 29                      # 22 Vita units
-        ANCHOR = 0.4
         SUNG, TO_COME = "FF5C5C63", "FF8A8A90"
-        REST_FONT, ACTIVE_FONT = "font13", "font27"
-        ROW_H, ACTIVE_H = 62, 84
+        REST_FONT, ACTIVE_FONT = "font13", "font30_title"
+        COL_X, COL_W = 120, 1040
+        TOP, BOTTOM = 128, 560            # lyric column
+        ROW_H, ACTIVE_H = 48, 78
 
-        def __init__(self, lines, title, artist, art):
+        def __init__(self, lines, title, artist, art, loader=None):
             super().__init__()
-            self.lines = lines
             self.player = xbmc.Player()
+            self.loader = loader          # catalog id -> (lines, title, artist) for track changes
             self.running = True
-            self.addControl(xbmcgui.ControlImage(0, 0, 1280, 720, WHITE, colorDiffuse="0x73080809"))
-            self.addControl(xbmcgui.ControlImage(self.X, 0, self.W, 720, WHITE, colorDiffuse="0xFF202022"))
-            self.addControl(xbmcgui.ControlLabel(self.X + self.PAD, self.PAD, self.W - 2 * self.PAD, 36,
-                                                 "Lyrics", font="font13", textColor="FFFFFFFF"))
-            sub = " - ".join(x for x in (title, artist) if x)
-            self.addControl(xbmcgui.ControlLabel(self.X + self.PAD, self.PAD + 34, self.W - 2 * self.PAD, 28,
-                                                 sub, font="font12", textColor=self.TO_COME))
-            # Rows laid out around the anchor: lines above it are sung, below
-            # to come. The list area starts under the title.
-            top, bottom = self.PAD + 80, 720 - 8
-            anchor_y = int(top + (bottom - top) * self.ANCHOR)
-            self.above = max(1, (anchor_y - top) // self.ROW_H)
-            self.below = max(1, (bottom - anchor_y - self.ACTIVE_H) // self.ROW_H)
+            self.addControl(xbmcgui.ControlImage(0, 0, 1280, 720, WHITE, colorDiffuse="0xFF1B1B1D"))
+
+            # Header
+            self.back = self._icon_button(40, 26, 64, "chevron-down.png")
+            self.queue = self._icon_button(1176, 26, 64, "format-list-group.png")
+            self.title = xbmcgui.ControlLabel(160, 24, 960, 34, "", font="font13", textColor="FFFFFFFF",
+                                              alignment=0x00000002)
+            self.artist = xbmcgui.ControlLabel(160, 56, 960, 30, "", font="font12", textColor="FFB4B4BA",
+                                               alignment=0x00000002)
+            self.status = xbmcgui.ControlLabel(160, 86, 960, 26, "", font="font10", textColor="FF8A8A90",
+                                               alignment=0x00000002)
+            for c in (self.title, self.artist, self.status):
+                self.addControl(c)
+
+            # Lyric column, the current line at its middle
+            mid = (self.TOP + self.BOTTOM) // 2
+            self.above = max(1, (mid - self.ACTIVE_H // 2 - self.TOP) // self.ROW_H)
+            self.below = self.above
             self.rows = []
-            y = anchor_y - self.above * self.ROW_H
+            y = mid - self.ACTIVE_H // 2 - self.above * self.ROW_H
             for k in range(self.above + 1 + self.below):
                 active = k == self.above
                 h = self.ACTIVE_H if active else self.ROW_H
-                box = xbmcgui.ControlTextBox(self.X + self.PAD, y, self.W - 2 * self.PAD, h,
-                                             font=self.ACTIVE_FONT if active else self.REST_FONT,
-                                             textColor="FFFFFFFF" if active else (self.SUNG if k < self.above else self.TO_COME))
+                color = "FFFFC23D" if active else (self.SUNG if k < self.above else self.TO_COME)
+                box = xbmcgui.ControlLabel(self.COL_X, y, self.COL_W, h, "",
+                                           font=self.ACTIVE_FONT if active else self.REST_FONT,
+                                           textColor=color, alignment=0x00000002 | 0x00000004)
                 self.addControl(box)
                 box.setAnimations(SLIDE)
                 self.rows.append(box)
                 y += h
+
+            # Mini transport
+            self.elapsed = xbmcgui.ControlLabel(62, 578, 80, 30, "0:00", font="font12", textColor="FFB4B4BA")
+            self.remaining = xbmcgui.ControlLabel(1138, 578, 80, 30, "0:00", font="font12", textColor="FF8A8A90",
+                                                  alignment=0x00000001)
+            self.bar_x, self.bar_w = 160, 960
+            self.addControl(xbmcgui.ControlImage(self.bar_x, 590, self.bar_w, 6, WHITE, colorDiffuse="0xFF3A3A3E"))
+            self.fill = xbmcgui.ControlImage(self.bar_x, 590, 1, 6, WHITE, colorDiffuse="0xFFE5A00D")
+            self.knob = xbmcgui.ControlImage(self.bar_x - 8, 585, 16, 16, media("knob.png"))
+            for c in (self.elapsed, self.remaining, self.fill, self.knob):
+                self.addControl(c)
+            self.prev = self._icon_button(490, 628, 64, "skip-previous.png")
+            self.addControl(xbmcgui.ControlImage(598, 616, 84, 84, media("circle-gold.png")))
+            self.play_icon = xbmcgui.ControlImage(622, 640, 36, 36, media("pause-ink.png"))
+            self.addControl(self.play_icon)
+            self.play = xbmcgui.ControlButton(592, 610, 96, 96, "", focusTexture=media("circle-focus.png"),
+                                              noFocusTexture="")
+            self.addControl(self.play)
+            self.next = self._icon_button(726, 628, 64, "skip-next.png")
+
+            # Remote navigation
+            self.prev.controlRight(self.play)
+            self.play.controlLeft(self.prev)
+            self.play.controlRight(self.next)
+            self.next.controlLeft(self.play)
+            for c in (self.prev, self.play, self.next):
+                c.controlUp(self.back)
+            self.back.controlRight(self.queue)
+            self.queue.controlLeft(self.back)
+            self.back.controlDown(self.play)
+            self.queue.controlDown(self.play)
+            self.setFocus(self.play)
+
+            self._show(lines, title, artist)
             self.thread = threading.Thread(target=self._follow, daemon=True)
             self.thread.start()
+
+        def _icon_button(self, x, y, size, icon):
+            pad = size // 4
+            self.addControl(xbmcgui.ControlImage(x + pad, y + pad, size - 2 * pad, size - 2 * pad, media(icon)))
+            btn = xbmcgui.ControlButton(x, y, size, size, "", focusTexture=media("circle-focus.png"),
+                                        noFocusTexture="")
+            self.addControl(btn)
+            return btn
+
+        def _show(self, lines, title, artist):
+            self.lines = lines or []
+            self.synced = bool(self.lines) and all(l["start"] is not None for l in self.lines)
+            self.offset = 0               # manual scroll for unsynced lyrics
+            self.title.setLabel(title or "")
+            self.artist.setLabel(artist or "")
+            self.status.setLabel("SYNCED" if self.synced else ("UNSYNCED" if self.lines else "NO LYRICS"))
+            self.shown_idx = None
 
         def _texts(self, idx, now):
             out = []
@@ -180,7 +247,7 @@ if xbmcgui is not None:
                 i = idx + k - self.above
                 if not 0 <= i < len(self.lines):
                     out.append("")
-                elif k == self.above:
+                elif k == self.above and self.synced:
                     out.append(karaoke(self.lines[i], now))
                 else:
                     out.append(self.lines[i]["text"])
@@ -188,30 +255,67 @@ if xbmcgui is not None:
 
         def _follow(self):
             monitor = xbmc.Monitor()
-            shown_idx, shown = None, None
+            shown = None
+            playing = None
             while self.running and not monitor.abortRequested():
                 try:
                     if not self.player.isPlaying():
                         break
                     now = self.player.getTime()
+                    total = self.player.getTotalTime() or 0
+                    current = self.player.getPlayingFile()
                 except Exception:
                     break
-                idx = current_index(self.lines, now)
+                if playing is None:
+                    playing = current
+                elif current != playing and self.loader:
+                    playing = current
+                    try:
+                        self._show(*self.loader())
+                    except Exception:
+                        self._show([], "", "")
+                idx = current_index(self.lines, now) if self.synced else self.offset
                 texts = self._texts(idx, now)
-                if idx != shown_idx:
+                if idx != self.shown_idx:
                     for box, text in zip(self.rows, texts):
                         box.setVisible(False)
-                        box.setText(text)
+                        box.setLabel(text)
                         box.setVisible(True)
-                    shown_idx = idx
+                    self.shown_idx = idx
                 elif texts != shown:
-                    self.rows[self.above].setText(texts[self.above])
+                    self.rows[self.above].setLabel(texts[self.above])
                 shown = texts
+                self.elapsed.setLabel(clock(now))
+                self.remaining.setLabel("-" + clock(total - now))
+                frac = min(1.0, now / total) if total else 0.0
+                self.fill.setWidth(max(1, int(self.bar_w * frac)))
+                self.knob.setPosition(self.bar_x + int(self.bar_w * frac) - 8, 585)
+                paused = xbmc.getCondVisibility("Player.Paused")
+                self.play_icon.setImage(media("play-ink.png" if paused else "pause-ink.png"))
                 monitor.waitForAbort(0.08)
             self.running = False
             self.close()
 
+        def onControl(self, control):
+            if control == self.back:
+                self._close()
+            elif control == self.queue:
+                self._close()
+                xbmc.executebuiltin("ActivateWindow(musicplaylist)")
+            elif control == self.prev:
+                xbmc.executebuiltin("PlayerControl(Previous)")
+            elif control == self.play:
+                xbmc.executebuiltin("PlayerControl(Play)")
+            elif control == self.next:
+                xbmc.executebuiltin("PlayerControl(Next)")
+
         def onAction(self, action):
-            if action.getId() in ACTION_CLOSE:
-                self.running = False
-                self.close()
+            aid = action.getId()
+            if aid in ACTION_CLOSE:
+                self._close()
+            elif not self.synced and aid in (3, 4):          # up / down scroll unsynced lyrics
+                self.offset = max(0, min(len(self.lines) - 1, self.offset + (1 if aid == 4 else -1)))
+
+        def _close(self):
+            self.running = False
+            self.close()

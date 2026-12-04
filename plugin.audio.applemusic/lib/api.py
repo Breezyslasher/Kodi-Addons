@@ -140,7 +140,16 @@ class Api:
             bw = int((re.search(r"[:,]BANDWIDTH=(\d+)", line) or re.search("(0)", "0")).group(1))
             if best is None or bw > best[0]:
                 best = (bw, requests.compat.urljoin(master, lines[i + 1].strip()), codec)
-        return (best[1], best[2]) if best else None
+        if not best:
+            return None
+        # Some Atmos playlists carry only FairPlay keys (skd://); with no
+        # Widevine key the stream cannot be decrypted here (seen in a test:
+        # "Song keys: []", instant EOF), so fall back to AAC.
+        variant = self.s.get(best[1], timeout=30).text
+        if "urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed" not in variant:
+            kodiutils.log("%s variant has no Widevine key; using AAC" % want)
+            return None
+        return best[1], best[2]
 
     def headers(self, user=False, json_body=False):
         h = {"Authorization": "Bearer " + self.token(), "Origin": ORIGIN,

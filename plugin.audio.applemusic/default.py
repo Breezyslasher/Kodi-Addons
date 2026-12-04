@@ -879,39 +879,47 @@ def attach_lyrics(api, li, catalog_id):
         kodiutils.log_error("Lyrics failed: %s" % exc)
 
 
-def show_lyrics(api, catalog_id, name=""):
-    """The synced lyrics screen when the song is the one playing (Apple's
-    word-timed file if it has one, else line timing), a text view
-    otherwise or for unsynced lyrics."""
+def _playing_song():
+    """(catalog id, title, artist, art) of the Apple Music song playing."""
     from urllib.parse import parse_qs, urlparse
     player = xbmc.Player()
-    playing_id, title, artist, thumb = "", name, "", ""
     try:
         q = parse_qs(urlparse(player.getPlayingFile()).query)
-        playing_id = (q.get("adam") or [""])[0]
         tag = player.getMusicInfoTag()
-        title, artist = tag.getTitle() or name, tag.getArtist()
-        thumb = xbmc.getInfoLabel("Player.Art(thumb)")
+        return ((q.get("adam") or [""])[0], tag.getTitle(), tag.getArtist(),
+                xbmc.getInfoLabel("Player.Art(thumb)"))
     except Exception:
-        pass
+        return "", "", "", ""
+
+
+def _lyric_lines(api, catalog_id):
+    ttml = api.lyrics_ttml(catalog_id, syllable=True)
+    kodiutils.log("Word-timed lyrics: %s" % bool(ttml))
+    ttml = ttml or api.lyrics_ttml(catalog_id)
+    return lyrics.parse(ttml) if ttml else []
+
+
+def show_lyrics(api, catalog_id, name=""):
+    """Vita_plex's full-screen lyrics view for the song that is playing
+    (Apple's word-timed file when it has one); the text view for a song
+    that is not playing."""
+    playing_id, title, artist, thumb = _playing_song()
     catalog_id = catalog_id or playing_id
     if not catalog_id or catalog_id.startswith("i."):
         return kodiutils.notify("No Apple Music song is playing")
-    ttml = None
-    if catalog_id == playing_id:
-        ttml = api.lyrics_ttml(catalog_id, syllable=True)
-        kodiutils.log("Word-timed lyrics: %s" % bool(ttml))
-    ttml = ttml or api.lyrics_ttml(catalog_id)
-    if not ttml:
-        return kodiutils.notify("No lyrics for this song")
-    lines = lyrics.parse(ttml)
-    synced = lines and all(l["start"] is not None for l in lines)
-    if catalog_id == playing_id and synced:
-        view = lyrics.LyricsView(lines, title or name, artist, thumb)
-        view.doModal()
-        del view
-        return
-    xbmcgui.Dialog().textviewer(title or name or "Lyrics", "\n".join(l["text"] for l in lines))
+    if catalog_id != playing_id:
+        ttml = api.lyrics_ttml(catalog_id)
+        if not ttml:
+            return kodiutils.notify("No lyrics for this song")
+        return xbmcgui.Dialog().textviewer(name or "Lyrics", "\n".join(l["text"] for l in lyrics.parse(ttml)))
+
+    def loader():
+        cid, t, a, _ = _playing_song()
+        return (_lyric_lines(api, cid) if cid and not cid.startswith("i.") else []), t, a
+
+    view = lyrics.LyricsView(_lyric_lines(api, catalog_id), title or name, artist, thumb, loader)
+    view.doModal()
+    del view
 
 
 def play(api, p):
