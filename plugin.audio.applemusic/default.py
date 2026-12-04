@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "92"
+BUILD = "93"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1770,13 +1770,20 @@ def router(paramstring):
             # The library folder: Kodi's scanner reads it (Add / Remove, and
             # its own library updates).
             kodi_library_listing(api)
-        elif not action and xbmc.getCondVisibility("Library.IsScanningMusic") and legacy_library_songs():
-            # Songs synced by builds 83-88 are filed under the main menu's
-            # address, so Kodi's library update reads it: given the menu, the
-            # scanner crawled every folder of the addon. Until they are
-            # removed, the scanner gets the song list here instead.
-            kodiutils.log("Main menu read by Kodi's music scanner (songs still filed here): serving the song list")
-            kodi_library_listing(api)
+        elif not action and xbmc.getCondVisibility("Library.IsScanningMusic") and not xbmcgui.Window(10000).getProperty(UNSYNC):
+            # Kodi rescans every path it has for this addon, the main menu's
+            # among them (builds 83-88 filed songs there); given the menu, the
+            # scanner opens every folder of the addon. During a music scan the
+            # main menu has no folders: the song list if songs are still filed
+            # here, else a note (Clean library drops the path for good).
+            if legacy_library_songs():
+                kodiutils.log("Main menu read during a music scan (songs still filed here): serving the song list")
+                kodi_library_listing(api)
+            else:
+                kodiutils.log("Main menu read during a music scan: no folders, so it isn't crawled")
+                li = xbmcgui.ListItem("Kodi is updating its music library - come back in a moment")
+                xbmcplugin.addDirectoryItem(HANDLE, url(action="noop"), li, False)
+                end()
         elif not action and xbmcgui.Window(10000).getProperty(UNSYNC):
             xbmcgui.Window(10000).setProperty(UNSYNC + ".served", "1")
             kodiutils.log("Main menu served empty, to remove the songs filed under it from Kodi's library")
@@ -1889,6 +1896,8 @@ def router(paramstring):
             xbmc.executebuiltin("Container.Refresh")
         elif action == "pledit":
             playlist_edit(api, p)
+        elif action == "noop":
+            pass
         elif action == "plmove":
             playlist_move(api, p)
         elif action == "pickup":
