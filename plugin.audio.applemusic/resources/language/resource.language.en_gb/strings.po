@@ -74,3 +74,23 @@ msgstr ""
 msgctxt "#30022"
 msgid "Use for the player's Lyrics button"
 msgstr ""
+
+msgctxt "#30023"
+msgid "Radio in Kodi's TV guide"
+msgstr ""
+
+msgctxt "#30024"
+msgid "Live radio stations in Kodi's Radio section (needs IPTV Manager and PVR IPTV Simple Client)"
+msgstr ""
+
+msgctxt "#30025"
+msgid "IPTV Manager settings"
+msgstr ""
+
+msgctxt "#30026"
+msgid "Channels URI"
+msgstr ""
+
+msgctxt "#30027"
+msgid "EPG URI"
+msgstr ""

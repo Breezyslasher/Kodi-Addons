@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "62"
+BUILD = "63"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1334,6 +1334,79 @@ def play_live(api, p):
         kodiutils.log_error("Could not tidy the queue: %s" % exc)
 
 
+# -- IPTV Manager --------------------------------------------------------------
+# IPTV Manager (service.iptv.manager) runs the iptv.channels_uri and
+# iptv.epg_uri settings' URIs with &port=N added, waits up to 10 s for a
+# connection to that port on localhost, then reads JSON until it closes;
+# PVR IPTV Simple Client then shows the channels with radio=true in Kodi's
+# Radio section, with their schedules in the guide.
+
+def _iptv_send(port, build):
+    """Connect to IPTV Manager first (it gives up after 10 s without a
+    connection), then build the data and send it."""
+    import socket
+    sock = socket.create_connection(("127.0.0.1", int(port)), timeout=10)
+    try:
+        data = build()
+        sock.sendall(json.dumps(data).encode("utf-8"))
+    finally:
+        sock.close()
+
+
+def iptv_channels(api, port):
+    def build():
+        streams = []
+        for res in api.live_stations():
+            a = res.get("attributes") or {}
+            pp = a.get("playParams") or {}
+            name = a.get("name") or "?"
+            sid = pp.get("id") or res.get("id", "")
+            streams.append({"id": "applemusic." + sid, "name": name, "logo": art(a, 512), "radio": True,
+                            "group": "Apple Music",
+                            "stream": url(action="live", pp=json.dumps(pp), name=name)})
+        kodiutils.log("IPTV Manager: %d live station(s)" % len(streams))
+        return {"version": 1, "streams": streams}
+    _iptv_send(port, build)
+
+
+def _iso(t):
+    """Apple's times ("2026-12-04T12:00:00Z", maybe with milliseconds) as
+    ISO 8601 with an offset, which IPTV Manager's date parser reads."""
+    return (t or "").replace("Z", "+00:00")
+
+
+def iptv_epg(api, port):
+    def build():
+        epg = {}
+        for res in api.live_stations():
+            a = res.get("attributes") or {}
+            sid = (a.get("playParams") or {}).get("id") or res.get("id", "")
+            try:
+                events = sorted((e for e in api.station_schedule(sid) if e.get("startTime")),
+                                key=lambda e: e["startTime"])
+            except Exception as exc:
+                kodiutils.log_error("IPTV Manager: no schedule for %s: %s" % (sid, exc))
+                continue
+            if events and not epg:
+                kodiutils.log("IPTV Manager: schedule fields: %s" % sorted(events[0]))
+            shows = []
+            for i, e in enumerate(events):
+                stop = e.get("endTime") or (events[i + 1]["startTime"] if i + 1 < len(events) else None)
+                if not stop:
+                    continue
+                desc = e.get("description") or {}
+                shows.append({"start": _iso(e["startTime"]), "stop": _iso(stop),
+                              "title": e.get("title") or desc.get("short") or a.get("name") or "",
+                              "description": desc.get("standard") or desc.get("short") or "",
+                              "image": art(e, 512) or None})
+            if shows:
+                epg["applemusic." + sid] = shows
+        kodiutils.log("IPTV Manager: guide for %d station(s), %d show(s)" % (
+            len(epg), sum(len(v) for v in epg.values())))
+        return {"version": 1, "epg": epg}
+    _iptv_send(port, build)
+
+
 def router(paramstring):
     p = dict(parse_qsl(paramstring))
     action = p.get("action")
@@ -1368,6 +1441,10 @@ def router(paramstring):
             show_credits(api, p)
         elif action == "schedule":
             show_schedule(api, p)
+        elif action == "iptv_channels":
+            iptv_channels(api, p["port"])
+        elif action == "iptv_epg":
+            iptv_epg(api, p["port"])
         elif action == "songartist":
             go_to_artist(api, p)
         elif action == "lyrics":

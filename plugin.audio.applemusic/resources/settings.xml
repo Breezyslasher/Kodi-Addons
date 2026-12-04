@@ -15,4 +15,12 @@
         <setting id="lyrics_button" type="action" label="30022" action="RunScript(plugin.audio.applemusic,lyricsbutton)" />
         <setting id="autoplay" type="bool" label="30021" default="true" />
     </category>
+    <category label="30023">
+        <!-- IPTV Manager (service.iptv.manager) reads these three settings
+             from every add-on and calls the two URIs for channels and EPG. -->
+        <setting id="iptv.enabled" type="bool" label="30024" default="true" />
+        <setting id="iptv.settings" type="action" label="30025" action="Addon.OpenSettings(service.iptv.manager)" enable="eq(-1,true)" visible="System.HasAddon(service.iptv.manager)" />
+        <setting id="iptv.channels_uri" type="text" label="30026" default="plugin://plugin.audio.applemusic/?action=iptv_channels" visible="false" />
+        <setting id="iptv.epg_uri" type="text" label="30027" default="plugin://plugin.audio.applemusic/?action=iptv_epg" visible="false" />
+    </category>
 </settings>
