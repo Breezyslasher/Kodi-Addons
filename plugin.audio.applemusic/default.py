@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "71"
+BUILD = "72"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -119,8 +119,11 @@ def edit_menu(res):
     if lib_id and base_kind in ("songs", "albums", "playlists", "music-videos", "artists"):
         if PIN_CTX.get("ids") is not None and lib_id in PIN_CTX["ids"]:
             items.append(("Unpin", "RunPlugin(%s)" % url(action="pin", id=lib_id, on=0, name=name)))
-            items.append(("Move pin up", "RunPlugin(%s)" % url(action="pinmove", id=lib_id, delta=-1)))
-            items.append(("Move pin down", "RunPlugin(%s)" % url(action="pinmove", id=lib_id, delta=1)))
+            at = PIN_CTX["ids"].index(lib_id)
+            if at > 0:
+                items.append(("Move pin up", "RunPlugin(%s)" % url(action="pinmove", id=lib_id, delta=-1)))
+            if at < len(PIN_CTX["ids"]) - 1:
+                items.append(("Move pin down", "RunPlugin(%s)" % url(action="pinmove", id=lib_id, delta=1)))
         else:
             items.append(("Pin in library", "RunPlugin(%s)" % url(action="pin", id=lib_id, on=1, name=name)))
     if PLAYLIST_CTX.get("id") and lib and base_kind in ("songs", "music-videos"):
