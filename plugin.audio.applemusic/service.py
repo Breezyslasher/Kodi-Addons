@@ -24,13 +24,13 @@ def handover():
     home = xbmcgui.Window(10000)
     pos = home.getProperty("applemusic.goto")
     if not pos:
-        return
+        return False
     try:
         playing = xbmc.Player().getPlayingFile()
     except Exception:
-        return
+        return False
     if os.path.basename(playing) != "silence.wav":
-        return
+        return False
     home.clearProperty("applemusic.goto")
     players = json.loads(xbmc.executeJSONRPC(json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": "Player.GetActivePlayers"}))).get("result") or []
@@ -39,6 +39,7 @@ def handover():
     res = xbmc.executeJSONRPC(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "Player.GoTo",
                                           "params": {"playerid": pid, "to": int(pos)}}))
     kodiutils.log("Handed playlist item %s from the music player to the video player: %s" % (pos, res))
+    return True
 
 
 class Reporter(xbmc.Player):
@@ -86,7 +87,8 @@ class Reporter(xbmc.Player):
         self._send(False, cur, reason)
 
     def onAVStarted(self):
-        handover()
+        if handover():
+            return    # Kodi is between players now; the song's own start follows
         if self.cur:
             self.end()
         if not self._enabled():
