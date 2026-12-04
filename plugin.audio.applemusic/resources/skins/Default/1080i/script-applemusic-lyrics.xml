@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Apple Music lyrics, drawn the Kodi way: a skin window over the player
      (the visualisation stays visible), a dark panel on the right with the
-     player's own info labels, and a fixedlist of lyric lines that Kodi
-     scrolls itself, the current line held in place and focused. -->
+     player's own info labels, and the lyric lines laid out by the addon:
+     each as tall as its wrapped text, the current one centred. -->
 <window>
-	<defaultcontrol always="true">100</defaultcontrol>
+	
 	<animation type="WindowOpen" reversible="false">
 		<effect type="fade" start="0" end="100" time="300"/>
 		<effect type="slide" start="120,0" end="0,0" time="300" tween="cubic" easing="out"/>
@@ -61,59 +61,218 @@
 			<font>font12</font>
 			<textcolor>80FFFFFF</textcolor>
 		</control>
-		<control type="fixedlist" id="100">
+		<!-- The line being sung, placed and sized by the addon. -->
+		<control type="textbox" id="300">
 			<left>1140</left>
-			<top>230</top>
+			<top>540</top>
 			<width>730</width>
-			<height>820</height>
-			<onleft>noop</onleft>
-			<onright>noop</onright>
-			<orientation>vertical</orientation>
-			<focusposition>3</focusposition>
-			<movement>3</movement>
-			<scrolltime tween="cubic" easing="out">380</scrolltime>
-			<itemlayout height="56" width="730">
-				<!-- Every row of a Kodi list is the same height, so the rows
-				     are one line high to keep one-line lyrics close together.
-				     A very long line shows "..." until it is the current one. -->
-				<control type="label">
-					<left>0</left>
-					<top>0</top>
-					<width>730</width>
-					<height>56</height>
-					<font>font27</font>
-					<aligny>center</aligny>
-					<textcolor>66FFFFFF</textcolor>
-					<label>$INFO[ListItem.Label]</label>
-				</control>
-			</itemlayout>
-			<focusedlayout height="156" width="730">
-				<!-- The line being sung. A short line is a label centred in the
-				     row; a long one (ListItem.Property(long), set by the addon)
-				     is a textbox, which wraps (a label inside a list layout is
-				     always one line). -->
-				<control type="label">
-					<left>0</left>
-					<top>0</top>
-					<width>730</width>
-					<height>156</height>
-					<font>font37</font>
-					<aligny>center</aligny>
-					<textcolor>FFFFFFFF</textcolor>
-					<label>$INFO[ListItem.Label]</label>
-					<visible>String.IsEmpty(ListItem.Property(long))</visible>
-				</control>
-				<control type="textbox">
-					<left>0</left>
-					<top>4</top>
-					<width>730</width>
-					<height>150</height>
-					<font>font37</font>
-					<textcolor>FFFFFFFF</textcolor>
-					<label>$INFO[ListItem.Label]</label>
-					<visible>!String.IsEmpty(ListItem.Property(long))</visible>
-				</control>
-			</focusedlayout>
+			<height>60</height>
+			<font>font37</font>
+			<textcolor>FFFFFFFF</textcolor>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<!-- The lines around it: a pool the addon positions, each exactly as
+		     tall as its wrapped text, so one-line and long lyrics are spaced
+		     alike (a Kodi list gives every row one height). -->
+		<control type="textbox" id="301">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="302">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="303">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="304">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="305">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="306">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="307">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="308">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="309">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="310">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="311">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="312">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="313">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="314">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="315">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="316">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="317">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="318">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="319">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		</control>
+		<control type="textbox" id="320">
+			<left>1140</left>
+			<top>0</top>
+			<width>730</width>
+			<height>40</height>
+			<font>font27</font>
+			<textcolor>66FFFFFF</textcolor>
+			<visible>false</visible>
+			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 	</controls>
 </window>

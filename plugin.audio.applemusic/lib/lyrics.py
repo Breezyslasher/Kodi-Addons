@@ -124,14 +124,35 @@ if xbmcgui is not None:
     PASS = {12: "PlayerControl(Play)", 14: "PlayerControl(Next)", 15: "PlayerControl(Previous)",
             13: "PlayerControl(Stop)", 77: "PlayerControl(Forward)", 78: "PlayerControl(Rewind)"}
 
-    LONG_LINE = 36
+    def wrapped_lines(text, per_line):
+        """How many lines a textbox wraps text into: greedy word wrap on an
+        estimated characters-per-line (measured on screenshots of Estuary:
+        ~58 characters of font27 and ~40 of font37 fill the 730 column)."""
+        lines, used = 1, 0
+        for word in text.split():
+            need = len(word) + (1 if used else 0)
+            if used and used + need > per_line:
+                lines += 1
+                used = len(word)
+            else:
+                used += need
+        return lines
 
     class LyricsDialog(xbmcgui.WindowXMLDialog):
         """Lyrics over Kodi's player, from the addon's skin file
         (resources/skins/Default/1080i/script-applemusic-lyrics.xml): the
-        visualisation stays visible, the header is the player's own info
-        labels, and a fixedlist keeps the current line focused while Kodi
-        scrolls the rest past it. Word-timed lines fill in as they are sung."""
+        visualisation stays visible and the header is the player's own info
+        labels. The lines are laid out here rather than in a Kodi list, whose
+        rows all share one height: each lyric is as tall as its wrapped text,
+        the current one is centred in the column, and word-timed lines fill
+        in as they are sung."""
+
+        TOP, BOTTOM = 215, 1060          # the lyric column (1080 units)
+        ANCHOR = 600                     # centre of the current line
+        CUR_CHARS, CUR_LINE = 38, 52     # font37
+        REST_CHARS, REST_LINE = 56, 40   # font27
+        GAP, CUR_GAP = 16, 34            # between lines / around the current one
+        POOL = range(301, 321)
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
@@ -146,7 +167,8 @@ if xbmcgui is not None:
                        lines=lines, loader=loader)
 
         def onInit(self):
-            self.list = self.getControl(100)
+            self.current = self.getControl(300)
+            self.pool = [self.getControl(i) for i in self.POOL]
             self.status = self.getControl(201)
             self._fill(self.lines)
             threading.Thread(target=self._follow, daemon=True).start()
@@ -154,26 +176,65 @@ if xbmcgui is not None:
         def _fill(self, lines):
             self.lines = lines or []
             self.synced = bool(self.lines) and all(l["start"] is not None for l in self.lines)
-            self.list.reset()
-            items = []
-            for l in self.lines:
-                item = xbmcgui.ListItem(l["text"])
-                # About 40 characters of font37 fit the 730-wide column (two
-                # screenshots: a 40-character line just fitted, a 54-character
-                # one was cut); past 36 the current line uses the wrapping
-                # textbox, leaving room for wide letters.
-                if len(l["text"]) > LONG_LINE:
-                    item.setProperty("long", "1")
-                items.append(item)
-            self.list.addItems(items or [xbmcgui.ListItem("No lyrics for this song")])
             words = any(l["words"] for l in self.lines)
             self.status.setLabel("Synced lyrics, word by word" if words else
                                  "Synced lyrics" if self.synced else "Lyrics" if self.lines else "")
-            self.shown = -1
+            self.offset = 0
+            self.shown = None
+            self._layout(0, 0.0)
+
+        def _layout(self, idx, now):
+            """Place the current line centred on ANCHOR and stack the others
+            above and below it, each as tall as its wrapped text."""
+            for c in [self.current] + self.pool:
+                c.setVisible(False)
+            if not self.lines:
+                self.current.setText("No lyrics for this song")
+                self.current.setPosition(1140, self.ANCHOR - self.CUR_LINE // 2)
+                self.current.setHeight(self.CUR_LINE + 8)
+                self.current.setVisible(True)
+                return
+            idx = max(0, min(idx, len(self.lines) - 1))
+            cur = self.lines[idx]
+            h = wrapped_lines(cur["text"], self.CUR_CHARS) * self.CUR_LINE
+            top = self.ANCHOR - h // 2
+            self.current.setPosition(1140, top)
+            self.current.setHeight(h + 8)
+            self.current.setText(karaoke(cur, now) if self.synced else cur["text"])
+            free = list(self.pool)
+            # Lines already sung, upward from the current one
+            y = top - self.CUR_GAP
+            i = idx - 1
+            while i >= 0 and free:
+                lh = wrapped_lines(self.lines[i]["text"], self.REST_CHARS) * self.REST_LINE
+                if y - lh < self.TOP:
+                    break
+                c = free.pop()
+                c.setPosition(1140, y - lh)
+                c.setHeight(lh + 6)
+                c.setText(self.lines[i]["text"])
+                y -= lh + self.GAP
+                i -= 1
+            # Lines to come, downward
+            y = top + h + self.CUR_GAP
+            i = idx + 1
+            while i < len(self.lines) and free:
+                lh = wrapped_lines(self.lines[i]["text"], self.REST_CHARS) * self.REST_LINE
+                if y + lh > self.BOTTOM:
+                    break
+                c = free.pop()
+                c.setPosition(1140, y)
+                c.setHeight(lh + 6)
+                c.setText(self.lines[i]["text"])
+                y += lh + self.GAP
+                i += 1
+            for c in [self.current] + [p for p in self.pool if p not in free]:
+                c.setVisible(True)
 
         def _follow(self):
             monitor = xbmc.Monitor()
             playing = None
+            shown_text = None
             while self.running and not monitor.abortRequested():
                 try:
                     if not self.player.isPlaying():
@@ -190,15 +251,16 @@ if xbmcgui is not None:
                         self._fill(self.loader() if self.loader else [])
                     except Exception:
                         self._fill([])
-                if self.synced:
-                    idx = max(0, current_index(self.lines, now))
-                    if idx != self.shown:
-                        if 0 <= self.shown < len(self.lines):
-                            self.list.getListItem(self.shown).setLabel(self.lines[self.shown]["text"])
-                        self.list.selectItem(idx)
-                        self.shown = idx
-                    if self.lines[idx]["words"]:
-                        self.list.getListItem(idx).setLabel(karaoke(self.lines[idx], now))
+                idx = max(0, current_index(self.lines, now)) if self.synced else self.offset
+                if idx != self.shown:
+                    self._layout(idx, now)
+                    self.shown = idx
+                    shown_text = None
+                elif self.synced and self.lines and self.lines[idx]["words"]:
+                    text = karaoke(self.lines[idx], now)
+                    if text != shown_text:
+                        self.current.setText(text)
+                        shown_text = text
                 monitor.waitForAbort(0.1)
             self.running = False
             self.close()
@@ -210,3 +272,5 @@ if xbmcgui is not None:
                 self.close()
             elif aid in PASS:
                 xbmc.executebuiltin(PASS[aid])
+            elif not self.synced and aid in (3, 4):           # up / down scroll unsynced lyrics
+                self.offset = max(0, min(len(self.lines) - 1, self.offset + (1 if aid == 4 else -1)))
