@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="script.module.lyricsview" name="Lyrics View" version="2026.12.4" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.0"/>
+	</requires>
+	<extension point="xbmc.python.module" library="lib"/>
+	<!-- Also a lyrics add-on, so it can be chosen for the player's Lyrics
+	     button: it hands Apple Music (or any add-on that sets the home
+	     window property lyricsview.handler) its own items, and otherwise
+	     shows the item's LRC or embedded lyrics, or a .lrc file next to it. -->
+	<extension point="xbmc.python.lyrics" library="provider.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Synced, word-by-word lyrics over Kodi's player for any add-on</summary>
+		<description lang="en_GB">A shared module for add-ons: a full-screen lyrics view over the player. The line being sung is large and white and fills in word by word when the lyrics have word timing; the view follows the song, scrolls with keys, the mouse wheel and touch, and plays from a line when you click it. Reads LRC (including word-timed LRC) and TTML. The add-on supplies the lyrics. Used by the Apple Music add-on.</description>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<news>2026.12.4
+- Date version, like the repository's other add-ons
+
+v1.0.2
+- Same as 1.0.1 under a new number, so Kodi replaces an early 1.0.1 copy that lacked watch=
+
+v1.0.1
+- watch= for streams whose address never changes (live radio): a new item is noticed when its value changes, and the loader can update the header
+- A static sheet (follow=False, with title, subtitle and artwork) for the lyrics of an item that isn't playing
+
+v1.0.0
+- First release: synced and word-by-word lyrics view, LRC and TTML reading, scrolling, click to play from a line
+- Also a lyrics add-on for the player's Lyrics button: the playing item's own lyrics (embedded, LRC from its add-on, or a .lrc file next to it), or the add-on that has better ones (Apple Music)</news>
+		<assets>
+			<icon>icon.png</icon>
+		</assets>
+	</extension>
+</addon>
