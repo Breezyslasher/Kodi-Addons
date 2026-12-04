@@ -335,7 +335,19 @@ class Api:
         51-52 kept is gone. Their files are removed."""
         for old in ("library_%s.json", "library2_%s.json"):
             kodiutils.delete_file(old % re.sub(r"[^a-z-]", "", kind))
-        return self.get_all_parallel("/v1/me/library/%s" % kind, {"limit": 100}, user=True, pages=200)
+        # Asks for 300 a page: Apple's catalogue accepts 200 and 300 but
+        # caps pages at 100 (checked), and the library may do the same;
+        # if it refuses the larger limit instead, 100 is used.
+        try:
+            return self.get_all_parallel("/v1/me/library/%s" % kind, {"limit": self.LIBRARY_PAGE},
+                                         user=True, pages=200)
+        except AppleMusicError as exc:
+            if "400" not in str(exc):
+                raise
+            kodiutils.log("limit=%d refused (%s); using 100" % (self.LIBRARY_PAGE, exc))
+            return self.get_all_parallel("/v1/me/library/%s" % kind, {"limit": 100}, user=True, pages=200)
+
+    LIBRARY_PAGE = 300
 
     @staticmethod
     def clear_library_cache():
