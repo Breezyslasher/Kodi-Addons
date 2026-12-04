@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "98"
+BUILD = "99"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1240,10 +1240,21 @@ def _live_song():
             # is what the stream sends, shown as the player's title / artist
             # (no Apple song id, so lyrics are found by search).
             title, artist = xbmc.getInfoLabel("MusicPlayer.Title"), xbmc.getInfoLabel("MusicPlayer.Artist")
-            if not (title and artist):
+            ids = {}
+            if 'text="' in title:
+                # iHeart's stream title is a set of fields: text="<title>"
+                # song_spot="M" (music; "T" is a station ID) ...
+                # itunesTrackId="<Apple song id, or 0>" ...
+                fields = dict(re.findall(r'(\w+)="([^"]*)"', title))
+                title = fields.get("text", "")
+                if fields.get("itunesTrackId", "0") not in ("", "0"):
+                    ids = {"stream": fields["itunesTrackId"]}
+                if fields.get("song_spot", "M") != "M" and not ids:
+                    artist = ""      # not a song: no search
+            if not title:
                 return None
             return {"title": title, "artist": artist, "album": xbmc.getInfoLabel("MusicPlayer.Album"),
-                    "art": "", "adamids": {}}
+                    "art": "", "adamids": ids}
         if not playing.startswith(proxy.base() + "/live/"):
             return None
         meta = json.loads(xbmcgui.Window(10000).getProperty("applemusic.live") or "{}")
