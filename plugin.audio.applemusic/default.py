@@ -334,6 +334,22 @@ def play_live(api, p):
         li = isa_item(master, None)
     li.getMusicInfoTag().setTitle(p.get("name") or "")
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
+    # Kodi queues the whole folder when one entry is played, so picking one
+    # live station queued every one, and a failing station fell through to
+    # the next. A live station plays on its own: drop the other stations.
+    try:
+        playlist = xbmc.PlayList(xbmc.PLAYLIST_MUSIC)
+        others = [playlist[i].getPath() for i in range(playlist.size())]
+        mine = sys.argv[0] + sys.argv[2]
+        dropped = 0
+        for path in others:
+            if "action=live" in path and path != mine:
+                playlist.remove(path)
+                dropped += 1
+        if dropped:
+            kodiutils.log("Removed %d other live station(s) from the queue" % dropped)
+    except Exception as exc:
+        kodiutils.log_error("Could not tidy the queue: %s" % exc)
 
 
 def router(paramstring):

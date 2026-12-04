@@ -235,26 +235,36 @@ class Handler(BaseHTTPRequestHandler):
         return resp
 
     def _live_master(self, target):
-        """Apple's live radio master, with each child playlist routed through
-        /live/media so its key lines can be fixed for ISA."""
+        """Apple's live radio master reduced to its highest-bandwidth variant
+        (what music-assistant plays), routed through /live/media. Apple
+        Music 1's master names AUDIO groups it never defines, which ISA
+        warns about ("Undefined GROUP-ID"), so AUDIO= is dropped."""
         resp = self._fetch(target)
         kodiutils.log("Live master: HTTP %s, %d bytes" % (resp.status_code, len(resp.text)))
         if resp.status_code != 200:
             return self._reply(resp.status_code)
-        out = []
-        for line in resp.text.splitlines():
+        lines = resp.text.splitlines()
+        best, inf = None, None
+        for line in lines:
             s = line.strip()
-            if s.startswith("#EXT-X-STREAM-INF") or s.startswith("#EXT-X-MEDIA"):
+            if s.startswith("#") and not s.startswith("#EXTM3U"):
                 kodiutils.log("Live master: %s" % re.sub(r'URI="[^"]*"', 'URI=..', s)[:200])
-            if s and not s.startswith("#"):
-                s = "%s/live/media.m3u8?u=%s" % (base(), quote(urljoin(target, s), safe=""))
-            elif 'URI="' in s and (s.startswith("#EXT-X-MEDIA") or s.startswith("#EXT-X-I-FRAME")):
-                s = re.sub(r'URI="([^"]+)"', lambda m: 'URI="%s/live/media.m3u8?u=%s"' % (
-                    base(), quote(urljoin(target, m.group(1)), safe="")), s)
-            elif s.startswith("#EXT-X-SESSION-KEY"):
-                continue
-            out.append(s)
-        self._reply(200, "\n".join(out).encode() + b"\n", "application/vnd.apple.mpegurl")
+            if s.startswith("#EXT-X-STREAM-INF"):
+                inf = s
+            elif inf and s and not s.startswith("#"):
+                bw = int((re.search(r"[:,]BANDWIDTH=(\d+)", inf) or re.search(r"(\d+)", "0")).group(1))
+                if best is None or bw > best[0]:
+                    best = (bw, inf, urljoin(target, s))
+                inf = None
+        if not best:
+            kodiutils.log_error("Live master has no variant")
+            return self._reply(502)
+        bw, inf, child = best
+        codecs = re.search(r'CODECS="([^"]+)"', inf)
+        kodiutils.log("Live master: playing the %d bps variant" % bw)
+        text = ("#EXTM3U\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-STREAM-INF:BANDWIDTH=%d%s\n%s/live/media.m3u8?u=%s\n"
+                % (bw, ',CODECS="%s"' % codecs.group(1) if codecs else "", base(), quote(child, safe="")))
+        self._reply(200, text.encode(), "application/vnd.apple.mpegurl")
 
     def _live_media(self, target):
         """A live media playlist: Widevine key lines kept (keyInfo stripped,
@@ -265,8 +275,16 @@ class Handler(BaseHTTPRequestHandler):
         if resp.status_code != 200:
             kodiutils.log_error("Live playlist: HTTP %s" % resp.status_code)
             return self._reply(resp.status_code)
-        out, new = [], []
-        for line in resp.text.splitlines():
+        out, new, cur_kid = [], [], None
+        lines = resp.text.splitlines()
+        # The init segment goes through /init with the playlist's key id, as
+        # for songs: Apple TV's init segments carry an all-zero tenc key id,
+        # which makes ISA fail every sample. Patched only when zero.
+        for line in lines:
+            if line.startswith("#EXT-X-KEY") and 'KEYFORMAT="%s"' % WV in line:
+                cur_kid = pssh_and_kid(re.search(r'URI="([^"]+)"', line).group(1))[1]
+                break
+        for line in lines:
             s = line.strip()
             if s.startswith("#EXT-X-KEY"):
                 if 'KEYFORMAT="%s"' % WV not in s:
@@ -275,9 +293,11 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 uri = re.search(r'URI="([^"]+)"', s).group(1)
                 _, kid = pssh_and_kid(uri)
+                cur_kid = kid
                 with _LOCK:
                     if kid and kid not in _LIVE_KEYS:
                         new.append(kid)
+                        kodiutils.log("Live key line: %s" % re.sub(r'URI="[^"]*"', 'URI=..', s)[:200])
                     _LIVE_KEYS.pop(kid, None)
                     _LIVE_KEYS[kid] = uri
                 fixed = re.sub(r";keyInfo=[^;,\"]*", "", s)
@@ -286,7 +306,8 @@ class Handler(BaseHTTPRequestHandler):
                 out.append(fixed)
                 continue
             if s.startswith("#EXT-X-MAP"):
-                s = re.sub(r'URI="([^"]+)"', lambda m: 'URI="%s"' % urljoin(target, m.group(1)), s)
+                s = re.sub(r'URI="([^"]+)"', lambda m: 'URI="%s/init?u=%s&kid=%s"' % (
+                    base(), quote(urljoin(target, m.group(1)), safe=""), cur_kid or ""), s)
             elif s and not s.startswith("#"):
                 s = urljoin(target, s)
             out.append(s)
@@ -327,8 +348,10 @@ class Handler(BaseHTTPRequestHandler):
             headers["Range"] = self.headers["Range"]
         resp = requests.get(target, headers=headers, timeout=30)
         data, patched = patch_tenc(resp.content, kid)
-        kodiutils.log("Init segment: HTTP %s, %d bytes, range %s, patched %d tenc key id(s)"
-                      % (resp.status_code, len(data), headers.get("Range"), patched))
+        i = data.find(b"schm")
+        scheme = data[i + 8:i + 12].decode("ascii", "replace") if i >= 0 else None
+        kodiutils.log("Init segment: HTTP %s, %d bytes, range %s, scheme %s, patched %d tenc key id(s)"
+                      % (resp.status_code, len(data), headers.get("Range"), scheme, patched))
         extra = {}
         if resp.headers.get("Content-Range"):
             extra["Content-Range"] = resp.headers["Content-Range"]
