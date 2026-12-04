@@ -22,7 +22,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "44"
+BUILD = "45"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1102,18 +1102,37 @@ def defer_from_music_player(p):
     silent clip instead and leave the service a note to jump to this
     playlist position (JSON-RPC Player.GoTo, which plays the entry without
     naming a player, so Kodi picks the video player). True if deferred."""
+    home = xbmcgui.Window(10000)
+    note = home.getProperty("applemusic.goto")
+    if note.startswith("jumped:"):
+        # The addon's own jump (Player.GoTo) is resolving this item: play
+        # the song normally, whatever the music player is doing right now.
+        home.clearProperty("applemusic.goto")
+        if note == "jumped:%s" % own_playlist_position():
+            return False
     if not forced_music_player():
         return False
     pos = own_playlist_position()
     if pos is None:
         kodiutils.log("Music player is playing, but this item isn't in the music playlist; resolving normally")
         return False
-    xbmcgui.Window(10000).setProperty("applemusic.goto", str(pos))
+    playlist = xbmc.PlayList(xbmc.PLAYLIST_MUSIC)
+    now = playlist.getposition() == pos   # Next: Kodi has already moved to this item
+    home.setProperty("applemusic.goto", "jumped:%d" % pos if now else str(pos))
     li = xbmcgui.ListItem(p.get("name") or "Apple Music", path=SILENCE)
     li.getMusicInfoTag().setTitle(p.get("name") or "")
     kodiutils.log("Build %s: Kodi's music player was forced onto playlist item %d; "
-                  "playing a silent clip and handing over to the video player" % (BUILD, pos))
+                  "playing a silent clip and handing over to the video player%s"
+                  % (BUILD, pos, " now" if now else " when the current song ends"))
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
+    if now:
+        # Jump straight away rather than waiting for the clip to start: it
+        # saves the time the music player takes to open the clip. (When the
+        # next song is only being prepared, the jump has to wait for the
+        # clip, or it would cut the current song short; the service does it.)
+        res = xbmc.executeJSONRPC(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "Player.GoTo",
+                                              "params": {"playerid": 0, "to": pos}}))
+        kodiutils.log("Jumped to playlist item %d: %s" % (pos, res))
     return True
 
 

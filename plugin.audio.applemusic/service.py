@@ -23,7 +23,7 @@ def handover():
     the video player."""
     home = xbmcgui.Window(10000)
     pos = home.getProperty("applemusic.goto")
-    if not pos:
+    if not pos or not pos.isdigit():    # "jumped:N": the addon already jumped
         return False
     try:
         playing = xbmc.Player().getPlayingFile()
