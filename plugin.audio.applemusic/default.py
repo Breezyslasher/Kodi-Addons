@@ -22,7 +22,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "48"
+BUILD = "49"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1080,12 +1080,12 @@ def show_lyrics(api, catalog_id, name=""):
         return xbmcgui.Dialog().textviewer(name or "Lyrics", "\n".join(l["text"] for l in lyrics.parse(ttml)))
 
     def loader():
-        cid, t, a, _ = _playing_song()
-        return (_lyric_lines(api, cid) if cid and not cid.startswith("i.") else []), t, a
+        # The view wants just the lines (returning a tuple here made it show
+        # "No lyrics" after every song change).
+        cid = _playing_song()[0]
+        return _lyric_lines(api, cid) if cid and not cid.startswith("i.") else []
 
-    view = lyrics.LyricsDialog.create(_lyric_lines(api, catalog_id), loader)
-    view.doModal()
-    del view
+    lyrics.show(_lyric_lines(api, catalog_id), loader)
 
 
 def forced_music_player():

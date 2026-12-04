@@ -1,0 +1,26 @@
+# Kodi Media Center language file
+# Addon Name: Lyrics View
+# Addon id: script.module.lyricsview
+msgid ""
+msgstr ""
+"Language-Team: English (United Kingdom)\n"
+"Language: en_GB\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "#30000"
+msgid "No lyrics for this item"
+msgstr ""
+
+msgctxt "#30001"
+msgid "Synced lyrics, word by word"
+msgstr ""
+
+msgctxt "#30002"
+msgid "Synced lyrics"
+msgstr ""
+
+msgctxt "#30003"
+msgid "Lyrics"
+msgstr ""

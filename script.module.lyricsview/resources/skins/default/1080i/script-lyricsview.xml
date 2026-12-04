@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Apple Music lyrics, drawn the Kodi way: a skin window over the player
-     (the visualisation stays visible), a dark panel on the right with the
-     player's own info labels, and a Kodi list of lyric lines that Kodi scrolls itself. -->
+<!-- script.module.lyricsview: synced lyrics drawn the Kodi way, a skin
+     window over the player (the visualisation or video stays visible), a
+     dark panel on the right with the player's own info labels (or the
+     calling add-on's title/subtitle window properties), and a Kodi list of
+     lyric lines that Kodi scrolls itself. -->
 <window>
 	
 	<animation type="WindowOpen" reversible="false">
@@ -41,7 +43,18 @@
 			<height>40</height>
 			<font>font30_title</font>
 			<textcolor>FFFFFFFF</textcolor>
-			<label>$INFO[MusicPlayer.Title]</label>
+			<label>$INFO[Window.Property(title)]</label>
+			<visible>!String.IsEmpty(Window.Property(title))</visible>
+		</control>
+		<control type="label">
+			<left>1290</left>
+			<top>62</top>
+			<width>580</width>
+			<height>40</height>
+			<font>font30_title</font>
+			<textcolor>FFFFFFFF</textcolor>
+			<label>$INFO[Player.Title]</label>
+			<visible>String.IsEmpty(Window.Property(title))</visible>
 		</control>
 		<control type="label">
 			<left>1290</left>
@@ -50,7 +63,18 @@
 			<height>34</height>
 			<font>font13</font>
 			<textcolor>B3FFFFFF</textcolor>
-			<label>$INFO[MusicPlayer.Artist]$INFO[MusicPlayer.Album, · ]</label>
+			<label>$INFO[Window.Property(subtitle)]</label>
+			<visible>!String.IsEmpty(Window.Property(subtitle))</visible>
+		</control>
+		<control type="label">
+			<left>1290</left>
+			<top>104</top>
+			<width>580</width>
+			<height>34</height>
+			<font>font13</font>
+			<textcolor>B3FFFFFF</textcolor>
+			<label>$INFO[MusicPlayer.Artist]$INFO[VideoPlayer.Artist]$INFO[MusicPlayer.Album, · ]</label>
+			<visible>String.IsEmpty(Window.Property(subtitle))</visible>
 		</control>
 		<control type="label" id="201">
 			<left>1290</left>

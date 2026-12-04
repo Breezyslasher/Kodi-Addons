@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="script.module.lyricsview" name="Lyrics View" version="1.0.0" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.0"/>
+	</requires>
+	<extension point="xbmc.python.module" library="lib"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Synced, word-by-word lyrics over Kodi's player for any add-on</summary>
+		<description lang="en_GB">A shared module for add-ons: a full-screen lyrics view over the player. The line being sung is large and white and fills in word by word when the lyrics have word timing; the view follows the song, scrolls with keys, the mouse wheel and touch, and plays from a line when you click it. Reads LRC (including word-timed LRC) and TTML. The add-on supplies the lyrics. Used by the Apple Music add-on.</description>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<news>v1.0.0
+- First release: synced and word-by-word lyrics view, LRC and TTML reading, scrolling, click to play from a line</news>
+		<assets>
+			<icon>icon.png</icon>
+		</assets>
+	</extension>
+</addon>
