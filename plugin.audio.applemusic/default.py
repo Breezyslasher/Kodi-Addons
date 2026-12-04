@@ -19,6 +19,9 @@ AS_SCRIPT = len(sys.argv) < 2 or not str(sys.argv[1]).lstrip("-").isdigit()
 BASE = "plugin://plugin.audio.applemusic/" if AS_SCRIPT else sys.argv[0]
 HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
+# Test builds all carry the same addon.xml version, so the log says which
+# build is installed.
+BUILD = "42"
 
 
 def url(**params):
@@ -504,6 +507,7 @@ def isa_item(manifest, lic):
     # skipped, Kodi starts the item normally and the property applies. The
     # stream type reaches ISA separately (manifest_type, or .m3u8 in the URL).
     li.setMimeType("video/vnd.apple.mpegurl")
+    kodiutils.log("Build %s: stream marked video/vnd.apple.mpegurl (keeps it from PAPlayer)" % BUILD)
     li.setContentLookup(False)
     if isa_json_drm():
         li.setProperty("inputstream.adaptive.drm", json.dumps({"com.widevine.alpha": {
