@@ -379,6 +379,8 @@ def library(api, kind=None):
         folder("Music Videos", action="library", kind="music-videos")
         folder("Recently Added", action="library", kind="recently-added")
         folder("Search Your Library", action="libsearch")
+        li = xbmcgui.ListItem("Add to Kodi's music library")
+        xbmcplugin.addDirectoryItem(HANDLE, url(action="kodisync"), li, False)
         return end()
     if kind == "recently-added":
         add_any(api.recently_added())
@@ -651,6 +653,62 @@ def queue_autoplay(api, catalog_id):
         kodiutils.log_error("Autoplay failed: %s" % exc)
 
 
+LIBRARY_SOURCE = "plugin://plugin.audio.applemusic/?action=kodilib"
+
+
+def kodi_library_listing(api):
+    """Your library songs as a folder Kodi's music scanner can import.
+
+    The scanner keeps an item only if its music tag is already loaded
+    (CMusicInfoScanner::ScanTags drops untagged ones), and only
+    ListItem.setInfo("music", ...) marks a tag loaded -- the InfoTagMusic
+    setters do not. Addon folders are not filtered by file extension
+    (CPluginDirectory::AllowAll), so plugin:// song paths are kept. The
+    album artist is not a setInfo key, so it is set on the tag after."""
+    count = 0
+    for res in api.library("songs"):
+        a = res.get("attributes") or {}
+        pp = a.get("playParams") or {}
+        lib = is_library(res)
+        # A short, stable path for Kodi's database: no preview URL (play
+        # looks it up when it needs one).
+        u = url(action="play", id=res.get("id", ""),
+                cid=pp.get("catalogId") or ("" if lib else pp.get("id") or res.get("id", "")),
+                lib=1 if lib else 0)
+        li = xbmcgui.ListItem(a.get("name") or "?")
+        info = {"title": a.get("name") or "", "artist": a.get("artistName") or "",
+                "album": a.get("albumName") or "", "genre": " / ".join(a.get("genreNames") or []),
+                "mediatype": "song"}
+        if a.get("trackNumber"):
+            info["tracknumber"] = int(a["trackNumber"])
+        if a.get("discNumber"):
+            info["discnumber"] = int(a["discNumber"])
+        if a.get("durationInMillis"):
+            info["duration"] = int(a["durationInMillis"] / 1000)
+        if (a.get("releaseDate") or "")[:4].isdigit():
+            info["year"] = int(a["releaseDate"][:4])
+        li.setInfo("music", info)
+        li.getMusicInfoTag().setAlbumArtist(a.get("albumArtistName") or a.get("artistName") or "")
+        thumb = art(a)
+        li.setArt({"thumb": thumb, "icon": thumb})
+        xbmcplugin.addDirectoryItem(HANDLE, u, li, False)
+        count += 1
+    kodiutils.log("Kodi library listing: %d song(s)" % count)
+    end("songs")
+
+
+def kodi_library_sync():
+    """Ask Kodi to scan that folder into its music library (JSON-RPC
+    AudioLibrary.Scan takes a directory). Run again to pick up new songs."""
+    if not xbmcgui.Dialog().yesno("Apple Music", "Add your Apple Music library songs to Kodi's music library?\n\n"
+                                  "Run this again to pick up songs you add later. Kodi's Clean library may "
+                                  "remove them; syncing again puts them back."):
+        return
+    req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
+           "params": {"directory": LIBRARY_SOURCE, "showdialogs": True}}
+    kodiutils.log("Kodi library sync: %s" % xbmc.executeJSONRPC(json.dumps(req)))
+
+
 def rate(api, p):
     value = int(p.get("value", "0")) or None
     api.rate(p["kind"], p["id"], value)
@@ -920,6 +978,10 @@ def router(paramstring):
             root()
         elif action == "search":
             search(api, p.get("term"))
+        elif action == "kodilib":
+            kodi_library_listing(api)
+        elif action == "kodisync":
+            kodi_library_sync()
         elif action == "searchmore":
             search_more(api, p["term"], p["kind"], int(p.get("offset", "25")))
         elif action == "social":
@@ -1027,7 +1089,7 @@ def router(paramstring):
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
         if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove", "signin", "signout", "lyrics",
-                      "follow", "answer", "share", "credits", "schedule", "songartist"):
+                      "follow", "answer", "share", "credits", "schedule", "songartist", "kodisync"):
             pass
         elif action not in ("play", "station", "live", "video"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
