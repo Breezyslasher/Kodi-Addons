@@ -496,7 +496,14 @@ def isa_item(manifest, lic):
     # (STREAM_PROPERTY_INPUTSTREAM_PLAYER, read by CPlayerCoreFactory) sends
     # the item to the video player, which opens the stream.
     li.setProperty("inputstream-player", "videodefaultplayer")
-    li.setMimeType("application/vnd.apple.mpegurl")
+    # A video MIME type, so a song queued after a local or Plex song isn't
+    # handed to PAPlayer: for gapless playback Kodi resolves the next item
+    # and gives it to the playing PAPlayer unless the item IsVideo()
+    # (CApplication's GUI_MSG_QUEUE_NEXT_ITEM; IsVideo() is true for a
+    # "video/" MIME type). PAPlayer ignores inputstream-player and failed;
+    # skipped, Kodi starts the item normally and the property applies. The
+    # stream type reaches ISA separately (manifest_type, or .m3u8 in the URL).
+    li.setMimeType("video/vnd.apple.mpegurl")
     li.setContentLookup(False)
     if isa_json_drm():
         li.setProperty("inputstream.adaptive.drm", json.dumps({"com.widevine.alpha": {
