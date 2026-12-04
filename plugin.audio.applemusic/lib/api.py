@@ -15,6 +15,7 @@ From gamdl's source (glomatico/gamdl, 3.x, gamdl/api/apple_music.py):
 import json
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
@@ -242,6 +243,92 @@ class Api:
             kodiutils.log("%s: %d item(s) over %d page(s)" % (path.split("?")[0], len(out), page))
         return out
 
+    def _get_retry(self, url, params, user):
+        try:
+            return self.get(url, params, user)
+        except AppleMusicError as exc:
+            kodiutils.log("%s failed (%s); retrying once" % (url.split("?")[0], exc))
+            time.sleep(1)
+            return self.get(url, params, user)
+
+    def get_all_parallel(self, path, params=None, user=False, pages=100, workers=8):
+        """get_all, with the pages after the first fetched `workers` at a
+        time. Apple pages a large library 25 at a time whatever limit is
+        asked for (1539 songs came in 59 pages, ~0.45 s each, one after
+        another: 26 s in a test), and its next links differ only in
+        offset=, so they can be requested together. Order is kept; a page
+        that fails twice ends the list there, keeping what came before."""
+        first = self._get_retry(path, params, user)
+        out = list(first.get("data", []))
+        nxt = first.get("next") or ""
+        m = re.search(r"([?&]offset=)(\d+)", nxt)
+        if not m or not out:
+            return out if not nxt else out + self._follow(first, path, user, pages)
+        step = int(m.group(2))
+        template = nxt[:m.start(2)] + "%d" + nxt[m.end(2):]
+        total = (first.get("meta") or {}).get("total")
+        start, page, done = step, 1, False
+        started = time.time()
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            while not done and page < pages:
+                offsets = [start + i * step for i in range(workers)
+                           if page + i < pages and (total is None or start + i * step < total)]
+                if not offsets:
+                    break
+                results = list(pool.map(lambda o: self._page(template % o, user), offsets))
+                for data in results:
+                    page += 1
+                    if data is None:
+                        kodiutils.log_error("%s: a page failed twice; keeping the %d item(s) fetched"
+                                            % (path.split("?")[0], len(out)))
+                        done = True
+                        break
+                    out.extend(data.get("data", []))
+                    if not data.get("next") or not data.get("data"):
+                        done = True
+                        break
+                start += len(offsets) * step
+        kodiutils.log("%s: %d item(s) over %d page(s) in %.1f s" % (path.split("?")[0], len(out), page,
+                                                                   time.time() - started))
+        return out
+
+    def _page(self, url, user):
+        try:
+            return self._get_retry(url, None, user)
+        except AppleMusicError:
+            return None
+
+    def _follow(self, first, path, user, pages):
+        """The rest of a list whose next links aren't plain offsets."""
+        out, data, page = [], first, 1
+        while data.get("next") and page < pages:
+            page += 1
+            data = self._page(data["next"], user)
+            if data is None:
+                break
+            out.extend(data.get("data", []))
+        return out
+
+    # Big library lists are kept for a few minutes, so going back into
+    # Songs is instant; adding or removing anything here clears them.
+    LIBRARY_CACHE_SECS = 600
+
+    def library_cached(self, kind):
+        name = "library_%s.json" % re.sub(r"[^a-z-]", "", kind)
+        cached = kodiutils.read_json(name) or {}
+        if cached.get("items") is not None and time.time() - cached.get("time", 0) < self.LIBRARY_CACHE_SECS:
+            kodiutils.log("Library %s from the cache (%d item(s), %d s old)"
+                          % (kind, len(cached["items"]), time.time() - cached["time"]))
+            return cached["items"]
+        items = self.get_all_parallel("/v1/me/library/%s" % kind, {"limit": 100}, user=True, pages=200)
+        kodiutils.write_json(name, {"time": time.time(), "items": items})
+        return items
+
+    @staticmethod
+    def clear_library_cache():
+        for kind in ("songs", "albums", "artists", "music-videos", "playlists"):
+            kodiutils.delete_file("library_%s.json" % kind)
+
     def storefront(self):
         if self._sf:
             return self._sf
@@ -273,7 +360,8 @@ class Api:
 
     def playlist_tracks(self, playlist_id, library=False):
         if library:
-            return self.get_all("/v1/me/library/playlists/%s/tracks" % playlist_id, {"limit": 100}, user=True, pages=100)
+            return self.get_all_parallel("/v1/me/library/playlists/%s/tracks" % playlist_id, {"limit": 100},
+                                         user=True, pages=100)
         return self.get_all(self.cat("/playlists/%s/tracks" % playlist_id), {"limit": 100}, pages=100)
 
     def artist_albums(self, artist_id):
@@ -288,7 +376,7 @@ class Api:
         return self.get_all("/v1/me/library/artists/%s/albums" % artist_id, user=True)
 
     def library(self, kind):
-        return self.get_all("/v1/me/library/%s" % kind, {"limit": 100}, user=True, pages=100)
+        return self.library_cached(kind)
 
     def song(self, song_id):
         return self.get(self.cat("/songs/%s" % song_id))["data"][0]
@@ -319,10 +407,12 @@ class Api:
 
     def library_add(self, kind, item_id):
         """kind: songs, albums, playlists or music-videos (catalogue ids)."""
+        self.clear_library_cache()
         return self.send("POST", "/v1/me/library", params={"ids[%s]" % kind: item_id})
 
     def library_remove(self, kind, library_id):
         """kind: songs, albums, playlists or music-videos (library ids)."""
+        self.clear_library_cache()
         return self.send("DELETE", "/v1/me/library/%s/%s" % (kind, library_id))
 
     def playlist_remove(self, playlist_id, library_song_id, kind="library-songs"):
@@ -341,6 +431,7 @@ class Api:
         return self.send("POST", "/v1/me/library/playlists/%s/tracks" % playlist_id, body={"data": tracks})
 
     def playlist_create(self, name, tracks):
+        self.clear_library_cache()
         return self.send("POST", "/v1/me/library/playlists", body={
             "attributes": {"name": name},
             "relationships": {"tracks": {"data": tracks}}})
@@ -548,6 +639,7 @@ class Api:
 
     def favorite(self, kind, item_id, on=True):
         """UpdateFavoritesIntent: POST adds, DELETE removes, ids[<type>]."""
+        self.clear_library_cache()     # a favourite is added to the library too
         return self.send("POST" if on else "DELETE", "/v1/me/favorites",
                          params={"ids[%s]" % kind: item_id})
 
