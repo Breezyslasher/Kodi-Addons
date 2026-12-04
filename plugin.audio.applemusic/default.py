@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "63"
+BUILD = "64"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -404,6 +404,8 @@ def radio(api, kind=None, genre=None):
             folder("Your Station", action="radio", kind="personal")
             folder("Recent Stations", action="radio", kind="recent")
         folder("Stations by Genre", action="radio", kind="genres")
+        li = xbmcgui.ListItem("Check Apple's station lists (test, writes to the log)")
+        xbmcplugin.addDirectoryItem(HANDLE, url(action="radioprobe"), li, False)
         return end()
     if kind == "genres":
         for g in api.station_genres():
@@ -413,6 +415,69 @@ def radio(api, kind=None, genre=None):
              "recent": api.recent_stations}.get(kind)
     add_any(items() if items else api.genre_stations(genre))
     end("songs")
+
+
+def radio_probe(api):
+    """Test: what station lists Apple offers beyond the seven live ones.
+    Logs Apple's Radio page (editorial grouping "radio", as the web player
+    loads it), the rooms it links to, and a station search."""
+    found, hrefs = {}, []
+
+    def walk(o):
+        if isinstance(o, dict):
+            if o.get("type") == "stations" and o.get("attributes"):
+                a = o["attributes"]
+                found[o["id"]] = (a.get("name"), a.get("isLive"), (a.get("playParams") or {}).get("format"),
+                                  (a.get("playParams") or {}).get("streamingKind"), a.get("stationProviderName"),
+                                  a.get("streamingRadioSubType"))
+            for k, v in o.items():
+                if k in ("href", "next") and isinstance(v, str) and v not in hrefs:
+                    hrefs.append(v)
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+
+    def report(label):
+        live = [v for v in found.values() if v[1]]
+        broadcast = [v for v in found.values() if v[4] or v[3] == 2 or v[5] == "Shoutcast"]
+        kodiutils.log("Radio probe %s: %d station(s), %d live, %d broadcast; e.g. %s" % (
+            label, len(found), len(live), len(broadcast), broadcast[:5] or live[:5]))
+
+    sf = api.storefront()
+    try:
+        page = api.get("/v1/editorial/%s/groupings" % sf, {"name": "radio", "platform": "web",
+                                                           "include[stations]": "events,radio-show"})
+        walk(page)
+        report("Radio page")
+        rooms = [h for h in hrefs if "/rooms/" in h or "editorial-elements" in h or "/stations" in h]
+        kodiutils.log("Radio probe links on the Radio page (%d): %s" % (len(hrefs), hrefs[:40]))
+        for h in rooms[:15]:
+            nxt, pages = h, 0
+            while nxt and pages < 10:
+                try:
+                    d = api.get(nxt.split("?")[0], dict(parse_qsl(nxt.split("?", 1)[1])) if "?" in nxt else None)
+                except Exception as exc:
+                    kodiutils.log("Radio probe %s failed: %s" % (nxt, exc))
+                    break
+                walk(d)
+                nxt, pages = d.get("next"), pages + 1
+            report("after %s" % h)
+    except Exception as exc:
+        kodiutils.log_error("Radio probe: Radio page failed: %s" % exc)
+    found.clear()
+    for term in ("radio", "fm"):
+        offset, more = 0, True
+        while more and offset < 500:
+            try:
+                data, more = api.search_type(term, "stations", offset)
+            except Exception as exc:
+                kodiutils.log("Radio probe search %s failed: %s" % (term, exc))
+                break
+            walk(data)
+            offset += 25
+        report("search '%s' (%d result(s) read)" % (term, offset))
+    kodiutils.notify("Radio check done - see the log")
 
 
 def library(api, kind=None):
@@ -1441,6 +1506,8 @@ def router(paramstring):
             show_credits(api, p)
         elif action == "schedule":
             show_schedule(api, p)
+        elif action == "radioprobe":
+            radio_probe(api)
         elif action == "iptv_channels":
             iptv_channels(api, p["port"])
         elif action == "iptv_epg":
