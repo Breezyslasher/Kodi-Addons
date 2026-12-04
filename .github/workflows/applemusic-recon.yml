@@ -1,0 +1,36 @@
+name: Apple Music recon
+
+# Research for a future plugin.audio.applemusic: what the music.apple.com web
+# player's APIs return, run from a GitHub runner. The probe prints shapes,
+# claims and tag names only -- this repository is public, so nothing secret
+# reaches the log. Optional repo secret APPLE_MUSIC_MUT (a media-user-token
+# from a signed-in music.apple.com session) unlocks the signed-in checks.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/recon/applemusic_probe.py'
+      - '.github/workflows/applemusic-recon.yml'
+
+concurrency:
+  group: applemusic-recon-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: python3 -m pip install --quiet requests
+      - name: Probe (research; never fails)
+        env:
+          APPLE_MUSIC_MUT: ${{ secrets.APPLE_MUSIC_MUT }}
+        run: |
+          python3 .github/recon/applemusic_probe.py | tee probe.txt
+          { echo '### Apple Music recon'; echo '```'; cat probe.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
