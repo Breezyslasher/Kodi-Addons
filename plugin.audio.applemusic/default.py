@@ -9,7 +9,7 @@ import xbmcaddon
 import xbmcgui
 import xbmcplugin
 
-from lib import kodiutils, proxy
+from lib import kodiutils, lyrics, proxy
 from lib.api import Api, AppleMusicError, media_user_token
 
 BASE = sys.argv[0]
@@ -117,6 +117,9 @@ def song_entry(res):
         # A song's station is ra.<catalog song id> (calyx, PR #121).
         menu.insert(0, ("Start station from this song", "PlayMedia(%s)" % url(
             action="station", id="ra." + catalog_id, name=a.get("name") or "")))
+        if a.get("hasLyrics", True):
+            menu.insert(1, ("Lyrics", "RunPlugin(%s)" % url(
+                action="lyrics", cid=catalog_id, name=a.get("name") or "")))
     if menu:
         li.addContextMenuItems(menu)
     preview = ((a.get("previews") or [{}])[0] or {}).get("url", "")
@@ -228,6 +231,8 @@ def root():
     if media_user_token():
         folder("Recently Played", action="recent")
         folder("Replay", action="replay")
+        li = xbmcgui.ListItem("Lyrics (now playing)")
+        xbmcplugin.addDirectoryItem(HANDLE, url(action="lyrics"), li, False)
         folder("Library", action="library")
     end()
 
@@ -648,11 +653,49 @@ def resolve_song(api, item_id, catalog_id, lib, preview):
     return li
 
 
+def attach_lyrics(api, li, catalog_id):
+    """Put the song's lyrics on its info tag (MusicPlayer.Lyrics): LRC when
+    Apple's TTML is line-synced, else plain text."""
+    if not (catalog_id and media_user_token() and kodiutils.get_setting_bool("lyrics", True)):
+        return
+    try:
+        ttml = api.lyrics_ttml(catalog_id)
+        if not ttml:
+            kodiutils.log("No lyrics for %s" % catalog_id)
+            return
+        text, _, synced = lyrics.convert(ttml)
+        if text:
+            li.getMusicInfoTag().setLyrics(text)
+            kodiutils.log("Lyrics attached (%s, %d lines)" % ("synced" if synced else "plain", text.count("\n") + 1))
+    except Exception as exc:
+        kodiutils.log_error("Lyrics failed: %s" % exc)
+
+
+def show_lyrics(api, catalog_id, name=""):
+    if not catalog_id:
+        player = xbmc.Player()
+        try:
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(player.getPlayingFile()).query)
+            catalog_id = (q.get("adam") or [""])[0]
+            name = player.getMusicInfoTag().getTitle()
+        except Exception:
+            catalog_id = ""
+        if not catalog_id or catalog_id.startswith("i."):
+            return kodiutils.notify("No Apple Music song is playing")
+    ttml = api.lyrics_ttml(catalog_id)
+    if not ttml:
+        return kodiutils.notify("No lyrics for this song")
+    _, plain, _ = lyrics.convert(ttml)
+    xbmcgui.Dialog().textviewer(name or "Lyrics", plain)
+
+
 def play(api, p):
     li = resolve_song(api, p.get("id", ""), p.get("cid", ""), p.get("lib") == "1", p.get("preview"))
     if li is None:
         kodiutils.notify("Could not play this song")
         return xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+    attach_lyrics(api, li, p.get("cid", ""))
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
 
@@ -689,6 +732,7 @@ def play_station(api, p):
     tag.setArtist(a.get("artistName") or "")
     tag.setAlbum(a.get("albumName") or "")
     li.setArt({"thumb": art(a), "icon": art(a)})
+    attach_lyrics(api, li, fp.get("cid", ""))
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
 
@@ -729,6 +773,8 @@ def router(paramstring):
             root()
         elif action == "search":
             search(api, p.get("term"))
+        elif action == "lyrics":
+            show_lyrics(api, p.get("cid", ""), p.get("name", ""))
         elif action == "signin":
             sign_in(api)
         elif action == "signout":
@@ -810,7 +856,7 @@ def router(paramstring):
     except Exception as exc:
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
-        if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove", "signin", "signout"):
+        if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove", "signin", "signout", "lyrics"):
             pass
         elif action not in ("play", "station", "live", "video"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)

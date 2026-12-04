@@ -359,6 +359,20 @@ class Api:
     def curator_playlists(self, kind, curator_id):
         return self.get_all(self.cat("/%s/%s/playlists" % (kind, curator_id)), {"limit": 25}, pages=4)
 
+    # -- lyrics ------------------------------------------------------------
+    # Catalogue songs have a "lyrics" relationship (the route answers "No
+    # related resources" without a user token, where an unknown name is
+    # "Invalid Path Value"); the web player reads the TTML from
+    # attributes.ttml of the returned lyrics resource.
+
+    def lyrics_ttml(self, catalog_id):
+        try:
+            d = self.get(self.cat("/songs/%s/lyrics" % catalog_id), user=True)
+        except AppleMusicError:
+            return None
+        data = d.get("data") or []
+        return (data[0].get("attributes") or {}).get("ttml") if data else None
+
     # -- ratings, Replay, folders, playlist edits --------------------------
 
     def rate(self, kind, item_id, value):
@@ -370,9 +384,48 @@ class Api:
 
     def replay(self, view):
         """Documented music summaries for the latest year: view is
-        top-songs, top-albums or top-artists."""
+        top-songs, top-albums or top-artists. Apple returns wrapper items
+        without a name whose id is base64 of "year-2026-song-<catalog id>"
+        (seen in a test log), so they are resolved to the real catalogue
+        resources."""
         d = self.get("/v1/me/music-summaries", {"filter[year]": "latest", "views": view}, user=True)
-        return (((d.get("data") or [{}])[0].get("views") or {}).get(view) or {}).get("data", [])
+        items = (((d.get("data") or [{}])[0].get("views") or {}).get(view) or {}).get("data", [])
+        if items:
+            first = items[0]
+            kodiutils.log("Replay %s: %d item(s), first type %s, attributes %s, relationships %s" % (
+                view, len(items), first.get("type"), sorted(first.get("attributes") or {}),
+                sorted(first.get("relationships") or {})))
+        return self.resolve_wrapped(items)
+
+    def resolve_wrapped(self, items):
+        import base64 as b64
+        out, wanted = [], []
+        for it in items:
+            if (it.get("attributes") or {}).get("name"):
+                out.append(it)
+                continue
+            rel = next((r.get("data", [None])[0] for r in (it.get("relationships") or {}).values()
+                        if r.get("data") and (r["data"][0].get("attributes") or {}).get("name")), None)
+            if rel:
+                out.append(rel)
+                continue
+            try:
+                raw = b64.urlsafe_b64decode(it.get("id", "") + "=" * (-len(it.get("id", "")) % 4)).decode("utf-8")
+                m = re.match(r".*-(song|album|artist|playlist|music-video)-([0-9A-Za-z.]+)$", raw)
+            except Exception:
+                m = None
+            if m:
+                wanted.append((m.group(1) + "s", m.group(2)))
+                out.append(("pending", m.group(1) + "s", m.group(2)))
+        found = {}
+        for kind in set(k for k, _ in wanted):
+            ids = [i for k, i in wanted if k == kind]
+            for start in range(0, len(ids), 100):
+                d = self.get(self.cat("/%s" % kind), {"ids": ",".join(ids[start:start + 100])})
+                for r in d.get("data", []):
+                    found[(kind, r.get("id"))] = r
+        resolved = [found.get((x[1], x[2])) if isinstance(x, tuple) else x for x in out]
+        return [r for r in resolved if r]
 
     def folder_children(self, folder_id="p.playlistsroot"):
         return self.get_all("/v1/me/library/playlist-folders/%s/children" % folder_id, {"limit": 100},

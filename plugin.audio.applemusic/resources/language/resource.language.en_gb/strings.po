@@ -62,3 +62,7 @@ msgstr ""
 msgctxt "#30019"
 msgid "Sign out"
 msgstr ""
+
+msgctxt "#30020"
+msgid "Attach Apple's lyrics to the playing song (synced where available)"
+msgstr ""
