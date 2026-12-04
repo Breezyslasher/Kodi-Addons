@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "80"
+BUILD = "81"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -135,10 +135,26 @@ def edit_menu(res):
         else:
             items.append(("Pin in library", "RunPlugin(%s)" % url(action="pin", id=lib_id, on=1, name=name)))
     if PLAYLIST_CTX.get("id") and lib and base_kind in ("songs", "music-videos"):
-        items.append(("Move up in playlist", "RunPlugin(%s)" % url(
-            action="plmove", pl=PLAYLIST_CTX["id"], id=res.get("id", ""), delta=-1, pos=res.get("_pos", ""))))
-        items.append(("Move down in playlist", "RunPlugin(%s)" % url(
-            action="plmove", pl=PLAYLIST_CTX["id"], id=res.get("id", ""), delta=1, pos=res.get("_pos", ""))))
+        pl, pos, tid = PLAYLIST_CTX["id"], res.get("_pos", ""), res.get("id", "")
+        held = picked_up()
+        if held and held.get("pl") == pl:
+            if held.get("pos") == pos and held.get("id") == tid:
+                items.insert(0, ("Cancel move", "RunPlugin(%s)" % url(action="pickup", pl=pl, cancel=1)))
+            else:
+                items.insert(0, ("Drop \"%s\" above this" % held.get("name", ""), "RunPlugin(%s)" % url(
+                    action="plmove", pl=pl, id=held.get("id"), pos=held.get("pos"), at=pos, side="above")))
+                items.insert(1, ("Drop \"%s\" below this" % held.get("name", ""), "RunPlugin(%s)" % url(
+                    action="plmove", pl=pl, id=held.get("id"), pos=held.get("pos"), at=pos, side="below")))
+        else:
+            items.append(("Pick up to move", "RunPlugin(%s)" % url(
+                action="pickup", pl=pl, id=tid, pos=pos, name=name)))
+        count = PLAYLIST_CTX.get("count", 0)
+        if pos != 0:
+            items.append(("Move up in playlist", "RunPlugin(%s)" % url(
+                action="plmove", pl=pl, id=tid, delta=-1, pos=pos)))
+        if pos == "" or not count or pos < count - 1:
+            items.append(("Move down in playlist", "RunPlugin(%s)" % url(
+                action="plmove", pl=pl, id=tid, delta=1, pos=pos)))
     if kind == "library-playlists":
         items.append(("Show on your profile", "RunPlugin(%s)" % url(action="share", id=res.get("id", ""), name=name)))
     if kind == "library-playlists" and (res.get("attributes") or {}).get("canEdit"):
@@ -339,6 +355,7 @@ def add_any(items):
         if res.get("id") in gone:
             continue
         if PLAYLIST_CTX.get("id"):
+            PLAYLIST_CTX["count"] = len(items)
             # Its place in the playlist: a song added twice has one library
             # id for both copies, so removing or moving one needs the place.
             res["_pos"] = n
@@ -1018,11 +1035,24 @@ def playlist_move(api, p):
         return kodiutils.notify("Track not found in the playlist")
     pos = int(p["pos"]) if p.get("pos", "").isdigit() else -1
     i = pos if 0 <= pos < len(ids) and ids[pos] == track else ids.index(track)
-    j = i + delta
-    if j < 0 or j >= len(ids):
-        return
     order = list(tracks)
-    order[i], order[j] = order[j], order[i]
+    if p.get("at", "").isdigit():
+        # Dropped above or below another track (pick up and drop).
+        xbmcgui.Window(10000).clearProperty(PICKUP)
+        at = int(p["at"])
+        if not 0 <= at < len(ids) or at == i:
+            return xbmc.executebuiltin("Container.Refresh")
+        moved = order.pop(i)
+        if at > i:
+            at -= 1               # the target moved up one when this left
+        order.insert(at + (1 if p.get("side") == "below" else 0), moved)
+        if [t.get("id") for t in order] == ids:
+            return xbmc.executebuiltin("Container.Refresh")
+    else:
+        j = i + delta
+        if j < 0 or j >= len(ids):
+            return
+        order[i], order[j] = order[j], order[i]
     body = [{"id": t["id"], "type": t["type"]} for t in order]
     api.playlist_replace(pl, body)
     after = [t.get("id") for t in api.get_all("/v1/me/library/playlists/%s/tracks" % pl,
@@ -1069,6 +1099,29 @@ def playlist_remove(api, p):
     else:
         api.playlist_remove(pl, p["id"], p.get("kind") or "library-songs")
     kodiutils.notify("Removed from the playlist: %s" % p.get("name", ""))
+    xbmc.executebuiltin("Container.Refresh")
+
+
+PICKUP = "applemusic.pickup"
+
+
+def picked_up():
+    """The playlist track picked up to move: {pl, id, pos, name}, or None."""
+    try:
+        return json.loads(xbmcgui.Window(10000).getProperty(PICKUP) or "null")
+    except ValueError:
+        return None
+
+
+def pick_up(p):
+    home = xbmcgui.Window(10000)
+    if p.get("cancel"):
+        home.clearProperty(PICKUP)
+        kodiutils.notify("Move cancelled")
+    else:
+        home.setProperty(PICKUP, json.dumps({"pl": p["pl"], "id": p["id"], "name": p.get("name", ""),
+                                             "pos": int(p["pos"]) if str(p.get("pos", "")).isdigit() else ""}))
+        kodiutils.notify("Picked up: %s. Open the menu on another song to drop it." % p.get("name", ""))
     xbmc.executebuiltin("Container.Refresh")
 
 
@@ -1684,6 +1737,8 @@ def router(paramstring):
             playlist_edit(api, p)
         elif action == "plmove":
             playlist_move(api, p)
+        elif action == "pickup":
+            pick_up(p)
         elif action == "playlist":
             if p.get("lib") == "1":
                 PLAYLIST_CTX["id"] = p["id"]
@@ -1735,7 +1790,7 @@ def router(paramstring):
     except Exception as exc:
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
-        if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove", "signin", "signout", "lyrics",
+        if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove", "pickup", "signin", "signout", "lyrics",
                       "follow", "answer", "share", "credits", "schedule", "songartist", "kodisync",
                       "fav", "pin", "pinmove", "pladdto", "block", "cancelreq", "dismissfriend"):
             pass
