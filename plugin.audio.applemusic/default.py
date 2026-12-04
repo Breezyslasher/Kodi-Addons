@@ -81,6 +81,8 @@ def edit_menu(res):
             action="plmove", pl=PLAYLIST_CTX["id"], id=res.get("id", ""), delta=-1)))
         items.append(("Move down in playlist", "RunPlugin(%s)" % url(
             action="plmove", pl=PLAYLIST_CTX["id"], id=res.get("id", ""), delta=1)))
+    if kind == "library-playlists":
+        items.append(("Show on your profile", "RunPlugin(%s)" % url(action="share", id=res.get("id", ""), name=name)))
     if kind == "library-playlists" and (res.get("attributes") or {}).get("canEdit"):
         items.append(("Rename playlist", "RunPlugin(%s)" % url(
             action="pledit", id=res.get("id", ""), field="name", name=name)))
@@ -120,6 +122,8 @@ def song_entry(res):
         if a.get("hasLyrics", True):
             menu.insert(1, ("Lyrics", "RunPlugin(%s)" % url(
                 action="lyrics", cid=catalog_id, name=a.get("name") or "")))
+        menu.insert(2, ("Credits", "RunPlugin(%s)" % url(action="credits", cid=catalog_id, name=a.get("name") or "")))
+        menu.insert(3, ("Go to artist", "RunPlugin(%s)" % url(action="songartist", cid=catalog_id)))
     if menu:
         li.addContextMenuItems(menu)
     preview = ((a.get("previews") or [{}])[0] or {}).get("url", "")
@@ -166,6 +170,8 @@ def add_station(res):
     li.setProperty("IsPlayable", "true")
     if pp.get("format") == "stream" or a.get("isLive"):
         u = url(action="live", pp=json.dumps(pp), name=name)
+        li.addContextMenuItems([("Schedule", "RunPlugin(%s)" % url(
+            action="schedule", id=pp.get("id") or res.get("id", ""), name=name))])
     else:
         u = url(action="station", id=pp.get("id") or res.get("id", ""), name=name)
     xbmcplugin.addDirectoryItem(HANDLE, u, li, False)
@@ -186,6 +192,16 @@ def add_container(res):
         folder(label, art(a), menu=edit_menu(res), action="playlist", id=res["id"], lib=lib)
     elif kind == "library-artists":
         folder(label, art(a), action="libartist", id=res["id"])
+    elif kind == "social-profiles":
+        label = a.get("name") or a.get("handle") or label
+        if a.get("handle"):
+            label = "%s (@%s)" % (label, a["handle"])
+        folder(label, art(a), menu=[
+            ("Follow", "RunPlugin(%s)" % url(action="follow", id=res["id"], on=1)),
+            ("Unfollow", "RunPlugin(%s)" % url(action="follow", id=res["id"], on=0)),
+            ("Accept follow request", "RunPlugin(%s)" % url(action="answer", id=res["id"], accept=1)),
+            ("Decline follow request", "RunPlugin(%s)" % url(action="answer", id=res["id"], accept=0))],
+            action="profile", id=res["id"])
     elif kind in ("apple-curators", "curators"):
         folder(label, art(a), action="curator", kind=kind, id=res["id"])
     elif "artist" in kind:
@@ -231,6 +247,7 @@ def root():
     if media_user_token():
         folder("Recently Played", action="recent")
         folder("Replay", action="replay")
+        folder("Friends", action="social")
         li = xbmcgui.ListItem("Lyrics (now playing)")
         xbmcplugin.addDirectoryItem(HANDLE, url(action="lyrics"), li, False)
         folder("Library", action="library")
@@ -291,13 +308,20 @@ def search(api, term=None):
     if others:
         folder("Suggestions: %s" % ", ".join(others[:4]), action="suggest", term=term)
     res = api.search(term)
-    for kind, label in (("artists", "Artists"), ("albums", "Albums"), ("playlists", "Playlists")):
-        for r in (res.get(kind) or {}).get("data", []):
-            add_container(r)
-    for r in (res.get("songs") or {}).get("data", []):
-        add_song(r)
-    for r in (res.get("music-videos") or {}).get("data", []):
-        add_video(r)
+    for kind, label in (("artists", "Artists"), ("albums", "Albums"), ("playlists", "Playlists"),
+                        ("songs", "Songs"), ("music-videos", "Music Videos")):
+        block = res.get(kind) or {}
+        add_any(block.get("data", []))
+        if block.get("next"):
+            folder("More %s..." % label, action="searchmore", term=term, kind=kind, offset=25)
+    end("songs")
+
+
+def search_more(api, term, kind, offset):
+    items, more = api.search_type(term, kind, offset)
+    add_any(items)
+    if more:
+        folder("More...", action="searchmore", term=term, kind=kind, offset=offset + 25)
     end("songs")
 
 
@@ -372,6 +396,9 @@ def library(api, kind=None):
 
 def artist(api, artist_id, section=None):
     if not section:
+        li = xbmcgui.ListItem("Artist Station")
+        li.setProperty("IsPlayable", "true")
+        xbmcplugin.addDirectoryItem(HANDLE, url(action="station", id="ra." + artist_id, name="Artist Station"), li, False)
         for label, view in (("Latest Release", "latest-release"), ("Top Songs", "top-songs"),
                             ("Albums", "full-albums"), ("Singles & EPs", "singles"),
                             ("Live Albums", "live-albums"), ("Compilations", "compilation-albums"),
@@ -511,6 +538,117 @@ def full_track(api, item_id, catalog_id, lib):
     if not asset or not asset.get("URL"):
         raise AppleMusicError("no %s asset (have %s)" % (FLAVOR, flavors))
     return isa_item(proxy.master_url(asset["URL"], adam, use_lib), proxy.license_url(adam, use_lib))
+
+
+def social(api, section=None, profile_id=None):
+    """Friends (routes and include lists from music.apple.com's bundle):
+    your profile's following / followers / requests / shared playlists /
+    listening to, a friend's profile, and finding someone by handle."""
+    prof = api.social_profile(profile_id) if profile_id else api.my_profile()
+    if prof is None:
+        kodiutils.notify("No Apple Music profile found")
+        return end()
+    rels = prof.get("relationships") or {}
+    if not section:
+        a = prof.get("attributes") or {}
+        kodiutils.log("Social profile %s: attributes %s, relationships %s" % (
+            prof.get("id"), sorted(a), {k: len(v.get("data", [])) for k, v in rels.items()}))
+        sections = (("Listening To", "listening-to"), ("Shared Playlists", "shared-playlists"),
+                    ("Following", "followees"), ("Followers", "followers"))
+        if not profile_id:
+            sections += (("Follow Requests", "pending-followers"),)
+        for label, key in sections:
+            n = len((rels.get(key) or {}).get("data", []))
+            folder("%s (%d)" % (label, n), action="profile" if profile_id else "social",
+                   id=profile_id or "", section=key)
+        if not profile_id:
+            folder("Find someone by handle", action="findprofile")
+        return end()
+    add_any((rels.get(section) or {}).get("data", []))
+    end("albums")
+
+
+def find_profile(api):
+    handle = kodiutils.input_text("Apple Music handle")
+    if not handle:
+        return xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+    add_any(api.find_profile(handle))
+    end()
+
+
+def share_playlist(api, p):
+    """Add a library playlist to the ones shown on your profile. The web
+    player replaces the whole list (PUT), so the current list is read first
+    and the call is refused unless every current entry is a library playlist
+    id -- otherwise it would drop them."""
+    prof = api.my_profile() or {}
+    current = ((prof.get("relationships") or {}).get("shared-playlists") or {}).get("data", [])
+    ids = [x.get("id") for x in current]
+    if any(not str(i).startswith("p.") for i in ids):
+        kodiutils.log_error("Shared playlists are not library ids (%s); not replacing them" % ids[:5])
+        return kodiutils.notify("Could not update your profile's playlists safely")
+    if p["id"] in ids:
+        return kodiutils.notify("Already on your profile")
+    api.share_playlists(ids + [p["id"]])
+    kodiutils.notify("Shown on your profile: %s" % p.get("name", ""))
+
+
+def show_credits(api, p):
+    lines = []
+    for title, people in api.credits(p["cid"]):
+        lines.append("[B]%s[/B]" % title)
+        lines += ["%s - %s" % (n, r) if r else n for n, r in people]
+        lines.append("")
+    if not lines:
+        return kodiutils.notify("No credits for this song")
+    xbmcgui.Dialog().textviewer("Credits: %s" % p.get("name", ""), "\n".join(lines))
+
+
+def show_schedule(api, p):
+    import datetime
+    lines = []
+    for e in api.station_schedule(p["id"]):
+        try:
+            start = datetime.datetime.strptime(e.get("startTime", ""), "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=datetime.timezone.utc).astimezone().strftime("%a %H:%M")
+        except ValueError:
+            start = e.get("startTime", "")
+        lines.append("%s  %s" % (start, e.get("title") or (e.get("description") or {}).get("standard", "")))
+    if not lines:
+        return kodiutils.notify("No schedule for this station")
+    xbmcgui.Dialog().textviewer("Schedule: %s" % p.get("name", ""), "\n".join(lines))
+
+
+def go_to_artist(api, p):
+    artist_id = api.song_artist_id(p["cid"])
+    if not artist_id:
+        return kodiutils.notify("No artist found")
+    xbmc.executebuiltin("Container.Update(%s)" % url(action="artist", id=artist_id))
+
+
+def queue_autoplay(api, catalog_id):
+    """When the song being resolved is the last in the queue, continue the
+    way the web player does: an autoplay station seeded from this song
+    (POST /v1/me/stations/continuous), its tracks queued, then a "(more)"
+    entry that fetches the station's next tracks."""
+    if not (catalog_id and media_user_token() and kodiutils.get_setting_bool("autoplay", True)):
+        return
+    try:
+        playlist = xbmc.PlayList(xbmc.PLAYLIST_MUSIC)
+        if playlist.size() == 0 or playlist.getposition() < playlist.size() - 1:
+            return
+        station, tracks = api.autoplay([catalog_id])
+        kodiutils.log("Autoplay station %s with %d track(s)" % (station, len(tracks)))
+        for t in tracks:
+            u, item = song_entry(t)
+            playlist.add(u, item)
+        if station:
+            more = xbmcgui.ListItem("Autoplay (more)")
+            more.setProperty("IsPlayable", "true")
+            more.getMusicInfoTag().setTitle("Autoplay (more)")
+            playlist.add(url(action="station", id=station, name="Autoplay"), more)
+    except Exception as exc:
+        kodiutils.log_error("Autoplay failed: %s" % exc)
 
 
 def rate(api, p):
@@ -705,6 +843,7 @@ def play(api, p):
         return xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
     attach_lyrics(api, li, p.get("cid", ""))
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
+    queue_autoplay(api, p.get("cid", ""))
 
 
 def play_station(api, p):
@@ -781,6 +920,29 @@ def router(paramstring):
             root()
         elif action == "search":
             search(api, p.get("term"))
+        elif action == "searchmore":
+            search_more(api, p["term"], p["kind"], int(p.get("offset", "25")))
+        elif action == "social":
+            social(api, p.get("section"))
+        elif action == "profile":
+            social(api, p.get("section"), p["id"])
+        elif action == "findprofile":
+            find_profile(api)
+        elif action == "follow":
+            api.follow(p["id"], p.get("on") == "1")
+            kodiutils.notify("Followed" if p.get("on") == "1" else "Unfollowed")
+        elif action == "answer":
+            api.answer_request(p["id"], p.get("accept") == "1")
+            kodiutils.notify("Request accepted" if p.get("accept") == "1" else "Request declined")
+            xbmc.executebuiltin("Container.Refresh")
+        elif action == "share":
+            share_playlist(api, p)
+        elif action == "credits":
+            show_credits(api, p)
+        elif action == "schedule":
+            show_schedule(api, p)
+        elif action == "songartist":
+            go_to_artist(api, p)
         elif action == "lyrics":
             show_lyrics(api, p.get("cid", ""), p.get("name", ""))
         elif action == "signin":
@@ -864,7 +1026,8 @@ def router(paramstring):
     except Exception as exc:
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
-        if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove", "signin", "signout", "lyrics"):
+        if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove", "signin", "signout", "lyrics",
+                      "follow", "answer", "share", "credits", "schedule", "songartist"):
             pass
         elif action not in ("play", "station", "live", "video"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)

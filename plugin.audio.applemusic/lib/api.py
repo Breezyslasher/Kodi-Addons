@@ -155,6 +155,23 @@ class Api:
 
     # -- AMP API ---------------------------------------------------------
 
+    def refresh_user_token(self):
+        """Re-mint the media-user-token from this addon's own Apple ID session
+        (its saved cookies) when Apple rejects the current one. A token from
+        the Apple TV addon is left to that addon. Returns True if renewed."""
+        if not _own_signin_token():
+            return False
+        try:
+            from .auth import AppleAuth
+            auth = AppleAuth()
+            auth.tokens.pop("media_user_token", None)
+            tok = auth.authorize_media(self.tv_token())
+            kodiutils.log("media-user-token renewed: %s" % bool(tok))
+            return bool(tok)
+        except Exception as exc:
+            kodiutils.log_error("Token renewal failed: %s" % exc)
+            return False
+
     def get(self, path, params=None, user=False):
         # Catalogue requests ask for each item's "library" relationship (the
         # recon found catalogue songs have one: /songs/{id}/library answers
@@ -170,6 +187,8 @@ class Api:
         resp = self.s.get(url, params=params, headers=self.headers(user), timeout=30)
         if resp.status_code == 401:
             self.token(refresh=True)
+            resp = self.s.get(url, params=params, headers=self.headers(user), timeout=30)
+        if resp.status_code in (401, 403) and user and self.refresh_user_token():
             resp = self.s.get(url, params=params, headers=self.headers(user), timeout=30)
         if resp.status_code == 400 and params and params.get("relate") == "library":
             kodiutils.log("relate=library refused for %s; retrying without" % path.split("?")[0])
@@ -222,8 +241,8 @@ class Api:
 
     def playlist_tracks(self, playlist_id, library=False):
         if library:
-            return self.get_all("/v1/me/library/playlists/%s/tracks" % playlist_id, user=True, pages=10)
-        return self.get_all(self.cat("/playlists/%s/tracks" % playlist_id), pages=10)
+            return self.get_all("/v1/me/library/playlists/%s/tracks" % playlist_id, {"limit": 100}, user=True, pages=100)
+        return self.get_all(self.cat("/playlists/%s/tracks" % playlist_id), {"limit": 100}, pages=100)
 
     def artist_albums(self, artist_id):
         return self.get_all(self.cat("/artists/%s/albums" % artist_id))
@@ -237,7 +256,7 @@ class Api:
         return self.get_all("/v1/me/library/artists/%s/albums" % artist_id, user=True)
 
     def library(self, kind):
-        return self.get_all("/v1/me/library/%s" % kind, {"limit": 100}, user=True, pages=5)
+        return self.get_all("/v1/me/library/%s" % kind, {"limit": 100}, user=True, pages=100)
 
     def song(self, song_id):
         return self.get(self.cat("/songs/%s" % song_id))["data"][0]
@@ -252,6 +271,11 @@ class Api:
         resp = self.s.request(method, AMP + path, params=params,
                               data=json.dumps(body) if body is not None else None,
                               headers=headers, timeout=30)
+        if resp.status_code in (401, 403) and self.refresh_user_token():
+            headers = self.headers(user=True, json_body=body is not None)
+            resp = self.s.request(method, AMP + path, params=params,
+                                  data=json.dumps(body) if body is not None else None,
+                                  headers=headers, timeout=30)
         kodiutils.log("%s %s -> HTTP %s" % (method, path.split("?")[0], resp.status_code))
         if resp.status_code not in (200, 201, 202, 204):
             kodiutils.log_error("%s %s failed: %s" % (method, path, resp.text[:300]))
@@ -358,6 +382,84 @@ class Api:
 
     def curator_playlists(self, kind, curator_id):
         return self.get_all(self.cat("/%s/%s/playlists" % (kind, curator_id)), {"limit": 25}, pages=4)
+
+    # -- more search, autoplay, artist stations, credits, schedules ----------
+
+    def search_type(self, term, kind, offset=0):
+        """One result type, a page at a time (25), for the "More" entries."""
+        res = self.get(self.cat("/search"), {"term": term, "types": kind, "limit": 25, "offset": offset})
+        block = (res.get("results") or {}).get(kind) or {}
+        return block.get("data", []), bool(block.get("next"))
+
+    def autoplay(self, seeds):
+        """The web player's autoplay station (musickit: POST
+        /v1/me/stations/continuous with the songs to seed from, with=tracks):
+        (station id, first tracks)."""
+        body = {"data": [{"id": i, "type": "library-songs" if i.startswith("i.") else "songs"} for i in seeds]}
+        d = self.send("POST", "/v1/me/stations/continuous", params={"with": "tracks"}, body=body)
+        res = d.get("results") or {}
+        station = res.get("station") or {}
+        if isinstance(station, list):
+            station = station[0] if station else {}
+        tracks = [t for t in (res.get("tracks") or []) if "song" in t.get("type", "")]
+        return station.get("id"), tracks
+
+    def artist_station(self, artist_id):
+        d = self.get(self.cat("/artists/%s/station" % artist_id))
+        return (d.get("data") or [None])[0]
+
+    def song_artist_id(self, catalog_id):
+        d = self.get(self.cat("/songs/%s" % catalog_id), {"include": "artists"})
+        arts = (((d.get("data") or [{}])[0].get("relationships") or {}).get("artists") or {}).get("data") or []
+        return arts[0]["id"] if arts else None
+
+    def credits(self, catalog_id):
+        """[(category title, [(name, roles)])] from the song's credits."""
+        out = []
+        for cat in self.get(self.cat("/songs/%s/credits" % catalog_id)).get("data", []):
+            people = [((p.get("attributes") or {}).get("name", ""), ", ".join((p.get("attributes") or {}).get("roleNames") or []))
+                      for p in ((cat.get("relationships") or {}).get("credit-artists") or {}).get("data", [])]
+            out.append(((cat.get("attributes") or {}).get("title") or "", people))
+        return out
+
+    def station_schedule(self, station_id):
+        d = self.get(self.cat("/stations/%s" % station_id), {"include": "events"})
+        return [(e.get("attributes") or {}) for e in
+                (((d.get("data") or [{}])[0].get("relationships") or {}).get("events") or {}).get("data", [])]
+
+    # -- social (routes and parameters from music.apple.com's index bundle) --
+
+    SOCIAL_INCLUDE = "followers,followees,pending-followers,shared-playlists,listening-to"
+
+    def my_profile(self):
+        d = self.get("/v1/me/social/profile", {"include": self.SOCIAL_INCLUDE,
+                                               "extend": "pendingFollowersCount,followState"}, user=True)
+        return (d.get("data") or [None])[0]
+
+    def social_profile(self, profile_id):
+        d = self.get("/v1/social/%s/social-profiles" % self.storefront(),
+                     {"ids": profile_id, "include": "followers,followees,shared-playlists,listening-to",
+                      "extend": "followState"}, user=True)
+        return (d.get("data") or [None])[0]
+
+    def find_profile(self, handle):
+        d = self.get("/v1/social/%s/social-profiles" % self.storefront(),
+                     {"filter[handle]": handle.lstrip("@"), "extend": "followState"}, user=True)
+        return d.get("data", [])
+
+    def follow(self, profile_id, on=True):
+        return self.send("POST" if on else "DELETE", "/v1/me/social/profile/followees",
+                         body={"data": [{"id": profile_id, "type": "social-profiles"}]})
+
+    def answer_request(self, profile_id, accept):
+        path = "/v1/me/social/profile/followers" if accept else "/v1/me/social/profile/pending-followers"
+        return self.send("POST" if accept else "DELETE", path,
+                         body={"data": [{"id": profile_id, "type": "social-profiles"}]})
+
+    def share_playlists(self, library_playlist_ids):
+        """Replace the playlists shown on your profile (PUT, as the web player)."""
+        return self.send("PUT", "/v1/me/social/profile/shared-playlists",
+                         body={"data": [{"id": i, "type": "library-playlists"} for i in library_playlist_ids]})
 
     # -- lyrics ------------------------------------------------------------
     # Catalogue songs have a "lyrics" relationship (the route answers "No

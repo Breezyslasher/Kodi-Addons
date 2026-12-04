@@ -66,3 +66,7 @@ msgstr ""
 msgctxt "#30020"
 msgid "Attach Apple's lyrics to the playing song (synced where available)"
 msgstr ""
+
+msgctxt "#30021"
+msgid "Autoplay similar music when the queue ends"
+msgstr ""

@@ -12,5 +12,6 @@
         <setting id="preview_fallback" type="bool" label="30012" default="true" />
         <setting id="report_plays" type="bool" label="30013" default="true" />
         <setting id="lyrics" type="bool" label="30020" default="true" />
+        <setting id="autoplay" type="bool" label="30021" default="true" />
     </category>
 </settings>

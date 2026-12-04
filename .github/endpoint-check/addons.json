@@ -1,6 +1,7 @@
 [
   {"name": "Apple TV", "spec": "plugin.video.appletv/tools/endpoints.json", "script": "", "issue_label": "appletv-endpoint",
    "paths": ["plugin.video.appletv/"]},
+  {"name": "Apple Music", "spec": "plugin.audio.applemusic/tools/endpoints.json", "script": "", "issue_label": "applemusic-endpoint", "paths": ["plugin.audio.applemusic/"]},
   {"name": "Starz", "spec": "plugin.video.starz/tools/endpoints.json", "script": "", "issue_label": "starz-endpoint",
    "paths": ["plugin.video.starz/"]},
   {"name": "Fawesome", "spec": "", "script": "plugin.video.fawesome/tools/check_endpoints.py", "issue_label": "fawesome-endpoint",

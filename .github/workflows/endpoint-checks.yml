@@ -22,6 +22,7 @@ on:
       - '.github/workflows/endpoint-check.yml'
       - '.github/workflows/endpoint-checks.yml'
       - 'plugin.video.appletv/**'
+      - 'plugin.audio.applemusic/**'
       - 'plugin.video.shoutfactorytv/**'
       - 'plugin.video.starz/**'
       - 'plugin.video.fawesome/**'

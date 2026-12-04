@@ -1,0 +1,241 @@
+{
+  "name": "Apple Music (plugin.audio.applemusic)",
+  "defaults": {
+    "timeout": 30,
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    }
+  },
+  "checks": [
+    {
+      "id": "developer_token",
+      "url": "https://tv.apple.com",
+      "headers": {
+        "Accept": "text/html"
+      },
+      "expect": {
+        "status": 200
+      },
+      "save": {
+        "bearer": "regex:\"developerToken\"\\s*:\\s*\"([A-Za-z0-9_.\\-]{20,})\""
+      },
+      "note": "The addon's fallback developer token (the recon showed the Music API accepts it). Every call below needs it."
+    },
+    {
+      "id": "catalog_search",
+      "url": "https://amp-api.music.apple.com/v1/catalog/us/search?term=radiohead&types=songs,albums,artists,playlists,music-videos&limit=2",
+      "headers": {
+        "Authorization": "Bearer {bearer}",
+        "Origin": "https://music.apple.com"
+      },
+      "expect": {
+        "json_paths": [
+          "results.songs.data[0].id",
+          "results.albums.data[0].id",
+          "results.artists.data[0].id"
+        ]
+      },
+      "save": {
+        "song": "json:results.songs.data[0].id",
+        "artist": "json:results.artists.data[0].id"
+      },
+      "note": "Search, and the ids the checks below use."
+    },
+    {
+      "id": "song_assets",
+      "url": "https://amp-api.music.apple.com/v1/catalog/us/songs/{song}?extend=extendedAssetUrls&relate=library",
+      "headers": {
+        "Authorization": "Bearer {bearer}",
+        "Origin": "https://music.apple.com"
+      },
+      "expect": {
+        "json_paths": [
+          "data[0].attributes.playParams.id",
+          "data[0].attributes.previews[0].url",
+          "data[0].attributes.extendedAssetUrls.enhancedHls"
+        ]
+      },
+      "note": "Song detail: play id, the 30-second preview and the enhancedHls master (Dolby Atmos path)."
+    },
+    {
+      "id": "artist_views",
+      "url": "https://amp-api.music.apple.com/v1/catalog/us/artists/{artist}/view/top-songs?limit=2",
+      "headers": {
+        "Authorization": "Bearer {bearer}",
+        "Origin": "https://music.apple.com"
+      },
+      "expect": {
+        "json_paths": [
+          "data[0].id"
+        ]
+      },
+      "note": "Artist page sections."
+    },
+    {
+      "id": "artist_station",
+      "url": "https://amp-api.music.apple.com/v1/catalog/us/artists/{artist}/station",
+      "headers": {
+        "Authorization": "Bearer {bearer}",
+        "Origin": "https://music.apple.com"
+      },
+      "expect": {
+        "json_paths": [
+          "data[0].attributes.playParams.id"
+        ]
+      },
+      "note": "Artist station (ra.<artist id>)."
+    },
+    {
+      "id": "charts",
+      "url": "https://amp-api.music.apple.com/v1/catalog/us/charts?types=songs,albums,playlists&limit=2",
+      "headers": {
+        "Authorization": "Bearer {bearer}",
+        "Origin": "https://music.apple.com"
+      },
+      "expect": {
+        "json_paths": [
+          "results.songs[0].data[0].id"
+        ]
+      }
+    },
+    {
+      "id": "live_radio",
+      "url": "https://amp-api.music.apple.com/v1/catalog/us/stations?filter[featured]=apple-music-live-radio",
+      "headers": {
+        "Authorization": "Bearer {bearer}",
+        "Origin": "https://music.apple.com"
+      },
+      "expect": {
+        "json_paths": [
+          "data[0].attributes.playParams.stationHash"
+        ]
+      },
+      "note": "Live stations and the playParams play/assets is called with."
+    },
+    {
+      "id": "browse_grouping",
+      "url": "https://amp-api.music.apple.com/v1/editorial/us/groupings?platform=web&name=music&include[editorial-elements]=children,contents&include[groupings]=tabs&limit[editorial-elements:children]=15",
+      "headers": {
+        "Authorization": "Bearer {bearer}",
+        "Origin": "https://music.apple.com"
+      },
+      "expect": {
+        "json_paths": [
+          "data[0].relationships.tabs.data[0].relationships.children.data[0].id"
+        ]
+      },
+      "note": "The Browse page (web player only). Apple caps the children limit at 15."
+    },
+    {
+      "id": "song_credits",
+      "url": "https://amp-api.music.apple.com/v1/catalog/us/songs/{song}/credits",
+      "headers": {
+        "Authorization": "Bearer {bearer}",
+        "Origin": "https://music.apple.com"
+      },
+      "expect": {
+        "json_paths": [
+          "data[0].relationships.credit-artists.data[0].attributes.name"
+        ]
+      }
+    },
+    {
+      "id": "music_bundle_path",
+      "url": "https://music.apple.com/us/browse",
+      "headers": {
+        "Accept": "text/html"
+      },
+      "expect": {
+        "status": 200
+      },
+      "save": {
+        "bundle": "regex:/(assets/index[~-][^/\"]+\\.js)"
+      },
+      "report_only": true,
+      "note": "music.apple.com's own developer token lives in its index bundle (gamdl's method)."
+    },
+    {
+      "id": "music_developer_token",
+      "url": "https://music.apple.com/{bundle}",
+      "expect": {
+        "status": 200
+      },
+      "save": {
+        "music_bearer": "regex:\"(eyJ[A-Za-z0-9\\-_]+\\.eyJ[A-Za-z0-9\\-_]+\\.[A-Za-z0-9\\-_]+)\""
+      },
+      "report_only": true,
+      "note": "The token with lyrics permission; the addon prefers it and falls back to the tv.apple.com token."
+    },
+    {
+      "id": "lyrics_route",
+      "url": "https://amp-api.music.apple.com/v1/catalog/us/songs/{song}/lyrics",
+      "headers": {
+        "Authorization": "Bearer {music_bearer}",
+        "Origin": "https://music.apple.com"
+      },
+      "expect": {
+        "status": 404
+      },
+      "report_only": true,
+      "note": "With music.apple.com's token and no user token the lyrics route answers 404 'No related resources'. The tv.apple.com token gets 400 'Insufficient Permissions' (lyrics need music.apple.com's token)."
+    },
+    {
+      "id": "user_routes_exist",
+      "url": "https://amp-api.music.apple.com/v1/me/recommendations",
+      "headers": {
+        "Authorization": "Bearer {bearer}",
+        "Origin": "https://music.apple.com"
+      },
+      "expect": {
+        "status": 403
+      },
+      "note": "Signed-in routes answer 403 without a user token; a 400 or 404 means the route moved."
+    },
+    {
+      "id": "web_playback",
+      "method": "POST",
+      "url": "https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/webPlayback",
+      "headers": {
+        "Authorization": "Bearer {bearer}",
+        "Origin": "https://music.apple.com",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "salableAdamId": "{song}",
+        "language": "en-US"
+      },
+      "expect": {
+        "status": 200,
+        "json_paths": [
+          "failureType"
+        ]
+      },
+      "note": "Full-track playback: without a user token it answers failureType 2002 ('Your session has ended'). The route answering is what matters."
+    },
+    {
+      "id": "licence_route",
+      "method": "POST",
+      "url": "https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/acquireWebPlaybackLicense",
+      "headers": {
+        "Authorization": "Bearer {bearer}",
+        "Origin": "https://music.apple.com",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "challenge": "AA==",
+        "key-system": "com.widevine.alpha",
+        "uri": "data:;base64,AA==",
+        "adamId": "{song}",
+        "isLibrary": false,
+        "user-initiated": true
+      },
+      "expect": {
+        "status": 200,
+        "json_paths": [
+          "status"
+        ]
+      },
+      "note": "Widevine licence endpoint: answers a JSON status (a refusal without a user token)."
+    }
+  ]
+}
