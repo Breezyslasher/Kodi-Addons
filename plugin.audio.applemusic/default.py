@@ -22,7 +22,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "47"
+BUILD = "48"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -578,12 +578,37 @@ QUALITY = {1: "ec-3", 2: "alac"}
 LOSSLESS_SUPPORTED = False
 
 
+def kodi_setting(name):
+    """A Kodi system setting via JSON-RPC (Settings.GetSettingValue); None
+    if it can't be read."""
+    try:
+        res = json.loads(xbmc.executeJSONRPC(json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": "Settings.GetSettingValue",
+            "params": {"setting": name}})))
+        return res["result"]["value"]
+    except Exception:
+        return None
+
+
+def eac3_passthrough():
+    """Kodi passes E-AC-3 to the receiver untouched: both "Allow
+    passthrough" and its E-AC-3 option are on. Without that, Kodi decodes
+    Dolby Atmos itself with its FFmpeg, which can't read Atmos's extra
+    substreams ("Additional substreams is not implemented" in a test log);
+    the stream's first frames failed and the sound came ~15 s late."""
+    return bool(kodi_setting("audiooutput.passthrough")) and bool(kodi_setting("audiooutput.eac3passthrough"))
+
+
 def full_track(api, item_id, catalog_id, lib):
     use_lib = lib and not catalog_id
     adam = item_id if use_lib else catalog_id
     want = QUALITY.get(kodiutils.get_setting_int("audio_quality", 0))
     if want == "alac" and not LOSSLESS_SUPPORTED:
         kodiutils.log("Lossless is not supported by InputStream Adaptive yet; playing AAC")
+        want = None
+    if want == "ec-3" and not eac3_passthrough():
+        kodiutils.log("Dolby Atmos needs E-AC-3 passthrough to an Atmos receiver "
+                      "(Kodi's audio settings); it is off, so playing AAC")
         want = None
     if want and catalog_id:
         try:

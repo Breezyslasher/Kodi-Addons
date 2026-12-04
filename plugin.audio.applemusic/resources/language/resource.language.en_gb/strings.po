@@ -52,7 +52,7 @@ msgid "Lossless (ALAC) - experimental"
 msgstr ""
 
 msgctxt "#30017"
-msgid "Dolby Atmos - experimental"
+msgid "Dolby Atmos - needs E-AC-3 passthrough to an Atmos receiver (else AAC)"
 msgstr ""
 
 msgctxt "#30018"
