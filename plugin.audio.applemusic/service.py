@@ -64,6 +64,56 @@ def _on_clip(playing, pos):
     return playing == playlist[pos].getPath()
 
 
+def broadcast_fields(title):
+    """A broadcast stream's title, iHeart style: text="<title>"
+    song_spot="M|T" itunesTrackId="<Apple id or 0>" amgArtworkURL="...".
+    {} when it isn't one."""
+    import re
+    if 'text="' not in (title or ""):
+        return {}
+    return dict(re.findall(r'(\w+)="([^"]*)"', title))
+
+
+def broadcast_tick(player):
+    """While a broadcast station (played by Kodi's own player) sends its song
+    as a set of fields, show it in the player like any song: its title,
+    artist and cover. Kodi puts each new raw title back, so this runs every
+    second; the song is also noted for the lyrics (applemusic.live)."""
+    home = xbmcgui.Window(10000)
+    noted = home.getProperty("applemusic.broadcast")
+    if not noted:
+        return
+    try:
+        if not player.isPlayingAudio() or player.getPlayingFile().split("?")[0] != noted.split("?")[0]:
+            return
+    except Exception:
+        return
+    raw = xbmc.getInfoLabel("MusicPlayer.Title")
+    fields = broadcast_fields(raw)
+    if not fields.get("text"):
+        return
+    artist = xbmc.getInfoLabel("MusicPlayer.Artist")
+    track = fields.get("itunesTrackId", "0")
+    art = fields.get("amgArtworkURL", "").replace("fit(200,200)", "fit(600,600)")
+    music = fields.get("song_spot", "M") == "M"
+    home.setProperty("applemusic.live", json.dumps({
+        "title": fields["text"], "artist": artist if music or track not in ("", "0") else "",
+        "album": "", "art": art, "adamids": {"stream": track} if track not in ("", "0") else {}}))
+    li = xbmcgui.ListItem(fields["text"])
+    tag = li.getMusicInfoTag()
+    tag.setTitle(fields["text"])
+    tag.setArtist(artist)
+    if art:
+        li.setArt({"thumb": art, "icon": art})
+    try:
+        player.updateInfoTag(li)
+    except Exception as exc:
+        kodiutils.log_error("Could not update the player info: %s" % exc)
+        return
+    kodiutils.log("Broadcast station on air: %s - %s%s" % (
+        artist, fields["text"], "" if track in ("", "0") else " (Apple id %s)" % track))
+
+
 LYRICS_HANDLER = "lyricsview.handler"
 
 
@@ -167,6 +217,7 @@ class Reporter(xbmc.Player):
         self.end(None if not self.cur else (NATURAL_END if self.cur["pos"] >= self.cur["duration"] - 3 else PAUSED))
 
     def tick(self):
+        broadcast_tick(self)
         # In case Kodi moved onto the clip without a start callback (a song
         # ending and the next starting gaplessly).
         handover()
