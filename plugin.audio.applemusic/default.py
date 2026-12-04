@@ -1000,7 +1000,9 @@ def legacy_library_songs():
         return None
     songs = answer["result"].get("songs") or []
     legacy = sum(1 for x in songs if x.get("file", "").startswith(BASE_FOLDER + "?"))
-    kodiutils.log("Kodi's library: %d song(s), %d from this addon filed under the main menu" % (len(songs), legacy))
+    mine = [x.get("file", "") for x in songs if x.get("file", "").startswith(BASE_FOLDER)]
+    kodiutils.log("Kodi's library: %d song(s), %d from this addon (%d under the main menu); e.g. %s"
+                  % (len(songs), len(mine), legacy, mine[0][:90] if mine else "-"))
     return legacy > 0
 
 
