@@ -193,7 +193,12 @@ def emsg_metadata(data):
     """The song on air from a live segment's emsg boxes (ID3 in the message
     data), as music-assistant reads Apple's live radio: TIT2 title, TPE1
     artist, TALB album, WXXX artwork URL."""
-    pos, found = 0, {}
+    # Each emsg box is one ID3 tag for one moment of the stream. A segment
+    # can hold the previous item's tag and the next one's (a station clip
+    # whose tag has only a title and artwork), so tags are not merged
+    # across moments: the latest moment with a title wins, and only boxes
+    # for that same moment are combined.
+    pos, boxes = 0, []
     while pos + 8 <= len(data):
         size = int.from_bytes(data[pos:pos + 4], "big")
         box = data[pos + 4:pos + 8]
@@ -205,19 +210,33 @@ def emsg_metadata(data):
             b = body[4:]
             try:
                 if version == 0:
-                    scheme, _, rest = b.partition(b"\x00")
+                    _, _, rest = b.partition(b"\x00")
                     _, _, rest = rest.partition(b"\x00")
+                    when = int.from_bytes(rest[4:8], "big")
                     message = rest[16:]
                 else:
+                    when = int.from_bytes(b[4:12], "big")
                     rest = b[20:]
                     _, _, rest = rest.partition(b"\x00")
                     _, _, message = rest.partition(b"\x00")
-                found.update(_id3_frames(message))
+                frames = _id3_frames(message)
+                if frames:
+                    boxes.append((version, when, frames))
             except Exception:
                 pass
         elif box in (b"moof", b"mdat"):
             break
         pos += size
+    titled = [bx for bx in boxes if bx[2].get("TIT2")]
+    if len(boxes) > 1:
+        kodiutils.log("Live emsg tags in one segment: %s" % [
+            (v, w, sorted(f)) for v, w, f in boxes])
+    found = {}
+    if titled:
+        latest = titled[-1][:2]
+        for v, w, f in boxes:
+            if (v, w) == latest:
+                found.update(f)
     if not found.get("TIT2"):
         return None
     return {"title": found.get("TIT2", ""), "artist": found.get("TPE1", ""),

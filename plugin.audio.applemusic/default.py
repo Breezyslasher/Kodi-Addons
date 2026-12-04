@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "60"
+BUILD = "61"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1126,10 +1126,12 @@ def _live_lyrics(api):
             cid = _live_adam_id(api, meta.get("adamids") or {})
             how = "station's song id"
             if not cid:
-                cid, how = _match_song(api, title, artist), "search"
+                # No song id: a station clip or DJ segment, or a station that
+                # doesn't send ids. Search only with an artist to match.
+                cid, how = (_match_song(api, title, artist) if artist else None), "search"
             kodiutils.log("Live lyrics: %s - %s -> %s (%s)" % (artist, title, cid or "no catalogue match", how))
             ttml = api.lyrics_ttml(cid) if cid else None
-            if not ttml and how != "search":
+            if not ttml and how != "search" and artist:
                 cid = _match_song(api, title, artist)
                 kodiutils.log("Live lyrics: no lyrics for the station's id; search found %s" % cid)
                 ttml = api.lyrics_ttml(cid) if cid else None
