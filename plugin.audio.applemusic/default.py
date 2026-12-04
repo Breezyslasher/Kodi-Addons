@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "64"
+BUILD = "65"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -267,7 +267,10 @@ def add_any(items):
         if catalog:
             owned = sum(1 for r in catalog if ((r.get("relationships") or {}).get("library") or {}).get("data"))
             kodiutils.log("%d of %d catalogue item(s) are in your library" % (owned, len(catalog)))
+    gone = removed_ids()
     for res in items:
+        if res.get("id") in gone:
+            continue
         if res.get("type") == "personal-recommendation":
             add_recommendation(res)
         elif "song" in res.get("type", ""):
@@ -1007,11 +1010,38 @@ def playlist_remove(api, p):
     xbmc.executebuiltin("Container.Refresh")
 
 
+REMOVED = "applemusic.removed"
+
+
+def removed_ids():
+    """Library items removed in the last 10 minutes: Apple's library lists
+    can still return them for a while (a deleted playlist was listed, and
+    opened to an HTTP 404, 6 s after its DELETE)."""
+    import time
+    try:
+        held = json.loads(xbmcgui.Window(10000).getProperty(REMOVED) or "{}")
+    except ValueError:
+        held = {}
+    return {k for k, t in held.items() if time.time() - t < 600}
+
+
+def remember_removed(item_id):
+    import time
+    try:
+        held = json.loads(xbmcgui.Window(10000).getProperty(REMOVED) or "{}")
+    except ValueError:
+        held = {}
+    held = {k: t for k, t in held.items() if time.time() - t < 600}
+    held[item_id] = time.time()
+    xbmcgui.Window(10000).setProperty(REMOVED, json.dumps(held))
+
+
 def lib_remove(api, p):
     what = "playlist" if p["kind"] == "playlists" else "item"
     if not xbmcgui.Dialog().yesno("Apple Music", "Remove %s \"%s\" from your library?" % (what, p.get("name", ""))):
         return
     api.library_remove(p["kind"], p["id"])
+    remember_removed(p["id"])
     kodiutils.notify("Removed from your library: %s" % p.get("name", ""))
     xbmc.executebuiltin("Container.Refresh")
 
@@ -1599,6 +1629,9 @@ def router(paramstring):
                                action="curator", kind=cur.get("type"), id=cur.get("id"))
                 except Exception as exc:
                     kodiutils.log_error("Curator lookup failed: %s" % exc)
+            if p.get("lib") == "1" and p["id"] in removed_ids():
+                kodiutils.notify("This playlist was deleted")
+                return xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
             add_any(api.playlist_tracks(p["id"], p.get("lib") == "1"))
             end("songs")
         elif action == "artist":
