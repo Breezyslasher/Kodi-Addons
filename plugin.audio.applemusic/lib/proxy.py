@@ -303,7 +303,14 @@ class Handler(BaseHTTPRequestHandler):
         # whole file with the song's key, so ISA is given that key for every
         # segment. ISA only treats KEYFORMAT=Widevine as Widevine
         # (CHLSTree::ProcessEncryption), so the chosen line is rewritten.
-        real, untyped = [], []
+        # Dolby Atmos playlists are different: segment 1 sits under the
+        # prefetch key and Apple gives that key its own Widevine entry
+        # (KEYFORMAT=Widevine, key id ...73312f6531202020, "s1/e1"). Given
+        # the song's key instead, segment 1 decoded as garbage (Kodi saw 4-
+        # then 2-channel audio and held the sound ~14.5 s, one segment, in a
+        # test). So when the prefetch key is Widevine-typed it is kept, and
+        # InputStream Adaptive asks Apple for its licence like any other key.
+        real, untyped, prefetch = [], [], []
         for line in lines:
             s = line.strip()
             if not s.startswith("#EXT-X-KEY"):
@@ -317,15 +324,23 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             _, this_kid = pssh_and_kid(uri.group(1))
             if not this_kid or this_kid.startswith("0" * 16):
-                kodiutils.log("Key %s: prefetch placeholder, skipped" % this_kid)
+                if fmt and this_kid and this_kid not in [k for k, _ in prefetch]:
+                    prefetch.append((this_kid, uri.group(1)))
+                    kodiutils.log("Key %s: Widevine prefetch key (segment 1), kept" % this_kid)
+                else:
+                    kodiutils.log("Key %s: prefetch placeholder, skipped" % this_kid)
                 continue
             target_list = real if fmt else untyped
             if this_kid not in [k for k, _ in real + untyped]:
                 target_list.append((this_kid, uri.group(1)))
         keys = real or untyped
-        kodiutils.log("Song keys: %s (%s)" % ([k for k, _ in keys], "Widevine-typed" if real else "untyped"))
+        if not real:
+            prefetch = []          # only Atmos-style (Widevine-typed) playlists
+        kodiutils.log("Song keys: %s (%s)%s" % ([k for k, _ in keys], "Widevine-typed" if real else "untyped",
+                                                ", prefetch %s" % [k for k, _ in prefetch] if prefetch else ""))
+        keys = prefetch + keys
         method = self._scheme_method(lines, target)
-        out, kid, emitted, dropped = [], None, set(), 0
+        out, kid, emitted, dropped, map_line = [], None, set(), 0, None
         for line in lines:
             s = line.strip()
             if s.startswith("#EXT-X-KEY") or s.startswith("#EXT-X-SESSION-KEY"):
@@ -355,13 +370,14 @@ class Handler(BaseHTTPRequestHandler):
                          % (method, base64.b64encode(pssh).decode(), WV, kid))
                 kodiutils.log("Key line for ISA: METHOD=%s KEYID=0x%s" % (method, kid))
                 out.append(fixed)
+                if map_line and len(emitted) > 1:
+                    # The key changed after the init segment: repeat it with
+                    # its tenc key id set to the new key.
+                    out.append(self._map(map_line, target, kid))
                 continue
             if s.startswith("#EXT-X-MAP"):
-                m = re.search(r'URI="([^"]+)"', s)
-                if m:
-                    init = "%s/init?u=%s&kid=%s" % (base(), quote(urljoin(target, m.group(1)), safe=""), kid or "")
-                    s = s.replace(m.group(0), 'URI="%s"' % init)
-                out.append(s)
+                map_line = s
+                out.append(self._map(s, target, kid))
                 continue
             if s and not s.startswith("#"):
                 out.append(urljoin(target, s))
@@ -370,6 +386,14 @@ class Handler(BaseHTTPRequestHandler):
         kodiutils.log("Song playlist rewritten: Widevine key(s) %s, %d original key line(s) replaced"
                       % (sorted(emitted), dropped))
         self._reply(200, "\n".join(out).encode() + b"\n", "application/vnd.apple.mpegurl")
+
+    @staticmethod
+    def _map(line, target, kid):
+        m = re.search(r'URI="([^"]+)"', line)
+        if not m:
+            return line
+        init = "%s/init?u=%s&kid=%s" % (base(), quote(urljoin(target, m.group(1)), safe=""), kid or "")
+        return line.replace(m.group(0), 'URI="%s"' % init)
 
     def _fetch(self, target):
         resp = requests.get(target, headers={"User-Agent": UA, "Origin": "https://music.apple.com",
