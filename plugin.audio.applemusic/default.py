@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "68"
+BUILD = "69"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -261,7 +261,42 @@ def add_recommendation(res):
     folder(title, action="listennow", id=res.get("id", ""))
 
 
+PINS_PROP = "applemusic.pins"
+
+
+def load_pins(fresh=None):
+    """The library's pinned ids, so menus offer Unpin on pinned items
+    everywhere, not only in the Pinned folder. One request, kept for 5
+    minutes in a home window property (cleared when pins change); fresh
+    replaces it with ids just read."""
+    import time
+    home = xbmcgui.Window(10000)
+    if fresh is not None:
+        home.setProperty(PINS_PROP, json.dumps({"t": time.time(), "ids": fresh}))
+        PIN_CTX["ids"] = fresh
+        return
+    try:
+        held = json.loads(home.getProperty(PINS_PROP) or "{}")
+    except ValueError:
+        held = {}
+    if held and time.time() - held.get("t", 0) < 300:
+        PIN_CTX["ids"] = held.get("ids") or []
+        return
+    try:
+        load_pins([r.get("id") for r in Api().pins()])
+    except Exception as exc:
+        kodiutils.log_error("Could not read pins: %s" % exc)
+
+
+def forget_pins():
+    xbmcgui.Window(10000).clearProperty(PINS_PROP)
+
+
 def add_any(items):
+    if media_user_token() and PIN_CTX.get("ids") is None and any(
+            str(r.get("type", "")).startswith("library-")
+            or ((r.get("relationships") or {}).get("library") or {}).get("data") for r in items):
+        load_pins()
     if media_user_token():
         catalog = [r for r in items if not str(r.get("type", "")).startswith("library-")]
         if catalog:
@@ -825,7 +860,7 @@ def favourite(api, p):
 
 def pins(api):
     items = api.pins()
-    PIN_CTX["ids"] = [r.get("id") for r in items]
+    load_pins([r.get("id") for r in items])
     if not items:
         kodiutils.notify("Nothing pinned. Use \"Pin in library\" on a library item.")
     add_any(items)
@@ -838,14 +873,12 @@ def pin(api, p):
         # The menu can't tell what is pinned without asking Apple for every
         # list, so check here: pinning a pinned item answered HTTP 400
         # "Pins limit exceeded."
-        try:
-            pinned = [r.get("id") for r in api.pins()]
-        except Exception as exc:
-            kodiutils.log_error("Could not read pins: %s" % exc)
-            pinned = []
-        if p["id"] in pinned:
+        forget_pins()
+        load_pins()
+        if p["id"] in (PIN_CTX.get("ids") or []):
             return kodiutils.notify("Already pinned: %s" % p.get("name", ""))
     api.pin(p["id"], on)
+    forget_pins()
     kodiutils.notify(("Pinned: %s" if on else "Unpinned: %s") % p.get("name", ""))
     xbmc.executebuiltin("Container.Refresh")
 
@@ -863,6 +896,7 @@ def pin_move(api, p):
     rest = [x for x in ids if x != p["id"]]
     after = rest[j - 1] if j > 0 else None
     api.pin_move(p["id"], after)
+    forget_pins()
     xbmc.executebuiltin("Container.Refresh")
 
 
