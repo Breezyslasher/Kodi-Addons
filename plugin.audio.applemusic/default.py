@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "99"
+BUILD = "100"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1225,22 +1225,21 @@ def _lyric_lines(api, catalog_id):
     return lyrics.parse(ttml) if ttml else []
 
 
+_BROADCAST_SEEN = {}
+
+
 def _live_song():
     """The song on air when live radio plays through the proxy (its ID3
     tags: title, artist, album, artwork), else None."""
     try:
         playing = xbmc.Player().getPlayingFile()
         noted = xbmcgui.Window(10000).getProperty("applemusic.broadcast")
-        if noted and not playing.startswith(proxy.base()):
-            kodiutils.log("Broadcast lyrics: playing %s | noted %s | title %r artist %r" % (
-                playing[:80], noted[:80], xbmc.getInfoLabel("MusicPlayer.Title"),
-                xbmc.getInfoLabel("MusicPlayer.Artist")))
         if playing and noted and playing.split("?")[0].split("|")[0] == noted.split("?")[0]:
             # A broadcast station played by Kodi's own player: the song on air
             # is what the stream sends, shown as the player's title / artist
             # (no Apple song id, so lyrics are found by search).
             title, artist = xbmc.getInfoLabel("MusicPlayer.Title"), xbmc.getInfoLabel("MusicPlayer.Artist")
-            ids = {}
+            ids, art = {}, ""
             if 'text="' in title:
                 # iHeart's stream title is a set of fields: text="<title>"
                 # song_spot="M" (music; "T" is a station ID) ...
@@ -1251,10 +1250,15 @@ def _live_song():
                     ids = {"stream": fields["itunesTrackId"]}
                 if fields.get("song_spot", "M") != "M" and not ids:
                     artist = ""      # not a song: no search
+                art = fields.get("amgArtworkURL", "").replace("fit(200,200)", "fit(600,600)")
             if not title:
                 return None
+            if (title, artist) != _BROADCAST_SEEN.get("song"):
+                _BROADCAST_SEEN["song"] = (title, artist)
+                kodiutils.log("Broadcast station on air: %s - %s%s" % (
+                    artist, title, " (Apple id %s)" % ids["stream"] if ids else ""))
             return {"title": title, "artist": artist, "album": xbmc.getInfoLabel("MusicPlayer.Album"),
-                    "art": "", "adamids": ids}
+                    "art": art, "adamids": ids}
         if not playing.startswith(proxy.base() + "/live/"):
             return None
         meta = json.loads(xbmcgui.Window(10000).getProperty("applemusic.live") or "{}")
