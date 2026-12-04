@@ -243,6 +243,104 @@ class Api:
             "attributes": {"name": name},
             "relationships": {"tracks": {"data": tracks}}})
 
+    # -- discovery ---------------------------------------------------------
+    # Documented: recommendations, heavy rotation, recently added, library
+    # search, search suggestions, artist/album views. Web player only: the
+    # editorial Browse grouping. Each was probed in the recon.
+
+    def recommendations(self):
+        return self.get_all("/v1/me/recommendations", {"limit": 10}, user=True, pages=3)
+
+    def heavy_rotation(self):
+        return self.get_all("/v1/me/history/heavy-rotation", {"limit": 10}, user=True, pages=3)
+
+    def recently_added(self):
+        return self.get_all("/v1/me/library/recently-added", {"limit": 25}, user=True, pages=4)
+
+    def library_search(self, term):
+        return self.get("/v1/me/library/search", {
+            "term": term, "limit": 25,
+            "types": "library-songs,library-albums,library-artists,library-playlists,library-music-videos"},
+            user=True).get("results", {})
+
+    def suggestions(self, term):
+        res = self.get(self.cat("/search/suggestions"), {"term": term, "kinds": "terms", "limit": 10})
+        return [s.get("searchTerm") for s in (res.get("results") or {}).get("suggestions", [])
+                if s.get("kind") == "terms" and s.get("searchTerm")]
+
+    def browse(self):
+        """The Browse page's shelves (editorial grouping, web player only),
+        cached for 15 minutes: [(id, name, items)]."""
+        cached = kodiutils.read_json("browse.json", {}) or {}
+        if cached.get("until", 0) > time.time() and cached.get("shelves"):
+            return cached["shelves"]
+        data = self.get("/v1/editorial/%s/groupings" % self.storefront(), {
+            "platform": "web", "name": "music",
+            "include[editorial-elements]": "children,contents",
+            "include[groupings]": "tabs",
+            "limit[editorial-elements:children]": "15"})  # Apple: at most 15
+        shelves = []
+        for tab in ((data.get("data") or [{}])[0].get("relationships") or {}).get("tabs", {}).get("data", []):
+            for el in (tab.get("relationships") or {}).get("children", {}).get("data", []):
+                name = (el.get("attributes") or {}).get("name")
+                rel = el.get("relationships") or {}
+                items = list(rel.get("contents", {}).get("data", []))
+                for child in rel.get("children", {}).get("data", []):
+                    items.extend((child.get("relationships") or {}).get("contents", {}).get("data", []))
+                items = [i for i in items if i.get("attributes")]
+                if name and items:
+                    shelves.append((el.get("id"), name, items))
+        kodiutils.write_json("browse.json", {"until": time.time() + 900, "shelves": shelves})
+        return shelves
+
+    def artist_latest(self, artist_id):
+        """latest-release is refused as a /view/ path (400) but returned as a
+        view on the artist itself."""
+        d = self.get(self.cat("/artists/%s" % artist_id), {"views": "latest-release"})
+        return (((d.get("data") or [{}])[0].get("views") or {}).get("latest-release") or {}).get("data", [])
+
+    def album_view(self, album_id, view):
+        try:
+            return self.get_all(self.cat("/albums/%s/view/%s" % (album_id, view)), {"limit": 25}, pages=2)
+        except AppleMusicError:
+            return []
+
+    def playlist_curator(self, playlist_id):
+        d = self.get(self.cat("/playlists/%s" % playlist_id), {"include": "curator"})
+        cur = (((d.get("data") or [{}])[0].get("relationships") or {}).get("curator") or {}).get("data") or []
+        return cur[0] if cur else None
+
+    def curator_playlists(self, kind, curator_id):
+        return self.get_all(self.cat("/%s/%s/playlists" % (kind, curator_id)), {"limit": 25}, pages=4)
+
+    # -- ratings, Replay, folders, playlist edits --------------------------
+
+    def rate(self, kind, item_id, value):
+        """Documented ratings: value 1 love, -1 dislike, None clears."""
+        path = "/v1/me/ratings/%s/%s" % (kind, item_id)
+        if value is None:
+            return self.send("DELETE", path)
+        return self.send("PUT", path, body={"type": "rating", "attributes": {"value": value}})
+
+    def replay(self, view):
+        """Documented music summaries for the latest year: view is
+        top-songs, top-albums or top-artists."""
+        d = self.get("/v1/me/music-summaries", {"filter[year]": "latest", "views": view}, user=True)
+        return (((d.get("data") or [{}])[0].get("views") or {}).get(view) or {}).get("data", [])
+
+    def folder_children(self, folder_id="p.playlistsroot"):
+        return self.get_all("/v1/me/library/playlist-folders/%s/children" % folder_id, {"limit": 100},
+                            user=True, pages=5)
+
+    def playlist_edit(self, playlist_id, attributes):
+        """Rename / describe (web player only: PATCH answers on the route)."""
+        return self.send("PATCH", "/v1/me/library/playlists/%s" % playlist_id, body={"attributes": attributes})
+
+    def playlist_replace(self, playlist_id, tracks):
+        """Replace a playlist's track list (web player only: PUT answers on the
+        route). Used for reordering, with a check afterwards."""
+        return self.send("PUT", "/v1/me/library/playlists/%s/tracks" % playlist_id, body={"data": tracks})
+
     # -- recently played ---------------------------------------------------
 
     def recent_tracks(self):

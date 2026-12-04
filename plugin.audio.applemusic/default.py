@@ -76,6 +76,20 @@ def edit_menu(res):
     if base_kind in ("songs", "music-videos"):
         items.append(("Add to playlist", "RunPlugin(%s)" % url(
             action="pladd", type=kind, id=res.get("id", ""), name=name)))
+    if PLAYLIST_CTX.get("id") and lib and base_kind in ("songs", "music-videos"):
+        items.append(("Move up in playlist", "RunPlugin(%s)" % url(
+            action="plmove", pl=PLAYLIST_CTX["id"], id=res.get("id", ""), delta=-1)))
+        items.append(("Move down in playlist", "RunPlugin(%s)" % url(
+            action="plmove", pl=PLAYLIST_CTX["id"], id=res.get("id", ""), delta=1)))
+    if kind == "library-playlists" and (res.get("attributes") or {}).get("canEdit"):
+        items.append(("Rename playlist", "RunPlugin(%s)" % url(
+            action="pledit", id=res.get("id", ""), field="name", name=name)))
+        items.append(("Edit description", "RunPlugin(%s)" % url(
+            action="pledit", id=res.get("id", ""), field="description", name=name)))
+    if base_kind in ("songs", "albums", "playlists", "music-videos"):
+        for label, value in (("Love", 1), ("Dislike", -1), ("Clear love / dislike", 0)):
+            items.append((label, "RunPlugin(%s)" % url(
+                action="rate", kind=kind, id=res.get("id", ""), value=value, name=name)))
     return items
 
 
@@ -161,14 +175,24 @@ def add_container(res):
     label = a.get("name") or "?"
     if a.get("artistName") and "album" in kind:
         label = "%s - %s" % (a["artistName"], label)
-    if "album" in kind:
+    if kind == "library-playlist-folders":
+        folder(label, art(a), action="plfolder", id=res["id"])
+    elif "album" in kind:
         folder(label, art(a), menu=edit_menu(res), action="album", id=res["id"], lib=lib)
     elif "playlist" in kind:
         folder(label, art(a), menu=edit_menu(res), action="playlist", id=res["id"], lib=lib)
     elif kind == "library-artists":
         folder(label, art(a), action="libartist", id=res["id"])
+    elif kind in ("apple-curators", "curators"):
+        folder(label, art(a), action="curator", kind=kind, id=res["id"])
     elif "artist" in kind:
         folder(label, art(a), action="artist", id=res["id"])
+
+
+def add_recommendation(res):
+    a = res.get("attributes") or {}
+    title = (a.get("title") or {}).get("stringForDisplay") or res.get("id")
+    folder(title, action="listennow", id=res.get("id", ""))
 
 
 def add_any(items):
@@ -178,7 +202,9 @@ def add_any(items):
             owned = sum(1 for r in catalog if ((r.get("relationships") or {}).get("library") or {}).get("data"))
             kodiutils.log("%d of %d catalogue item(s) are in your library" % (owned, len(catalog)))
     for res in items:
-        if "song" in res.get("type", ""):
+        if res.get("type") == "personal-recommendation":
+            add_recommendation(res)
+        elif "song" in res.get("type", ""):
             add_song(res)
         elif "music-video" in res.get("type", ""):
             add_video(res)
@@ -192,19 +218,71 @@ def add_any(items):
 
 def root():
     folder("Search", action="search")
-    folder("Charts", action="charts")
     if media_user_token():
-        folder("Recently Played", action="recent")
+        folder("Listen Now", action="listennow")
+    folder("Browse", action="browse")
+    folder("Charts", action="charts")
     folder("Radio", action="radio")
     if media_user_token():
+        folder("Recently Played", action="recent")
+        folder("Replay", action="replay")
         folder("Library", action="library")
     end()
 
 
-def search(api):
-    term = kodiutils.input_text("Search Apple Music")
+def listen_now(api, rec_id=None):
+    recs = api.recommendations()
+    if not rec_id:
+        add_any(recs)
+        return end()
+    rec = next((r for r in recs if r.get("id") == rec_id), None)
+    add_any(((rec or {}).get("relationships") or {}).get("contents", {}).get("data", []))
+    end("albums")
+
+
+def browse(api, shelf=None):
+    shelves = api.browse()
+    if not shelf:
+        for sid, name, _ in shelves:
+            folder(name, action="browse", id=sid)
+        return end()
+    for sid, name, items in shelves:
+        if sid == shelf:
+            add_any(items)
+    end("albums")
+
+
+def replay(api, view=None):
+    if not view:
+        folder("Top Songs", action="replay", view="top-songs")
+        folder("Top Albums", action="replay", view="top-albums")
+        folder("Top Artists", action="replay", view="top-artists")
+        return end()
+    add_any(api.replay(view))
+    end({"top-songs": "songs", "top-artists": "artists"}.get(view, "albums"))
+
+
+def library_search(api):
+    term = kodiutils.input_text("Search your library")
     if not term:
         return xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+    res = api.library_search(term)
+    for kind in ("library-artists", "library-albums", "library-playlists", "library-songs", "library-music-videos"):
+        add_any((res.get(kind) or {}).get("data", []))
+    end("songs")
+
+
+def search(api, term=None):
+    term = term or kodiutils.input_text("Search Apple Music")
+    if not term:
+        return xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+    try:
+        others = [t for t in api.suggestions(term) if t.lower() != term.lower()]
+    except Exception as exc:
+        kodiutils.log_error("Search suggestions failed: %s" % exc)
+        others = []
+    if others:
+        folder("Suggestions: %s" % ", ".join(others[:4]), action="suggest", term=term)
     res = api.search(term)
     for kind, label in (("artists", "Artists"), ("albums", "Albums"), ("playlists", "Playlists")):
         for r in (res.get(kind) or {}).get("data", []):
@@ -214,6 +292,12 @@ def search(api):
     for r in (res.get("music-videos") or {}).get("data", []):
         add_video(r)
     end("songs")
+
+
+def suggest(api, term):
+    for t in api.suggestions(term):
+        folder(t, action="search", term=t)
+    end()
 
 
 def charts(api, kind=None):
@@ -231,8 +315,9 @@ def recent(api, kind=None):
     if not kind:
         folder("Songs", action="recent", kind="tracks")
         folder("Albums, Playlists & Stations", action="recent", kind="played")
+        folder("Heavy Rotation", action="recent", kind="heavy")
         return end()
-    add_any(api.recent_tracks() if kind == "tracks" else api.recent_played())
+    add_any({"tracks": api.recent_tracks, "heavy": api.heavy_rotation}.get(kind, api.recent_played)())
     end("songs")
 
 
@@ -261,17 +346,35 @@ def library(api, kind=None):
         folder("Artists", action="library", kind="artists")
         folder("Songs", action="library", kind="songs")
         folder("Music Videos", action="library", kind="music-videos")
+        folder("Recently Added", action="library", kind="recently-added")
+        folder("Search Your Library", action="libsearch")
         return end()
+    if kind == "recently-added":
+        add_any(api.recently_added())
+        return end("albums")
+    if kind == "playlists":
+        # Folders first (documented playlist-folders); flat list if refused.
+        try:
+            add_any(api.folder_children())
+            return end("albums")
+        except Exception as exc:
+            kodiutils.log_error("Playlist folders unavailable, listing flat: %s" % exc)
     add_any(api.library(kind))
     end({"songs": "songs", "artists": "artists", "music-videos": "musicvideos"}.get(kind, "albums"))
 
 
 def artist(api, artist_id, section=None):
     if not section:
-        folder("Top Songs", action="artist", id=artist_id, section="top-songs")
-        folder("Albums", action="artist", id=artist_id, section="full-albums")
-        folder("Music Videos", action="artist", id=artist_id, section="top-music-videos")
+        for label, view in (("Latest Release", "latest-release"), ("Top Songs", "top-songs"),
+                            ("Albums", "full-albums"), ("Singles & EPs", "singles"),
+                            ("Live Albums", "live-albums"), ("Compilations", "compilation-albums"),
+                            ("Appears On", "appears-on-albums"), ("Music Videos", "top-music-videos"),
+                            ("Playlists", "featured-playlists"), ("Similar Artists", "similar-artists")):
+            folder(label, action="artist", id=artist_id, section=view)
         return end()
+    if section == "latest-release":
+        add_any(api.artist_latest(artist_id))
+        return end("albums")
     add_any(api.artist_view(artist_id, section))
     end({"top-songs": "songs", "top-music-videos": "musicvideos"}.get(section, "albums"))
 
@@ -340,6 +443,57 @@ def full_track(api, item_id, catalog_id, lib):
     if not asset or not asset.get("URL"):
         raise AppleMusicError("no %s asset (have %s)" % (FLAVOR, flavors))
     return isa_item(proxy.master_url(asset["URL"], adam, use_lib), proxy.license_url(adam, use_lib))
+
+
+def rate(api, p):
+    value = int(p.get("value", "0")) or None
+    api.rate(p["kind"], p["id"], value)
+    kodiutils.notify({1: "Loved", -1: "Disliked"}.get(value, "Rating cleared") + ": %s" % p.get("name", ""))
+
+
+def playlist_edit(api, p):
+    field = p.get("field", "name")
+    heading = "New name for %s" % p.get("name", "") if field == "name" else "Description for %s" % p.get("name", "")
+    value = kodiutils.input_text(heading)
+    if value is None:
+        return
+    api.playlist_edit(p["id"], {field: value})
+    kodiutils.notify("Playlist updated")
+    xbmc.executebuiltin("Container.Refresh")
+
+
+def playlist_move(api, p):
+    """Move a track by replacing the playlist's track list (web player
+    only), then read the playlist back to check Apple applied exactly that
+    order; if the track count changed, the original list is put back."""
+    pl, track, delta = p["pl"], p["id"], int(p.get("delta", "0"))
+    tracks = api.get_all("/v1/me/library/playlists/%s/tracks" % pl, {"limit": 100}, user=True, pages=50)
+    ids = [t.get("id") for t in tracks]
+    if track not in ids:
+        return kodiutils.notify("Track not found in the playlist")
+    i = ids.index(track)
+    j = i + delta
+    if j < 0 or j >= len(ids):
+        return
+    order = list(tracks)
+    order[i], order[j] = order[j], order[i]
+    body = [{"id": t["id"], "type": t["type"]} for t in order]
+    api.playlist_replace(pl, body)
+    after = [t.get("id") for t in api.get_all("/v1/me/library/playlists/%s/tracks" % pl,
+                                              {"limit": 100}, user=True, pages=50)]
+    want = [t["id"] for t in order]
+    if after == want:
+        kodiutils.log("Playlist reorder applied (%d tracks)" % len(after))
+        xbmc.executebuiltin("Container.Refresh")
+        return
+    kodiutils.log_error("Playlist reorder: expected %d tracks in the new order, got %d (%s)"
+                        % (len(want), len(after), "same set" if sorted(after) == sorted(want) else "different set"))
+    if len(after) != len(ids):
+        api.playlist_replace(pl, [{"id": t["id"], "type": t["type"]} for t in tracks])
+        kodiutils.notify("Reorder did not work as expected; the original order was restored")
+    else:
+        kodiutils.notify("Apple did not apply the new order")
+    xbmc.executebuiltin("Container.Refresh")
 
 
 def lib_add(api, p):
@@ -519,7 +673,7 @@ def router(paramstring):
         if not action:
             root()
         elif action == "search":
-            search(api)
+            search(api, p.get("term"))
         elif action == "charts":
             charts(api, p.get("kind"))
         elif action == "library":
@@ -529,10 +683,47 @@ def router(paramstring):
             end("albums")
         elif action == "album":
             add_any(api.album_tracks(p["id"], p.get("lib") == "1"))
+            if p.get("lib") != "1":
+                folder("Music Videos from this album", action="albumview", id=p["id"], view="related-videos")
+                folder("Appears On", action="albumview", id=p["id"], view="appears-on")
+                folder("Other Versions", action="albumview", id=p["id"], view="other-versions")
             end("songs")
+        elif action == "albumview":
+            add_any(api.album_view(p["id"], p["view"]))
+            end("albums")
+        elif action == "curator":
+            add_any(api.curator_playlists(p["kind"], p["id"]))
+            end("albums")
+        elif action == "plfolder":
+            add_any(api.folder_children(p["id"]))
+            end("albums")
+        elif action == "listennow":
+            listen_now(api, p.get("id"))
+        elif action == "browse":
+            browse(api, p.get("id"))
+        elif action == "replay":
+            replay(api, p.get("view"))
+        elif action == "libsearch":
+            library_search(api)
+        elif action == "suggest":
+            suggest(api, p["term"])
+        elif action == "rate":
+            rate(api, p)
+        elif action == "pledit":
+            playlist_edit(api, p)
+        elif action == "plmove":
+            playlist_move(api, p)
         elif action == "playlist":
             if p.get("lib") == "1":
                 PLAYLIST_CTX["id"] = p["id"]
+            else:
+                try:
+                    cur = api.playlist_curator(p["id"])
+                    if cur:
+                        folder("More from %s" % ((cur.get("attributes") or {}).get("name") or "the curator"),
+                               action="curator", kind=cur.get("type"), id=cur.get("id"))
+                except Exception as exc:
+                    kodiutils.log_error("Curator lookup failed: %s" % exc)
             add_any(api.playlist_tracks(p["id"], p.get("lib") == "1"))
             end("songs")
         elif action == "artist":
@@ -560,7 +751,7 @@ def router(paramstring):
     except Exception as exc:
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
-        if action in ("libadd", "libremove", "pladd", "plremove"):
+        if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove"):
             pass
         elif action not in ("play", "station", "live", "video"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)

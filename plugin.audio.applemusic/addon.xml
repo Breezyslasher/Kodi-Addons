@@ -23,6 +23,6 @@ EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses t
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.4 - First test build: catalogue browsing, library, previews, full-track Widevine playback; Recently Played; Radio (live stations, your station, recent stations, stations by genre, and a station from any song); a Library folder (playlists, albums, artists, songs, music videos); artist pages (top songs, albums, music videos); music videos; context menu: add to / remove from library (also on songs found outside the library), add to playlist (or a new one), remove from playlist.</news>
+		<news>2026.12.4 - First test build: catalogue browsing, library, previews, full-track Widevine playback; Recently Played; Radio (live stations, your station, recent stations, stations by genre, and a station from any song); a Library folder (playlists, albums, artists, songs, music videos); artist pages (top songs, albums, music videos); music videos; context menu: add to / remove from library (also on songs found outside the library), add to playlist (or a new one), remove from playlist; Listen Now, Browse, heavy rotation, recently added, Replay, playlist folders, library search, search suggestions, full artist and album pages, curators; love / dislike; rename, describe and reorder playlists.</news>
 	</extension>
 </addon>
