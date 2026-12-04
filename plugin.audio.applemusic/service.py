@@ -217,8 +217,21 @@ def library_artwork():
         if not current.get("thumb"):
             rpc("AudioLibrary.SetAlbumDetails", {"albumid": albumid, "art": {"thumb": thumb}})
             done_albums += 1
-    kodiutils.log("Library artwork: %d of %d song(s) from this addon, %d song(s) and %d album(s) given artwork"
-                  % (len([s for s in songs if s.get("file") in artwork]), len(songs), done_songs, done_albums))
+    # Artists from this addon's songs without a picture get Apple's, matched
+    # by name (an artist from another source with the same name and no
+    # picture gets it too: the same artist).
+    pictures = kodiutils.read_json("library_artist_art.json", {}) or {}
+    done_artists = 0
+    if pictures:
+        for artist in rpc("AudioLibrary.GetArtists", {"properties": ["art"], "albumartistsonly": False}
+                          ).get("artists") or []:
+            thumb = pictures.get(artist.get("artist") or artist.get("label"))
+            if thumb and not (artist.get("art") or {}).get("thumb"):
+                rpc("AudioLibrary.SetArtistDetails", {"artistid": artist["artistid"], "art": {"thumb": thumb}})
+                done_artists += 1
+    kodiutils.log("Library artwork: %d of %d song(s) from this addon; %d song(s), %d album(s) and "
+                  "%d artist(s) given artwork" % (len([s for s in songs if s.get("file") in artwork]),
+                                                  len(songs), done_songs, done_albums, done_artists))
 
 
 def addon_songs():

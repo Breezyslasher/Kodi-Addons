@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "84"
+BUILD = "85"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -859,6 +859,7 @@ LIBRARY_SOURCE = "plugin://plugin.audio.applemusic/?action=kodilib"
 
 
 LIBRARY_ART_FILE = "library_art.json"
+LIBRARY_ARTIST_ART_FILE = "library_artist_art.json"
 
 
 def kodi_library_listing(api):
@@ -873,6 +874,7 @@ def kodi_library_listing(api):
     if xbmcgui.Window(10000).getProperty(UNSYNC):
         kodiutils.log("Kodi library listing: empty, to remove this addon's songs")
         kodiutils.write_json(LIBRARY_ART_FILE, {})
+        kodiutils.write_json(LIBRARY_ARTIST_ART_FILE, {})
         return end("songs")
     count, artwork = 0, {}
     for res in api.library("songs"):
@@ -908,7 +910,23 @@ def kodi_library_listing(api):
     # GetUserMusicThumb(), which is empty for plugin:// items), so the
     # service sets it after the scan from this list (service.py).
     kodiutils.write_json(LIBRARY_ART_FILE, artwork)
-    kodiutils.log("Kodi library listing: %d song(s), %d with artwork" % (count, len(artwork)))
+    # Artist pictures: a library artist has none of its own; the web player
+    # asks for its catalogue artist's artwork (include=catalog,
+    # fields[artists]=artwork, as for pins). By name, as Kodi lists artists.
+    artists = {}
+    try:
+        for res in api.get_all_parallel("/v1/me/library/artists", {
+                "limit": 100, "include": "catalog", "fields[artists]": "artwork,name"}, user=True, pages=50):
+            name = (res.get("attributes") or {}).get("name")
+            cat = (((res.get("relationships") or {}).get("catalog") or {}).get("data") or [{}])[0]
+            thumb = art(cat.get("attributes") or {}) or art(res.get("attributes") or {})
+            if name and thumb:
+                artists[name] = thumb
+    except Exception as exc:
+        kodiutils.log_error("Artist artwork for Kodi's library failed: %s" % exc)
+    kodiutils.write_json(LIBRARY_ARTIST_ART_FILE, artists)
+    kodiutils.log("Kodi library listing: %d song(s), %d with artwork; %d artist picture(s)"
+                  % (count, len(artwork), len(artists)))
     end("songs")
 
 
