@@ -68,23 +68,24 @@
 		     is brighter. -->
 		<control type="fixedlist" id="100">
 			<left>1140</left>
-			<top>230</top>
+			<top>215</top>
 			<width>730</width>
-			<!-- Exactly 12 rows of 64, so no row is half shown. -->
-			<height>768</height>
+			<!-- Exactly 13 rows of 64, so no row is half shown. -->
+			<height>832</height>
 			<onleft>noop</onleft>
 			<onright>noop</onright>
 			<orientation>vertical</orientation>
-			<focusposition>4</focusposition>
+			<focusposition>6</focusposition>
 			<!-- The mouse only highlights rows within movement of the focus
-			     position; past them Kodi scrolls the list continuously, faster
-			     the further out (GUIFixedListContainer::SelectItemFromPoint:
-			     speed grows with the square of the distance). movement 3 left
-			     the bottom third scrolling fast, 7 left almost no scroll band;
-			     6 leaves the last ~1.2 rows, so it scrolls gently there and
-			     faster right at the edge. -->
-			<movement>6</movement>
-			<scrolltime tween="cubic" easing="out">380</scrolltime>
+			     position; past them Kodi scrolls the list, faster the further
+			     out (GUIFixedListContainer::SelectItemFromPoint). Focus in the
+			     middle row (6 of 0-12) with movement 5 leaves the same band,
+			     about a row and a fifth, at the top and at the bottom: the
+			     mouse scrolls gently both ways. -->
+			<movement>5</movement>
+			<!-- Each row the mouse scrolls restarts the glide; a shorter,
+			     gentler one keeps a run of them smooth instead of pulsing. -->
+			<scrolltime tween="quadratic" easing="out">250</scrolltime>
 			<itemlayout height="64" width="730">
 				<control type="label">
 					<left>0</left>
