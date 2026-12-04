@@ -142,16 +142,33 @@ def isa_json_drm():
         return False
 
 
-def isa_item(manifest, lic):
+def ensure_widevine():
+    """inputstreamhelper's check, once per Kodi session: it took 5 s on a
+    play in testing, long enough for Kodi to kill the plugin."""
+    home = xbmcgui.Window(10000)
+    if home.getProperty("applemusic.widevine_ok") == "1":
+        return
     try:
         import inputstreamhelper
-        inputstreamhelper.Helper("hls", drm="com.widevine.alpha").check_inputstream()
+        if inputstreamhelper.Helper("hls", drm="com.widevine.alpha").check_inputstream():
+            home.setProperty("applemusic.widevine_ok", "1")
     except ImportError:
         pass
     except Exception as exc:
         kodiutils.log_error("inputstreamhelper: %s" % exc)
+
+
+def isa_item(manifest, lic):
+    ensure_widevine()
     li = xbmcgui.ListItem(path=manifest)
     li.setProperty("inputstream", "inputstream.adaptive")
+    # Kodi 21's music player (PAPlayer) never calls OpenStream/EnableStream
+    # on an inputstream addon (VideoPlayerCodec::Init), and ISA only hands out
+    # samples from opened, enabled streams (CSession::GetNextSample), so a
+    # song fails there with "Unable to Init Codec". This documented property
+    # (STREAM_PROPERTY_INPUTSTREAM_PLAYER, read by CPlayerCoreFactory) sends
+    # the item to the video player, which opens the stream.
+    li.setProperty("inputstream-player", "videodefaultplayer")
     li.setMimeType("application/vnd.apple.mpegurl")
     li.setContentLookup(False)
     if isa_json_drm():
