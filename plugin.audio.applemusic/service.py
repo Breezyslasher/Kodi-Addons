@@ -177,6 +177,59 @@ class Reporter(xbmc.Player):
                 pass
 
 
+def library_artwork():
+    """Give the songs and albums this addon added to Kodi's music library
+    their Apple artwork. Kodi's scanner drops an add-on item's artwork, so
+    after each scan the songs from this addon without a thumb get the one
+    the listing saved (default.py's library_art.json), and each of their
+    albums without a thumb gets its first song's."""
+    artwork = kodiutils.read_json("library_art.json", {}) or {}
+    if not artwork:
+        return
+
+    def rpc(method, params):
+        return json.loads(xbmc.executeJSONRPC(json.dumps(
+            {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))).get("result") or {}
+    songs = rpc("AudioLibrary.GetSongs", {
+        "properties": ["file", "albumid", "art"],
+        "filter": {"field": "path", "operator": "startswith", "value": "plugin://plugin.audio.applemusic/"}
+    }).get("songs") or []
+    if not songs:
+        # In case the path filter doesn't match plugin:// paths: all songs,
+        # this addon's picked out here.
+        songs = [x for x in (rpc("AudioLibrary.GetSongs", {"properties": ["file", "albumid", "art"]})
+                             .get("songs") or []) if x.get("file", "").startswith("plugin://plugin.audio.applemusic/")]
+    done_songs, album_art = 0, {}
+    for song in songs:
+        thumb = artwork.get(song.get("file"))
+        if not thumb:
+            continue
+        album_art.setdefault(song.get("albumid"), thumb)
+        if not (song.get("art") or {}).get("thumb"):
+            rpc("AudioLibrary.SetSongDetails", {"songid": song["songid"], "art": {"thumb": thumb}})
+            done_songs += 1
+    done_albums = 0
+    for albumid, thumb in album_art.items():
+        if not albumid:
+            continue
+        current = (rpc("AudioLibrary.GetAlbumDetails", {"albumid": albumid, "properties": ["art"]})
+                   .get("albumdetails") or {}).get("art") or {}
+        if not current.get("thumb"):
+            rpc("AudioLibrary.SetAlbumDetails", {"albumid": albumid, "art": {"thumb": thumb}})
+            done_albums += 1
+    kodiutils.log("Library artwork: %d of %d song(s) from this addon, %d song(s) and %d album(s) given artwork"
+                  % (len([s for s in songs if s.get("file") in artwork]), len(songs), done_songs, done_albums))
+
+
+class LibraryMonitor(xbmc.Monitor):
+    def onNotification(self, sender, method, data):
+        if method == "AudioLibrary.OnScanFinished":
+            try:
+                library_artwork()
+            except Exception as exc:
+                kodiutils.log_error("Library artwork failed: %s" % exc)
+
+
 if __name__ == "__main__":
     proxy = Proxy()
     try:
@@ -185,7 +238,7 @@ if __name__ == "__main__":
         kodiutils.log_error("Failed to start the proxy: %s" % exc)
         proxy = None
     reporter = Reporter()
-    monitor = xbmc.Monitor()
+    monitor = LibraryMonitor()
     while not monitor.waitForAbort(1):
         reporter.tick()
     if proxy:

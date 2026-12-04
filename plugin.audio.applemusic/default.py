@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "81"
+BUILD = "82"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -856,6 +856,9 @@ def queue_autoplay(api, catalog_id):
 LIBRARY_SOURCE = "plugin://plugin.audio.applemusic/?action=kodilib"
 
 
+LIBRARY_ART_FILE = "library_art.json"
+
+
 def kodi_library_listing(api):
     """Your library songs as a folder Kodi's music scanner can import.
 
@@ -865,7 +868,7 @@ def kodi_library_listing(api):
     setters do not. Addon folders are not filtered by file extension
     (CPluginDirectory::AllowAll), so plugin:// song paths are kept. The
     album artist is not a setInfo key, so it is set on the tag after."""
-    count = 0
+    count, artwork = 0, {}
     for res in api.library("songs"):
         a = res.get("attributes") or {}
         pp = a.get("playParams") or {}
@@ -891,9 +894,15 @@ def kodi_library_listing(api):
         li.getMusicInfoTag().setAlbumArtist(a.get("albumArtistName") or a.get("artistName") or "")
         thumb = art(a)
         li.setArt({"thumb": thumb, "icon": thumb})
+        if thumb:
+            artwork[u] = thumb
         xbmcplugin.addDirectoryItem(HANDLE, u, li, False)
         count += 1
-    kodiutils.log("Kodi library listing: %d song(s)" % count)
+    # Kodi's scanner ignores an add-on item's artwork (CSong takes
+    # GetUserMusicThumb(), which is empty for plugin:// items), so the
+    # service sets it after the scan from this list (service.py).
+    kodiutils.write_json(LIBRARY_ART_FILE, artwork)
+    kodiutils.log("Kodi library listing: %d song(s), %d with artwork" % (count, len(artwork)))
     end("songs")
 
 
