@@ -31,7 +31,9 @@ def handover():
         return False
     if os.path.basename(playing) != "silence.wav":
         return False
-    home.clearProperty("applemusic.goto")
+    # Marks the jump, so the addon resolves the song normally rather than
+    # treating the music player (playing the clip) as forcing it again.
+    home.setProperty("applemusic.goto", "jumped:%s" % pos)
     players = json.loads(xbmc.executeJSONRPC(json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": "Player.GetActivePlayers"}))).get("result") or []
     pid = next((pl["playerid"] for pl in players if pl.get("type") == "audio"),
