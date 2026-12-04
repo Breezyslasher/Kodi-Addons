@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "66"
+BUILD = "67"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -334,8 +334,23 @@ def replay(api, view=None):
     end({"top-songs": "songs", "top-artists": "artists"}.get(view, "albums"))
 
 
+def search_term(prompt, key):
+    """The words to search for. When Kodi reloads a search's results
+    (Container.Refresh after a context-menu action, while that list is
+    open), the last words are reused instead of asking again."""
+    home = xbmcgui.Window(10000)
+    prop = "applemusic.search." + key
+    here = BASE + (sys.argv[2] if len(sys.argv) > 2 else "")
+    if xbmc.getInfoLabel("Container.FolderPath") == here and home.getProperty(prop):
+        return home.getProperty(prop)
+    term = kodiutils.input_text(prompt)
+    if term:
+        home.setProperty(prop, term)
+    return term
+
+
 def library_search(api):
-    term = kodiutils.input_text("Search your library")
+    term = search_term("Search your library", "library")
     if not term:
         return xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
     res = api.library_search(term)
@@ -345,7 +360,7 @@ def library_search(api):
 
 
 def search(api, term=None):
-    term = term or kodiutils.input_text("Search Apple Music")
+    term = term or search_term("Search Apple Music", "catalogue")
     if not term:
         return xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
     try:
