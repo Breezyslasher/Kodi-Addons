@@ -70,12 +70,18 @@
 			<left>1140</left>
 			<top>230</top>
 			<width>730</width>
-			<height>800</height>
+			<!-- Exactly 12 rows of 64, so no row is half shown. -->
+			<height>768</height>
 			<onleft>noop</onleft>
 			<onright>noop</onright>
 			<orientation>vertical</orientation>
 			<focusposition>4</focusposition>
-			<movement>3</movement>
+			<!-- The mouse only highlights rows within movement of the focus
+			     position; past them Kodi scrolls the list continuously, faster
+			     the further out (GUIFixedListContainer::SelectItemFromPoint).
+			     7 reaches every visible row (0-11), so the mouse highlights
+			     the row under it and only scrolls at the very edges. -->
+			<movement>7</movement>
 			<scrolltime tween="cubic" easing="out">380</scrolltime>
 			<itemlayout height="64" width="730">
 				<control type="label">
