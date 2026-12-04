@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "83"
+BUILD = "84"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -925,6 +925,7 @@ def kodi_library_sync():
 
 
 UNSYNC = "applemusic.kodilib.remove"
+BASE_FOLDER = "plugin://plugin.audio.applemusic/"
 
 
 def kodi_library_unsync():
@@ -937,8 +938,14 @@ def kodi_library_unsync():
                                   "Your Apple Music library itself is not changed."):
         return
     xbmcgui.Window(10000).setProperty(UNSYNC, "1")
+    # Kodi files each song under the folder part of its path, split at the
+    # last "/": plugin://plugin.audio.applemusic/ for every song here (the
+    # rest, ?action=play&..., is the file name). A rescan clears only songs
+    # filed under exactly the scanned folder, so it is this one that is
+    # rescanned, served empty (router) while the removal runs; rescanning
+    # the ?action=kodilib listing left all 1539.
     req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
-           "params": {"directory": LIBRARY_SOURCE, "showdialogs": True}}
+           "params": {"directory": BASE_FOLDER, "showdialogs": True}}
     kodiutils.log("Kodi library removal: %s" % xbmc.executeJSONRPC(json.dumps(req)))
 
 
@@ -1662,7 +1669,12 @@ def router(paramstring):
     action = p.get("action")
     api = Api()
     try:
-        if not action:
+        if not action and xbmcgui.Window(10000).getProperty(UNSYNC):
+            # Kodi's rescan for "Remove from Kodi's music library": an empty
+            # folder, so Kodi drops the songs filed under it.
+            kodiutils.log("Base folder served empty, to remove this addon's songs from Kodi's library")
+            end()
+        elif not action:
             root()
         elif action == "search":
             search(api, p.get("term"))
