@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="plugin.audio.applemusic" name="Apple Music" version="2026.12.4" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="21.0.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>audio</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Apple Music client for Kodi (experimental test build)</summary>
+		<description lang="en_GB">Browse the Apple Music catalogue (search, charts, albums, playlists, artists) and your library, and play songs through InputStream Adaptive with Widevine.
+
+EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses the music.apple.com web player's endpoints. Full tracks need an Apple Music subscription and a media-user-token pasted into the settings (from a signed-in music.apple.com session). Without one, songs play as Apple's 30-second previews. Over Widevine the quality is AAC 256 kbps.</description>
+		<disclaimer lang="en_GB">Not affiliated with or endorsed by Apple Inc. Apple and Apple Music are trademarks of Apple Inc. Use with your own account only.</disclaimer>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<news>2026.12.4 - First test build: catalogue browsing, library, previews, experimental full-track Widevine playback.</news>
+	</extension>
+</addon>

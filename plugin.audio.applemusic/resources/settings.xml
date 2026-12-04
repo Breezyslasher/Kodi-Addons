@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<settings>
+    <category label="30000">
+        <setting id="media_user_token" type="text" label="30001" option="hidden" default="" />
+        <setting id="storefront" type="text" label="30002" default="auto" />
+    </category>
+    <category label="30010">
+        <setting id="full_tracks" type="bool" label="30011" default="true" />
+        <setting id="preview_fallback" type="bool" label="30012" default="true" />
+    </category>
+</settings>
