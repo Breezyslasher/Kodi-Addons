@@ -416,7 +416,14 @@ class Api:
         kodiutils.log("%s %s -> HTTP %s" % (method, path.split("?")[0], resp.status_code))
         if resp.status_code not in (200, 201, 202, 204):
             kodiutils.log_error("%s %s failed: %s" % (method, path, resp.text[:300]))
-            raise AppleMusicError("HTTP %s" % resp.status_code)
+            # Apple's own reason ("Pins limit exceeded.") reads better in the
+            # error notice than the status code alone.
+            try:
+                detail = (resp.json().get("errors") or [{}])[0].get("detail") or ""
+            except ValueError:
+                detail = ""
+            raise AppleMusicError(("HTTP %s: %s" % (resp.status_code, detail)) if detail else
+                                  "HTTP %s" % resp.status_code)
         try:
             return resp.json() if resp.content else {}
         except ValueError:

@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "67"
+BUILD = "68"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -834,6 +834,17 @@ def pins(api):
 
 def pin(api, p):
     on = p.get("on") == "1"
+    if on:
+        # The menu can't tell what is pinned without asking Apple for every
+        # list, so check here: pinning a pinned item answered HTTP 400
+        # "Pins limit exceeded."
+        try:
+            pinned = [r.get("id") for r in api.pins()]
+        except Exception as exc:
+            kodiutils.log_error("Could not read pins: %s" % exc)
+            pinned = []
+        if p["id"] in pinned:
+            return kodiutils.notify("Already pinned: %s" % p.get("name", ""))
     api.pin(p["id"], on)
     kodiutils.notify(("Pinned: %s" if on else "Unpinned: %s") % p.get("name", ""))
     xbmc.executebuiltin("Container.Refresh")
