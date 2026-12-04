@@ -16,7 +16,7 @@ msgid "Account"
 msgstr ""
 
 msgctxt "#30001"
-msgid "media-user-token (from a signed-in music.apple.com session)"
+msgid "media-user-token (blank = use the Apple TV addon's sign-in)"
 msgstr ""
 
 msgctxt "#30002"

@@ -35,8 +35,31 @@ class AppleMusicError(Exception):
     pass
 
 
+APPLETV_SESSION = "special://profile/addon_data/plugin.video.appletv/session.json"
+_logged_source = []
+
+
+def _appletv_token():
+    """The media-user-token the Apple TV addon's Apple ID sign-in saved
+    (its auth.authorize_media stores it in session.json, tokens.media_user_token).
+    It is minted for the tv flow; whether Apple Music accepts it is what the
+    test build finds out."""
+    try:
+        import xbmcvfs
+        path = xbmcvfs.translatePath(APPLETV_SESSION)
+        with open(path, "r", encoding="utf-8") as handle:
+            return ((json.load(handle).get("tokens") or {}).get("media_user_token") or "").strip()
+    except Exception:
+        return ""
+
+
 def media_user_token():
-    return kodiutils.get_setting("media_user_token", "").strip()
+    own = kodiutils.get_setting("media_user_token", "").strip()
+    tok, source = (own, "this addon's setting") if own else (_appletv_token(), "the Apple TV addon's sign-in")
+    if tok and not _logged_source:
+        _logged_source.append(source)
+        kodiutils.log("media-user-token from %s" % source)
+    return tok
 
 
 class Api:
