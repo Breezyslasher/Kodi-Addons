@@ -319,7 +319,7 @@ class Player(xbmc.Player):
     def onAVStarted(self):
         # Only ours: every other player in Kodi is none of our business.
         try:
-            if not self.getPlayingFile().startswith("http://127.0.0.1"):
+            if not self.getPlayingFile().startswith(license_proxy.stream_prefix()):
                 return
         except Exception:
             return

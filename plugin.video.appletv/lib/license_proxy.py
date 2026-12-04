@@ -1079,6 +1079,13 @@ def _port():
     return info.get("port", DEFAULT_PORT)
 
 
+def stream_prefix():
+    """The start of every URL this addon hands Kodi to play. Other addons run
+    local proxies on 127.0.0.1 too (Apple Music on 57813), so the address
+    alone does not make a stream ours -- the port does."""
+    return "http://%s:%d/" % (BIND_HOST, _port())
+
+
 def _secret():
     """This session's proxy secret. The service process holds it in memory; the
     plugin process reads it from the file the service published."""
