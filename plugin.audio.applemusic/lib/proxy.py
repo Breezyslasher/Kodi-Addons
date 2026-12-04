@@ -51,6 +51,17 @@ def license_url(adam_id, is_library):
     return "%s/license?adam=%s&lib=%d" % (base(), quote(adam_id, safe=""), 1 if is_library else 0)
 
 
+def live_master_url(url):
+    return "%s/live/master.m3u8?u=%s" % (base(), quote(url, safe=""))
+
+
+def live_license_url(key_server_url):
+    return "%s/license_live?ks=%s" % (base(), quote(key_server_url, safe=""))
+
+
+_LIVE_KEYS = {}       # live radio: kid hex -> key URI as Apple sent it, newest last
+
+
 def _apple(url):
     try:
         host = urlparse(url).hostname or ""
@@ -127,6 +138,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._media(target)
             if path == "/init":
                 return self._init(target, q.get("kid"))
+            if path == "/live/master.m3u8":
+                return self._live_master(target)
+            if path == "/live/media.m3u8":
+                return self._live_media(target)
         except Exception as exc:
             kodiutils.log_error("Proxy %s failed: %r" % (path, exc))
             return self._reply(502)
@@ -214,6 +229,71 @@ class Handler(BaseHTTPRequestHandler):
                       % (sorted(emitted), dropped))
         self._reply(200, "\n".join(out).encode() + b"\n", "application/vnd.apple.mpegurl")
 
+    def _fetch(self, target):
+        resp = requests.get(target, headers={"User-Agent": UA, "Origin": "https://music.apple.com",
+                                             "Referer": "https://music.apple.com/"}, timeout=30)
+        return resp
+
+    def _live_master(self, target):
+        """Apple's live radio master, with each child playlist routed through
+        /live/media so its key lines can be fixed for ISA."""
+        resp = self._fetch(target)
+        kodiutils.log("Live master: HTTP %s, %d bytes" % (resp.status_code, len(resp.text)))
+        if resp.status_code != 200:
+            return self._reply(resp.status_code)
+        out = []
+        for line in resp.text.splitlines():
+            s = line.strip()
+            if s.startswith("#EXT-X-STREAM-INF") or s.startswith("#EXT-X-MEDIA"):
+                kodiutils.log("Live master: %s" % re.sub(r'URI="[^"]*"', 'URI=..', s)[:200])
+            if s and not s.startswith("#"):
+                s = "%s/live/media.m3u8?u=%s" % (base(), quote(urljoin(target, s), safe=""))
+            elif 'URI="' in s and (s.startswith("#EXT-X-MEDIA") or s.startswith("#EXT-X-I-FRAME")):
+                s = re.sub(r'URI="([^"]+)"', lambda m: 'URI="%s/live/media.m3u8?u=%s"' % (
+                    base(), quote(urljoin(target, m.group(1)), safe="")), s)
+            elif s.startswith("#EXT-X-SESSION-KEY"):
+                continue
+            out.append(s)
+        self._reply(200, "\n".join(out).encode() + b"\n", "application/vnd.apple.mpegurl")
+
+    def _live_media(self, target):
+        """A live media playlist: Widevine key lines kept (keyInfo stripped,
+        KEYID added -- what ISA needed for Apple TV), the rest dropped (as
+        music-assistant does), URIs made absolute. Keys rotate, so every
+        key seen is remembered for the licence handler."""
+        resp = self._fetch(target)
+        if resp.status_code != 200:
+            kodiutils.log_error("Live playlist: HTTP %s" % resp.status_code)
+            return self._reply(resp.status_code)
+        out, new = [], []
+        for line in resp.text.splitlines():
+            s = line.strip()
+            if s.startswith("#EXT-X-KEY"):
+                if 'KEYFORMAT="%s"' % WV not in s:
+                    if "METHOD=NONE" in s:
+                        out.append(s)
+                    continue
+                uri = re.search(r'URI="([^"]+)"', s).group(1)
+                _, kid = pssh_and_kid(uri)
+                with _LOCK:
+                    if kid and kid not in _LIVE_KEYS:
+                        new.append(kid)
+                    _LIVE_KEYS.pop(kid, None)
+                    _LIVE_KEYS[kid] = uri
+                fixed = re.sub(r";keyInfo=[^;,\"]*", "", s)
+                if kid and "KEYID=" not in fixed:
+                    fixed += ",KEYID=0x" + kid
+                out.append(fixed)
+                continue
+            if s.startswith("#EXT-X-MAP"):
+                s = re.sub(r'URI="([^"]+)"', lambda m: 'URI="%s"' % urljoin(target, m.group(1)), s)
+            elif s and not s.startswith("#"):
+                s = urljoin(target, s)
+            out.append(s)
+        if new:
+            kodiutils.log("Live playlist: new Widevine key(s) %s" % new)
+        self._reply(200, "\n".join(out).encode() + b"\n", "application/vnd.apple.mpegurl")
+
     def _scheme_method(self, lines, target):
         """The HLS METHOD matching the init segment's protection scheme:
         cenc (AES-CTR) -> SAMPLE-AES-CTR, cbcs (AES-CBC) -> SAMPLE-AES, the
@@ -255,6 +335,8 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(resp.status_code, data, resp.headers.get("Content-Type", "audio/mp4"), extra)
 
     def do_POST(self):
+        if urlparse(self.path).path == "/license_live":
+            return self._license_live()
         if urlparse(self.path).path != "/license":
             return self._reply(404)
         q = self._q()
@@ -281,6 +363,30 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(500)
         body = base64.b64decode(lic)
         kodiutils.log("Licence OK, %d bytes" % len(body))
+        self._reply(200, body)
+
+
+    def _license_live(self):
+        ks = self._q().get("ks", "")
+        if not _apple(ks):
+            return self._reply(403)
+        challenge = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        with _LOCK:
+            keys = list(_LIVE_KEYS.items())
+        uri = next((u for k, u in keys if k and bytes.fromhex(k) in challenge), None)
+        if uri is None and keys:
+            uri = keys[-1][1]
+            kodiutils.log("Live licence: no known key id in the challenge, using the newest key")
+        if not uri:
+            kodiutils.log_error("Live licence challenge before any key was seen")
+            return self._reply(500)
+        try:
+            lic = Handler.api.license_live(ks, base64.b64encode(challenge).decode(), uri)
+        except Exception as exc:
+            kodiutils.log_error("Live licence failed: %s" % exc)
+            return self._reply(500)
+        body = base64.b64decode(lic)
+        kodiutils.log("Live licence OK, %d bytes" % len(body))
         self._reply(200, body)
 
 

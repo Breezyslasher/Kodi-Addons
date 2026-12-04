@@ -174,6 +174,84 @@ class Api:
     def song(self, song_id):
         return self.get(self.cat("/songs/%s" % song_id))["data"][0]
 
+    # -- recently played ---------------------------------------------------
+
+    def recent_tracks(self):
+        return self.get_all("/v1/me/recent/played/tracks", {"types": "songs,library-songs", "limit": 30},
+                            user=True, pages=2)
+
+    def recent_played(self):
+        """Recently played albums, playlists and stations."""
+        return self.get_all("/v1/me/recent/played", {"limit": 10}, user=True, pages=3)
+
+    # -- radio ---------------------------------------------------------------
+    # Endpoints as used by music-assistant (live radio, merged PR #7377) and
+    # calyx (next-tracks and station lists, PR #121); the recon confirmed
+    # each one answers and needs the user token.
+
+    def live_stations(self):
+        return self.get_all(self.cat("/stations"), {"filter[featured]": "apple-music-live-radio"})
+
+    def personal_station(self):
+        return self.get_all(self.cat("/stations"), {"filter[identity]": "personal"}, user=True, pages=1)
+
+    def recent_stations(self):
+        return self.get_all("/v1/me/recent/radio-stations", {"limit": 10}, user=True, pages=3)
+
+    def station_genres(self):
+        return self.get_all(self.cat("/station-genres"), {"limit": 100}, pages=3)
+
+    def genre_stations(self, genre_id):
+        return self.get_all(self.cat("/station-genres/%s/stations" % genre_id), {"limit": 25}, pages=4)
+
+    def next_tracks(self, station_id, limit=10):
+        """The next songs of a song-based station (POST, empty body)."""
+        resp = self.s.post(AMP + "/v1/me/stations/next-tracks/%s" % station_id, params={"limit": limit},
+                           headers=self.headers(user=True), timeout=30)
+        if resp.status_code not in (200, 201):
+            kodiutils.log_error("next-tracks %s -> HTTP %s %s" % (station_id, resp.status_code, resp.text[:200]))
+            raise AppleMusicError("station HTTP %s" % resp.status_code)
+        return [i for i in resp.json().get("data", []) if "song" in i.get("type", "")]
+
+    def live_asset(self, play_params):
+        """A live station's stream (music-assistant: GET play/assets with
+        keyFormat=web and the station's playParams, booleans as strings).
+        Returns (master url, key server url)."""
+        params = {"keyFormat": "web"}
+        for k, v in (play_params or {}).items():
+            params[k] = ("true" if v else "false") if isinstance(v, bool) else v
+        headers = self.headers(user=True)
+        headers["music-user-token"] = media_user_token()
+        resp = self.s.get(AMP + "/v1/play/assets", params=params, headers=headers, timeout=30)
+        if resp.status_code != 200:
+            kodiutils.log_error("play/assets -> HTTP %s %s" % (resp.status_code, resp.text[:300]))
+            raise AppleMusicError("live radio HTTP %s" % resp.status_code)
+        assets = (resp.json().get("results") or {}).get("assets") or []
+        if not assets:
+            raise AppleMusicError("no live stream")
+        kodiutils.log("play/assets OK: asset keys %s" % sorted(assets[0]))
+        return assets[0].get("url"), assets[0].get("keyServerUrl")
+
+    def license_live(self, key_server_url, challenge_b64, uri):
+        """music-assistant's live licence: the key server from play/assets,
+        body {challenge, key-system, uri, event: beats1}, with the user token
+        also as x-apple-music-user-token and x-apple-renewal: true."""
+        headers = self.headers(user=True, json_body=True)
+        headers["x-apple-music-user-token"] = media_user_token()
+        headers["x-apple-renewal"] = "true"
+        resp = self.s.post(key_server_url, data=json.dumps({
+            "challenge": challenge_b64, "key-system": "com.widevine.alpha",
+            "uri": uri, "event": "beats1"}), headers=headers, timeout=20)
+        try:
+            data = resp.json()
+        except ValueError:
+            raise AppleMusicError("live licence HTTP %s, not JSON" % resp.status_code)
+        if data.get("status", 0) != 0 or not data.get("license"):
+            kodiutils.log_error("Live licence refused: HTTP %s %s" % (
+                resp.status_code, json.dumps({k: v for k, v in data.items() if k != "license"})[:300]))
+            raise AppleMusicError("live licence refused")
+        return data["license"]
+
     # -- playback (gamdl's flow) ----------------------------------------
 
     def web_playback(self, item_id, is_library):

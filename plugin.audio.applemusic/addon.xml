@@ -23,6 +23,6 @@ EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses t
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.4 - First test build: catalogue browsing, library, previews, experimental full-track Widevine playback.</news>
+		<news>2026.12.4 - First test build: catalogue browsing, library, previews, full-track Widevine playback; Recently Played; Radio (live stations, your station, recent stations, stations by genre, and a station from any song).</news>
 	</extension>
 </addon>

@@ -43,7 +43,8 @@ def is_library(res):
     return str(res.get("type", "")).startswith("library-")
 
 
-def add_song(res):
+def song_entry(res):
+    """(plugin url, ListItem) for a song resource."""
     a = res.get("attributes") or {}
     pp = a.get("playParams") or {}
     lib = is_library(res)
@@ -61,10 +62,34 @@ def add_song(res):
     thumb = art(a)
     li.setArt({"thumb": thumb, "icon": thumb, "fanart": thumb})
     li.setProperty("IsPlayable", "true")
+    if catalog_id and media_user_token():
+        # A song's station is ra.<catalog song id> (calyx, PR #121).
+        li.addContextMenuItems([("Start station from this song", "PlayMedia(%s)" % url(
+            action="station", id="ra." + catalog_id, name=a.get("name") or ""))])
     preview = ((a.get("previews") or [{}])[0] or {}).get("url", "")
-    xbmcplugin.addDirectoryItem(HANDLE, url(
-        action="play", id=res.get("id", ""), cid=catalog_id or "", lib=1 if lib else 0,
-        preview=preview), li, False)
+    return url(action="play", id=res.get("id", ""), cid=catalog_id or "", lib=1 if lib else 0,
+               preview=preview), li
+
+
+def add_song(res):
+    u, li = song_entry(res)
+    xbmcplugin.addDirectoryItem(HANDLE, u, li, False)
+
+
+def add_station(res):
+    a = res.get("attributes") or {}
+    pp = a.get("playParams") or {}
+    name = a.get("name") or "?"
+    li = xbmcgui.ListItem(name)
+    thumb = art(a)
+    li.setArt({"thumb": thumb, "icon": thumb, "fanart": thumb})
+    li.getMusicInfoTag().setTitle(name)
+    li.setProperty("IsPlayable", "true")
+    if pp.get("format") == "stream" or a.get("isLive"):
+        u = url(action="live", pp=json.dumps(pp), name=name)
+    else:
+        u = url(action="station", id=pp.get("id") or res.get("id", ""), name=name)
+    xbmcplugin.addDirectoryItem(HANDLE, u, li, False)
 
 
 def add_container(res):
@@ -86,6 +111,8 @@ def add_any(items):
     for res in items:
         if "song" in res.get("type", ""):
             add_song(res)
+        elif "station" in res.get("type", ""):
+            add_station(res)
         else:
             add_container(res)
 
@@ -95,6 +122,9 @@ def add_any(items):
 def root():
     folder("Search", action="search")
     folder("Charts", action="charts")
+    if media_user_token():
+        folder("Recently Played", action="recent")
+    folder("Radio", action="radio")
     if media_user_token():
         folder("Library: Playlists", action="library", kind="playlists")
         folder("Library: Albums", action="library", kind="albums")
@@ -124,6 +154,33 @@ def charts(api, kind=None):
     for chart in api.charts().get(kind, []):
         add_any(chart.get("data", []))
     end("songs" if kind == "songs" else "albums")
+
+
+def recent(api, kind=None):
+    if not kind:
+        folder("Songs", action="recent", kind="tracks")
+        folder("Albums, Playlists & Stations", action="recent", kind="played")
+        return end()
+    add_any(api.recent_tracks() if kind == "tracks" else api.recent_played())
+    end("songs")
+
+
+def radio(api, kind=None, genre=None):
+    if not kind:
+        folder("Live Radio", action="radio", kind="live")
+        if media_user_token():
+            folder("Your Station", action="radio", kind="personal")
+            folder("Recent Stations", action="radio", kind="recent")
+        folder("Stations by Genre", action="radio", kind="genres")
+        return end()
+    if kind == "genres":
+        for g in api.station_genres():
+            folder((g.get("attributes") or {}).get("name") or g["id"], action="radio", kind="genre", id=g["id"])
+        return end()
+    items = {"live": api.live_stations, "personal": api.personal_station,
+             "recent": api.recent_stations}.get(kind)
+    add_any(items() if items else api.genre_stations(genre))
+    end("songs")
 
 
 def library(api, kind):
@@ -206,24 +263,76 @@ def preview_item(api, catalog_id, preview):
     return xbmcgui.ListItem(path=preview)
 
 
-def play(api, p):
-    item_id, catalog_id, lib = p.get("id", ""), p.get("cid", ""), p.get("lib") == "1"
-    li = None
+def resolve_song(api, item_id, catalog_id, lib, preview):
+    """The ListItem to play a song: the full track, else the preview."""
     if media_user_token() and kodiutils.get_setting_bool("full_tracks", True):
         try:
-            li = full_track(api, item_id, catalog_id, lib)
+            return full_track(api, item_id, catalog_id, lib)
         except Exception as exc:
             kodiutils.log_error("Full track failed: %s" % exc)
             if not kodiutils.get_setting_bool("preview_fallback", True):
                 kodiutils.notify("Full track failed: %s" % exc)
-                return xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+                return None
             kodiutils.notify("Full track failed (%s) - playing the preview" % exc)
-    if li is None:
-        li = preview_item(api, catalog_id, p.get("preview"))
-        if li is None:
-            kodiutils.notify("No preview for this song")
-            return xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+    li = preview_item(api, catalog_id, preview)
+    if li is not None:
         kodiutils.log("Playing the 30-second preview")
+    return li
+
+
+def play(api, p):
+    li = resolve_song(api, p.get("id", ""), p.get("cid", ""), p.get("lib") == "1", p.get("preview"))
+    if li is None:
+        kodiutils.notify("Could not play this song")
+        return xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+    xbmcplugin.setResolvedUrl(HANDLE, True, li)
+
+
+def play_station(api, p):
+    """A song station: play its first next-track now and queue the rest,
+    then a "more" entry that fetches the next batch when the queue reaches it."""
+    station, name = p.get("id", ""), p.get("name", "")
+    songs = api.next_tracks(station, 10)
+    kodiutils.log("Station %s: %d next track(s)" % (station, len(songs)))
+    if not songs:
+        kodiutils.notify("This station returned no songs")
+        return xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+    first_url, first_li = song_entry(songs[0])
+    fp = dict(parse_qsl(first_url.split("?", 1)[1]))
+    li = resolve_song(api, fp.get("id", ""), fp.get("cid", ""), fp.get("lib") == "1", fp.get("preview"))
+    if li is None:
+        return xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+    playlist = xbmc.PlayList(xbmc.PLAYLIST_MUSIC)
+    pos = playlist.getposition()
+    queue = [song_entry(s) for s in songs[1:]]
+    more = xbmcgui.ListItem("%s (more)" % (name or "Station"))
+    more.setProperty("IsPlayable", "true")
+    more.getMusicInfoTag().setTitle("%s (more)" % (name or "Station"))
+    queue.append((url(action="station", id=station, name=name), more))
+    for i, (u, item) in enumerate(queue):
+        if pos >= 0:
+            playlist.add(u, item, pos + 1 + i)
+        else:
+            playlist.add(u, item)
+    # Show the song, not the station, while it plays.
+    tag = li.getMusicInfoTag()
+    a = songs[0].get("attributes") or {}
+    tag.setTitle(a.get("name") or "")
+    tag.setArtist(a.get("artistName") or "")
+    tag.setAlbum(a.get("albumName") or "")
+    li.setArt({"thumb": art(a), "icon": art(a)})
+    xbmcplugin.setResolvedUrl(HANDLE, True, li)
+
+
+def play_live(api, p):
+    pp = json.loads(p.get("pp") or "{}")
+    master, key_server = api.live_asset(pp)
+    kodiutils.log("Live station %s: drm=%s" % (pp.get("id"), pp.get("hasDrm")))
+    if pp.get("hasDrm"):
+        li = isa_item(proxy.live_master_url(master), proxy.live_license_url(key_server))
+    else:
+        li = isa_item(master, None)
+    li.getMusicInfoTag().setTitle(p.get("name") or "")
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
 
@@ -251,10 +360,18 @@ def router(paramstring):
             end("albums")
         elif action == "play":
             play(api, p)
+        elif action == "station":
+            play_station(api, p)
+        elif action == "live":
+            play_live(api, p)
+        elif action == "recent":
+            recent(api, p.get("kind"))
+        elif action == "radio":
+            radio(api, p.get("kind"), p.get("id"))
     except Exception as exc:
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
-        if action != "play":
+        if action not in ("play", "station", "live"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
         else:
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
