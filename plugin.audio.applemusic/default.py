@@ -900,7 +900,7 @@ def _lyric_lines(api, catalog_id):
 
 
 def show_lyrics(api, catalog_id, name=""):
-    """Vita_plex's full-screen lyrics view for the song that is playing
+    """The lyrics window over Kodi's player for the song that is playing
     (Apple's word-timed file when it has one); the text view for a song
     that is not playing."""
     playing_id, title, artist, thumb = _playing_song()
@@ -917,7 +917,7 @@ def show_lyrics(api, catalog_id, name=""):
         cid, t, a, _ = _playing_song()
         return (_lyric_lines(api, cid) if cid and not cid.startswith("i.") else []), t, a
 
-    view = lyrics.LyricsView(_lyric_lines(api, catalog_id), title or name, artist, thumb, loader)
+    view = lyrics.LyricsDialog.create(_lyric_lines(api, catalog_id), loader)
     view.doModal()
     del view
 
