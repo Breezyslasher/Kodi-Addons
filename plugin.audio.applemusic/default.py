@@ -26,10 +26,12 @@ def art(attrs, size=600):
     return tmpl.replace("{w}", str(size)).replace("{h}", str(size)).replace("{f}", "jpg")
 
 
-def folder(label, thumb="", **params):
+def folder(label, thumb="", menu=None, **params):
     li = xbmcgui.ListItem(label)
     if thumb:
         li.setArt({"thumb": thumb, "icon": thumb})
+    if menu:
+        li.addContextMenuItems(menu)
     xbmcplugin.addDirectoryItem(HANDLE, url(**params), li, True)
 
 
@@ -41,6 +43,29 @@ def end(content=""):
 
 def is_library(res):
     return str(res.get("type", "")).startswith("library-")
+
+
+def edit_menu(res):
+    """Context menu entries for adding to / removing from the library and
+    adding to a playlist. Remove needs a library id, so it is offered on
+    library items only."""
+    if not media_user_token():
+        return []
+    kind = res.get("type", "")
+    lib = kind.startswith("library-")
+    base_kind = kind[len("library-"):] if lib else kind
+    name = (res.get("attributes") or {}).get("name") or ""
+    items = []
+    if lib:
+        items.append(("Remove from library", "RunPlugin(%s)" % url(
+            action="libremove", kind=base_kind, id=res.get("id", ""), name=name)))
+    elif base_kind in ("songs", "albums", "playlists", "music-videos"):
+        items.append(("Add to library", "RunPlugin(%s)" % url(
+            action="libadd", kind=base_kind, id=res.get("id", ""), name=name)))
+    if base_kind in ("songs", "music-videos"):
+        items.append(("Add to playlist", "RunPlugin(%s)" % url(
+            action="pladd", type=kind, id=res.get("id", ""), name=name)))
+    return items
 
 
 def song_entry(res):
@@ -62,10 +87,13 @@ def song_entry(res):
     thumb = art(a)
     li.setArt({"thumb": thumb, "icon": thumb, "fanart": thumb})
     li.setProperty("IsPlayable", "true")
+    menu = edit_menu(res)
     if catalog_id and media_user_token():
         # A song's station is ra.<catalog song id> (calyx, PR #121).
-        li.addContextMenuItems([("Start station from this song", "PlayMedia(%s)" % url(
-            action="station", id="ra." + catalog_id, name=a.get("name") or ""))])
+        menu.insert(0, ("Start station from this song", "PlayMedia(%s)" % url(
+            action="station", id="ra." + catalog_id, name=a.get("name") or "")))
+    if menu:
+        li.addContextMenuItems(menu)
     preview = ((a.get("previews") or [{}])[0] or {}).get("url", "")
     return url(action="play", id=res.get("id", ""), cid=catalog_id or "", lib=1 if lib else 0,
                preview=preview), li
@@ -91,6 +119,8 @@ def add_video(res):
     thumb = art(a, 720)
     li.setArt({"thumb": thumb, "icon": thumb, "fanart": thumb})
     li.setProperty("IsPlayable", "true")
+    if edit_menu(res):
+        li.addContextMenuItems(edit_menu(res))
     preview = ((a.get("previews") or [{}])[0] or {})
     xbmcplugin.addDirectoryItem(HANDLE, url(
         action="video", id=res.get("id", ""), cid=catalog_id or "", lib=1 if lib else 0,
@@ -121,9 +151,9 @@ def add_container(res):
     if a.get("artistName") and "album" in kind:
         label = "%s - %s" % (a["artistName"], label)
     if "album" in kind:
-        folder(label, art(a), action="album", id=res["id"], lib=lib)
+        folder(label, art(a), menu=edit_menu(res), action="album", id=res["id"], lib=lib)
     elif "playlist" in kind:
-        folder(label, art(a), action="playlist", id=res["id"], lib=lib)
+        folder(label, art(a), menu=edit_menu(res), action="playlist", id=res["id"], lib=lib)
     elif kind == "library-artists":
         folder(label, art(a), action="libartist", id=res["id"])
     elif "artist" in kind:
@@ -296,6 +326,38 @@ def full_track(api, item_id, catalog_id, lib):
     return isa_item(proxy.master_url(asset["URL"], adam, use_lib), proxy.license_url(adam, use_lib))
 
 
+def lib_add(api, p):
+    api.library_add(p["kind"], p["id"])
+    kodiutils.notify("Added to your library: %s" % p.get("name", ""))
+
+
+def lib_remove(api, p):
+    what = "playlist" if p["kind"] == "playlists" else "item"
+    if not xbmcgui.Dialog().yesno("Apple Music", "Remove %s \"%s\" from your library?" % (what, p.get("name", ""))):
+        return
+    api.library_remove(p["kind"], p["id"])
+    kodiutils.notify("Removed from your library: %s" % p.get("name", ""))
+    xbmc.executebuiltin("Container.Refresh")
+
+
+def playlist_add(api, p):
+    playlists = api.editable_playlists()
+    labels = ["New playlist..."] + [(x.get("attributes") or {}).get("name") or x["id"] for x in playlists]
+    choice = xbmcgui.Dialog().select("Add \"%s\" to playlist" % p.get("name", ""), labels)
+    if choice < 0:
+        return
+    track = [{"id": p["id"], "type": p["type"]}]
+    if choice == 0:
+        name = kodiutils.input_text("New playlist name")
+        if not name:
+            return
+        api.playlist_create(name, track)
+        kodiutils.notify("Created playlist %s" % name)
+    else:
+        api.playlist_add(playlists[choice - 1]["id"], track)
+        kodiutils.notify("Added to %s" % labels[choice])
+
+
 def play_video(api, p):
     """A music video: gamdl's flow -- webPlayback with the catalogue id
     (library videos are played by their catalogue id), songList[0]
@@ -451,6 +513,12 @@ def router(paramstring):
             artist(api, p["id"], p.get("section"))
         elif action == "video":
             play_video(api, p)
+        elif action == "libadd":
+            lib_add(api, p)
+        elif action == "libremove":
+            lib_remove(api, p)
+        elif action == "pladd":
+            playlist_add(api, p)
         elif action == "play":
             play(api, p)
         elif action == "station":
@@ -464,7 +532,9 @@ def router(paramstring):
     except Exception as exc:
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
-        if action not in ("play", "station", "live", "video"):
+        if action in ("libadd", "libremove", "pladd"):
+            pass
+        elif action not in ("play", "station", "live", "video"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
         else:
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())

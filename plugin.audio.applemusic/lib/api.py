@@ -182,6 +182,46 @@ class Api:
     def song(self, song_id):
         return self.get(self.cat("/songs/%s" % song_id))["data"][0]
 
+    # -- library and playlist edits ------------------------------------------
+    # Adding to the library and to a library playlist are documented Apple
+    # Music API calls; removing is the web player's DELETE on a library id
+    # (Apple developer forums, thread 683035), which the public API lacks.
+
+    def send(self, method, path, params=None, body=None):
+        headers = self.headers(user=True, json_body=body is not None)
+        resp = self.s.request(method, AMP + path, params=params,
+                              data=json.dumps(body) if body is not None else None,
+                              headers=headers, timeout=30)
+        kodiutils.log("%s %s -> HTTP %s" % (method, path.split("?")[0], resp.status_code))
+        if resp.status_code not in (200, 201, 202, 204):
+            kodiutils.log_error("%s %s failed: %s" % (method, path, resp.text[:300]))
+            raise AppleMusicError("HTTP %s" % resp.status_code)
+        try:
+            return resp.json() if resp.content else {}
+        except ValueError:
+            return {}
+
+    def library_add(self, kind, item_id):
+        """kind: songs, albums, playlists or music-videos (catalogue ids)."""
+        return self.send("POST", "/v1/me/library", params={"ids[%s]" % kind: item_id})
+
+    def library_remove(self, kind, library_id):
+        """kind: songs, albums, playlists or music-videos (library ids)."""
+        return self.send("DELETE", "/v1/me/library/%s/%s" % (kind, library_id))
+
+    def editable_playlists(self):
+        return [p for p in self.library("playlists")
+                if (p.get("attributes") or {}).get("canEdit")]
+
+    def playlist_add(self, playlist_id, tracks):
+        """tracks: [{"id": ..., "type": "songs"|"library-songs"|"music-videos"|...}]"""
+        return self.send("POST", "/v1/me/library/playlists/%s/tracks" % playlist_id, body={"data": tracks})
+
+    def playlist_create(self, name, tracks):
+        return self.send("POST", "/v1/me/library/playlists", body={
+            "attributes": {"name": name},
+            "relationships": {"tracks": {"data": tracks}}})
+
     # -- recently played ---------------------------------------------------
 
     def recent_tracks(self):
