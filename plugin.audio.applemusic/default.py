@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "75"
+BUILD = "76"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -884,6 +884,8 @@ def favourite(api, p):
     on = p.get("on") == "1"
     api.favorite(p["kind"], p["id"], on)
     kodiutils.notify(("Favourited: %s" if on else "Removed from favourites: %s") % p.get("name", ""))
+    # Redraw the list so its menu shows the other entry now.
+    xbmc.executebuiltin("Container.Refresh")
 
 
 def pins(api):
