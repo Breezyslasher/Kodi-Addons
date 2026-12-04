@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "97"
+BUILD = "98"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1230,7 +1230,12 @@ def _live_song():
     tags: title, artist, album, artwork), else None."""
     try:
         playing = xbmc.Player().getPlayingFile()
-        if playing and playing == xbmcgui.Window(10000).getProperty("applemusic.broadcast"):
+        noted = xbmcgui.Window(10000).getProperty("applemusic.broadcast")
+        if noted and not playing.startswith(proxy.base()):
+            kodiutils.log("Broadcast lyrics: playing %s | noted %s | title %r artist %r" % (
+                playing[:80], noted[:80], xbmc.getInfoLabel("MusicPlayer.Title"),
+                xbmc.getInfoLabel("MusicPlayer.Artist")))
+        if playing and noted and playing.split("?")[0].split("|")[0] == noted.split("?")[0]:
             # A broadcast station played by Kodi's own player: the song on air
             # is what the stream sends, shown as the player's title / artist
             # (no Apple song id, so lyrics are found by search).

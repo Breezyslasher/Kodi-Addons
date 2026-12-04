@@ -112,7 +112,8 @@ class Reporter(xbmc.Player):
         try:
             playing = self.getPlayingFile()
             return (playing.startswith(proxy_mod.base() + "/live/")
-                    or playing == xbmcgui.Window(10000).getProperty("applemusic.broadcast"))
+                    or (playing.split("?")[0].split("|")[0] ==
+                        (xbmcgui.Window(10000).getProperty("applemusic.broadcast") or "-").split("?")[0]))
         except Exception:
             return False
 
