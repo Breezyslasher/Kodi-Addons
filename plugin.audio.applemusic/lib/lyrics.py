@@ -189,7 +189,7 @@ if xbmcgui is not None:
             self.selected = None         # the row the addon last selected
             self.expect = None           # ...and is waiting for Kodi to apply
 
-        IDLE = 5.0                       # seconds after scrolling before following again
+        IDLE = 3.0                       # seconds after scrolling before following again
 
         @classmethod
         def create(cls, lines, loader=None):
