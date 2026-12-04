@@ -200,14 +200,37 @@ class Api:
         return resp.json()
 
     def get_all(self, path, params=None, user=False, pages=5):
-        """data[] across up to `pages` pages, following Apple's `next`."""
+        """data[] across up to `pages` pages, following Apple's `next`.
+
+        A later page that fails (Apple answered HTTP 500 deep into a large
+        library in a test) is retried once; if it fails again the pages
+        already fetched are returned rather than losing the whole list."""
         out = []
-        data = self.get(path, params, user)
+        try:
+            data = self.get(path, params, user)
+        except AppleMusicError as exc:
+            kodiutils.log("Page 1 of %s failed (%s); retrying once" % (path.split("?")[0], exc))
+            time.sleep(1)
+            data = self.get(path, params, user)
         out.extend(data.get("data", []))
-        while data.get("next") and pages > 1:
-            pages -= 1
-            data = self.get(data["next"], None, user)
+        page = 1
+        while data.get("next") and page < pages:
+            page += 1
+            nxt = data["next"]
+            try:
+                data = self.get(nxt, None, user)
+            except AppleMusicError as exc:
+                kodiutils.log("Page %d of %s failed (%s); retrying once" % (page, path.split("?")[0], exc))
+                time.sleep(1)
+                try:
+                    data = self.get(nxt, None, user)
+                except AppleMusicError as exc2:
+                    kodiutils.log_error("Page %d of %s failed again (%s); keeping the %d item(s) fetched"
+                                        % (page, path.split("?")[0], exc2, len(out)))
+                    break
             out.extend(data.get("data", []))
+        if page > 1:
+            kodiutils.log("%s: %d item(s) over %d page(s)" % (path.split("?")[0], len(out), page))
         return out
 
     def storefront(self):
