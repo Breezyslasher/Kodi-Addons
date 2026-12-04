@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "78"
+BUILD = "79"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1676,7 +1676,16 @@ def router(paramstring):
             if p.get("lib") == "1" and p["id"] in removed_ids():
                 kodiutils.notify("This playlist was deleted")
                 return xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
-            add_any(api.playlist_tracks(p["id"], p.get("lib") == "1"))
+            try:
+                tracks = api.playlist_tracks(p["id"], p.get("lib") == "1")
+            except AppleMusicError as exc:
+                # An empty library playlist has no tracks relationship: Apple
+                # answers HTTP 404 "No related resources found for tracks".
+                if p.get("lib") != "1" or "No related resources" not in str(exc):
+                    raise
+                kodiutils.notify("This playlist is empty")
+                tracks = []
+            add_any(tracks)
             end("songs")
         elif action == "artist":
             artist(api, p["id"], p.get("section"))
