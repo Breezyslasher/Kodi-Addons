@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <settings>
     <category label="30000">
+        <setting id="sign_in" type="action" label="30018" action="RunPlugin(plugin://plugin.audio.applemusic/?action=signin)" />
+        <setting id="sign_out" type="action" label="30019" action="RunPlugin(plugin://plugin.audio.applemusic/?action=signout)" />
         <setting id="media_user_token" type="text" label="30001" option="hidden" default="" />
         <setting id="storefront" type="text" label="30002" default="auto" />
     </category>
     <category label="30010">
         <setting id="full_tracks" type="bool" label="30011" default="true" />
+        <setting id="audio_quality" type="enum" label="30014" lvalues="30015|30016|30017" default="0" />
         <setting id="preview_fallback" type="bool" label="30012" default="true" />
         <setting id="report_plays" type="bool" label="30013" default="true" />
     </category>

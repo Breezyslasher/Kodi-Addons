@@ -42,9 +42,10 @@ def base():
     return "http://127.0.0.1:%d" % PORT
 
 
-def master_url(asset_url, adam_id, is_library):
-    return "%s/master.m3u8?u=%s&adam=%s&lib=%d" % (base(), quote(asset_url, safe=""),
-                                                   quote(adam_id, safe=""), 1 if is_library else 0)
+def master_url(asset_url, adam_id, is_library, codecs="mp4a.40.2"):
+    return "%s/master.m3u8?u=%s&adam=%s&lib=%d&c=%s" % (base(), quote(asset_url, safe=""),
+                                                        quote(adam_id, safe=""), 1 if is_library else 0,
+                                                        quote(codecs, safe=""))
 
 
 def license_url(adam_id, is_library):
@@ -265,8 +266,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/master.m3u8":
                 child = "%s/media.m3u8?u=%s" % (base(), quote(target, safe=""))
+                codecs = re.sub(r"[^A-Za-z0-9.,-]", "", q.get("c") or "mp4a.40.2")
                 text = ("#EXTM3U\n#EXT-X-INDEPENDENT-SEGMENTS\n"
-                        '#EXT-X-STREAM-INF:BANDWIDTH=280000,CODECS="mp4a.40.2"\n%s\n' % child)
+                        '#EXT-X-STREAM-INF:BANDWIDTH=280000,CODECS="%s"\n%s\n' % (codecs, child))
                 return self._reply(200, text.encode(), "application/vnd.apple.mpegurl")
             if path == "/media.m3u8":
                 return self._media(target)

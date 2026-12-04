@@ -217,6 +217,8 @@ def add_any(items):
 # -- menus ------------------------------------------------------------------
 
 def root():
+    if not media_user_token():
+        folder("Sign in with Apple ID", action="signin")
     folder("Search", action="search")
     if media_user_token():
         folder("Listen Now", action="listennow")
@@ -432,9 +434,62 @@ def isa_item(manifest, lic):
     return li
 
 
+def sign_in(api):
+    """Apple ID sign-in with two-factor authentication (lib/auth.py, ported
+    from plugin.video.appletv), then a media-user-token minted the same way
+    the Apple TV addon does -- the token Apple Music accepts."""
+    from lib.auth import AppleAuth, STATUS_NEEDS_2FA, STATUS_OK
+    account = kodiutils.input_text("Apple ID (email)")
+    if not account:
+        return
+    password = kodiutils.input_text("Password", hidden=True)
+    if not password:
+        return
+    auth = AppleAuth()
+    status = auth.login(account, password)
+    if status == STATUS_NEEDS_2FA:
+        code = kodiutils.input_numeric("Two-factor code (check your Apple devices)")
+        if not code:
+            return
+        status = auth.submit_2fa_code(code)
+    if status != STATUS_OK:
+        kodiutils.ok_dialog("Sign-in failed. Check your Apple ID, password and code, then try again.")
+        return
+    token = auth.authorize_media(api.tv_token())
+    if not token:
+        kodiutils.ok_dialog("Signed in, but Apple did not issue a music token. See the log.")
+        return
+    kodiutils.notify("Signed in")
+    xbmc.executebuiltin("Container.Refresh")
+
+
+def sign_out():
+    from lib.auth import AppleAuth
+    if not xbmcgui.Dialog().yesno("Apple Music", "Sign out of your Apple ID?"):
+        return
+    AppleAuth().clear()
+    kodiutils.notify("Signed out")
+    xbmc.executebuiltin("Container.Refresh")
+
+
+QUALITY = {1: "alac", 2: "ec-3"}   # setting audio_quality: 0 AAC 256, 1 lossless, 2 Dolby Atmos
+
+
 def full_track(api, item_id, catalog_id, lib):
     use_lib = lib and not catalog_id
     adam = item_id if use_lib else catalog_id
+    want = QUALITY.get(kodiutils.get_setting_int("audio_quality", 0))
+    if want and catalog_id:
+        try:
+            found = api.enhanced_variant(catalog_id, want)
+        except Exception as exc:
+            kodiutils.log_error("Enhanced variant lookup failed: %s" % exc)
+            found = None
+        if found:
+            kodiutils.log("Experimental %s: %s" % (found[1], found[0].rsplit("/", 1)[-1]))
+            return isa_item(proxy.master_url(found[0], catalog_id, False, found[1]),
+                            proxy.license_url(catalog_id, False))
+        kodiutils.log("No %s version of this song; playing AAC" % want)
     data = api.web_playback(adam, use_lib)
     song = data["songList"][0]
     flavors = [a.get("flavor") for a in song.get("assets", [])]
@@ -674,6 +729,10 @@ def router(paramstring):
             root()
         elif action == "search":
             search(api, p.get("term"))
+        elif action == "signin":
+            sign_in(api)
+        elif action == "signout":
+            sign_out()
         elif action == "charts":
             charts(api, p.get("kind"))
         elif action == "library":
@@ -751,7 +810,7 @@ def router(paramstring):
     except Exception as exc:
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
-        if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove"):
+        if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove", "signin", "signout"):
             pass
         elif action not in ("play", "station", "live", "video"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)

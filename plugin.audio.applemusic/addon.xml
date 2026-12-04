@@ -14,7 +14,7 @@
 		<summary lang="en_GB">Apple Music client for Kodi (experimental test build)</summary>
 		<description lang="en_GB">Browse the Apple Music catalogue (search, charts, albums, playlists, artists) and your library, and play songs through InputStream Adaptive with Widevine.
 
-EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses the music.apple.com web player's endpoints. Full tracks need an Apple Music subscription and a media-user-token: the Apple TV addon's sign-in is used when this addon's token setting is blank. Without one, songs play as Apple's 30-second previews. Over Widevine the quality is AAC 256 kbps.</description>
+EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses the music.apple.com web player's endpoints. Full tracks need an Apple Music subscription: sign in with your Apple ID in the addon (or it uses the Apple TV addon's sign-in). Without one, songs play as Apple's 30-second previews. Over Widevine the quality is AAC 256 kbps.</description>
 		<disclaimer lang="en_GB">Not affiliated with or endorsed by Apple Inc. Apple and Apple Music are trademarks of Apple Inc. Use with your own account only.</disclaimer>
 		<platform>all</platform>
 		<license>GPL-3.0-or-later</license>
@@ -23,6 +23,6 @@ EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses t
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.4 - First test build: catalogue browsing, library, previews, full-track Widevine playback; Recently Played; Radio (live stations, your station, recent stations, stations by genre, and a station from any song); a Library folder (playlists, albums, artists, songs, music videos); artist pages (top songs, albums, music videos); music videos; context menu: add to / remove from library (also on songs found outside the library), add to playlist (or a new one), remove from playlist; Listen Now, Browse, heavy rotation, recently added, Replay, playlist folders, library search, search suggestions, full artist and album pages, curators; love / dislike; rename, describe and reorder playlists; plays reported to Apple Music; the song on air shown for live radio.</news>
+		<news>2026.12.4 - First test build: catalogue browsing, library, previews, full-track Widevine playback; Recently Played; Radio (live stations, your station, recent stations, stations by genre, and a station from any song); a Library folder (playlists, albums, artists, songs, music videos); artist pages (top songs, albums, music videos); music videos; context menu: add to / remove from library (also on songs found outside the library), add to playlist (or a new one), remove from playlist; Listen Now, Browse, heavy rotation, recently added, Replay, playlist folders, library search, search suggestions, full artist and album pages, curators; love / dislike; rename, describe and reorder playlists; plays reported to Apple Music; the song on air shown for live radio; its own Apple ID sign-in (no Apple TV addon needed); experimental lossless (ALAC) and Dolby Atmos.</news>
 	</extension>
 </addon>

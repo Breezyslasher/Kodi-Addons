@@ -16,7 +16,7 @@ msgid "Account"
 msgstr ""
 
 msgctxt "#30001"
-msgid "media-user-token (blank = use the Apple TV addon's sign-in)"
+msgid "media-user-token (advanced; blank = your sign-in, else the Apple TV addon's)"
 msgstr ""
 
 msgctxt "#30002"
@@ -37,4 +37,28 @@ msgstr ""
 
 msgctxt "#30013"
 msgid "Report plays to Apple Music (Recently Played, recommendations, Replay)"
+msgstr ""
+
+msgctxt "#30014"
+msgid "Audio quality"
+msgstr ""
+
+msgctxt "#30015"
+msgid "AAC 256 kbps"
+msgstr ""
+
+msgctxt "#30016"
+msgid "Lossless (ALAC) - experimental"
+msgstr ""
+
+msgctxt "#30017"
+msgid "Dolby Atmos - experimental"
+msgstr ""
+
+msgctxt "#30018"
+msgid "Sign in with Apple ID"
+msgstr ""
+
+msgctxt "#30019"
+msgid "Sign out"
 msgstr ""

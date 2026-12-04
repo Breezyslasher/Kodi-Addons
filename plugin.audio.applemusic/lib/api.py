@@ -53,9 +53,21 @@ def _appletv_token():
         return ""
 
 
+def _own_signin_token():
+    """The token this addon's own Apple ID sign-in minted (lib/auth.py,
+    ported from plugin.video.appletv, saves it in session.json)."""
+    return (((kodiutils.read_json("session.json", {}) or {}).get("tokens") or {})
+            .get("media_user_token") or "").strip()
+
+
 def media_user_token():
     own = kodiutils.get_setting("media_user_token", "").strip()
-    tok, source = (own, "this addon's setting") if own else (_appletv_token(), "the Apple TV addon's sign-in")
+    if own:
+        tok, source = own, "this addon's setting"
+    elif _own_signin_token():
+        tok, source = _own_signin_token(), "this addon's Apple ID sign-in"
+    else:
+        tok, source = _appletv_token(), "the Apple TV addon's sign-in"
     if tok and not _logged_source:
         _logged_source.append(source)
         kodiutils.log("media-user-token from %s" % source)
@@ -95,6 +107,40 @@ class Api:
         # Re-read daily; the token itself lasts months.
         kodiutils.write_json(TOKEN_FILE, {"token": tok, "until": time.time() + 86400})
         return tok
+
+    def tv_token(self):
+        """tv.apple.com's developer token: the one auth.tv.apple.com accepts
+        when minting a media-user-token after sign-in (and, per the recon,
+        accepted by the Music API too)."""
+        page = self.s.get("https://tv.apple.com", headers={"Accept": "text/html"}, timeout=20).text
+        m = TV_TOKEN_RE.search(page)
+        if not m:
+            raise AppleMusicError("No tv.apple.com developer token found")
+        return m.group(1)
+
+    def enhanced_variant(self, catalog_id, want):
+        """The lossless (alac) or Dolby Atmos (ec-3) variant of a song's
+        public enhancedHls master: (media playlist url, codec) or None.
+        Each format has its own Widevine key (AAC c22, ALAC c23, Atmos c24
+        in the recon); whether Apple licenses it to Widevine is what this
+        experimental path finds out."""
+        attrs = self.get(self.cat("/songs/%s" % catalog_id), {"extend": "extendedAssetUrls"})["data"][0]["attributes"]
+        master = (attrs.get("extendedAssetUrls") or {}).get("enhancedHls")
+        if not master:
+            return None
+        lines = self.s.get(master, timeout=30).text.splitlines()
+        best = None
+        for i, line in enumerate(lines):
+            if not line.startswith("#EXT-X-STREAM-INF") or i + 1 >= len(lines):
+                continue
+            codecs = re.search(r'CODECS="([^"]+)"', line)
+            codec = codecs.group(1) if codecs else ""
+            if not codec.startswith(want):
+                continue
+            bw = int((re.search(r"[:,]BANDWIDTH=(\d+)", line) or re.search("(0)", "0")).group(1))
+            if best is None or bw > best[0]:
+                best = (bw, requests.compat.urljoin(master, lines[i + 1].strip()), codec)
+        return (best[1], best[2]) if best else None
 
     def headers(self, user=False, json_body=False):
         h = {"Authorization": "Bearer " + self.token(), "Origin": ORIGIN,
