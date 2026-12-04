@@ -17,7 +17,7 @@ lyrics view music apps have, for any add-on that has lyrics:
 In your `addon.xml`:
 
 ```xml
-<import addon="script.module.lyricsview" version="1.0.2"/>
+<import addon="script.module.lyricsview" version="2026.12.4"/>
 ```
 
 In your add-on:
