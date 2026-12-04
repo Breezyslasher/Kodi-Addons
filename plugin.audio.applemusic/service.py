@@ -1,15 +1,44 @@
 """Runs the local playlist/licence proxy for as long as Kodi runs, and
 reports plays of Apple Music songs and music videos back to Apple."""
 
+import json
+import os
 from urllib.parse import parse_qs, urlparse
 
 import xbmc
+import xbmcgui
 
 from lib import kodiutils, proxy as proxy_mod
 from lib.api import Api, media_user_token
 from lib.proxy import Proxy
 
 NATURAL_END, SKIPPED, PAUSED = 7, 2, 3
+
+
+def handover():
+    """The addon gave Kodi's music player a silent clip in place of an Apple
+    stream it can't play (see defer_from_music_player in default.py). Once
+    the clip starts, jump to the song's playlist position: Player.GoTo plays
+    it via TMSG_PLAYLISTPLAYER_PLAY, which names no player, so Kodi picks
+    the video player."""
+    home = xbmcgui.Window(10000)
+    pos = home.getProperty("applemusic.goto")
+    if not pos:
+        return
+    try:
+        playing = xbmc.Player().getPlayingFile()
+    except Exception:
+        return
+    if os.path.basename(playing) != "silence.wav":
+        return
+    home.clearProperty("applemusic.goto")
+    players = json.loads(xbmc.executeJSONRPC(json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "method": "Player.GetActivePlayers"}))).get("result") or []
+    pid = next((pl["playerid"] for pl in players if pl.get("type") == "audio"),
+               players[0]["playerid"] if players else 0)
+    res = xbmc.executeJSONRPC(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "Player.GoTo",
+                                          "params": {"playerid": pid, "to": int(pos)}}))
+    kodiutils.log("Handed playlist item %s from the music player to the video player: %s" % (pos, res))
 
 
 class Reporter(xbmc.Player):
@@ -57,6 +86,7 @@ class Reporter(xbmc.Player):
         self._send(False, cur, reason)
 
     def onAVStarted(self):
+        handover()
         if self.cur:
             self.end()
         if not self._enabled():
@@ -71,6 +101,9 @@ class Reporter(xbmc.Player):
         item["pos"] = 0
         self.cur = item
         self._send(True, item)
+
+    def onPlayBackStarted(self):
+        handover()
 
     def onPlayBackEnded(self):
         self.end(NATURAL_END)

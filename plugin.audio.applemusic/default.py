@@ -1,6 +1,7 @@
 """Apple Music for Kodi: menus and playback (test build)."""
 
 import json
+import os
 import sys
 from urllib.parse import parse_qsl, urlencode
 
@@ -21,7 +22,11 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "42"
+BUILD = "43"
+
+# Played by Kodi's music player in place of an Apple stream it would fail on;
+# the service then jumps to the song so Kodi opens it in the video player.
+SILENCE = os.path.join(xbmcaddon.Addon().getAddonInfo("path"), "resources", "media", "silence.wav")
 
 
 def url(**params):
@@ -1058,7 +1063,63 @@ def show_lyrics(api, catalog_id, name=""):
     del view
 
 
+def forced_music_player():
+    """True when Kodi is about to give this item to its music player.
+
+    Pressing Next makes Kodi's playlist player name the player that is
+    running (CPlayListPlayer::PlayNext passes appPlayer->GetName() to
+    PlayFile), so after a local or Plex song the music player (PAPlayer) is
+    forced, overriding inputstream-player. PAPlayer never opens an
+    inputstream's stream (VideoPlayerCodec::Init), so it can't play Apple's
+    streams. Seen here as: something is playing audio that isn't one of
+    this addon's streams or its silent clip."""
+    player = xbmc.Player()
+    try:
+        if not player.isPlayingAudio():
+            return False
+        playing = player.getPlayingFile()
+    except Exception:
+        return False
+    return not playing.startswith(proxy.base()) and os.path.basename(playing) != "silence.wav"
+
+
+def own_playlist_position():
+    """This item's position in the music playlist: the current entry when
+    Kodi has already moved to it (Next), else the first match after it (the
+    next song being prepared). None if it isn't in the playlist."""
+    me = BASE + (sys.argv[2] if len(sys.argv) > 2 else "")
+    playlist = xbmc.PlayList(xbmc.PLAYLIST_MUSIC)
+    cur = playlist.getposition()
+    found = [i for i in range(playlist.size()) if playlist[i].getPath() == me]
+    if cur in found:
+        return cur
+    later = [i for i in found if i > cur]
+    return later[0] if later else None
+
+
+def defer_from_music_player(p):
+    """If Kodi is forcing its music player onto this item, hand it a short
+    silent clip instead and leave the service a note to jump to this
+    playlist position (JSON-RPC Player.GoTo, which plays the entry without
+    naming a player, so Kodi picks the video player). True if deferred."""
+    if not forced_music_player():
+        return False
+    pos = own_playlist_position()
+    if pos is None:
+        kodiutils.log("Music player is playing, but this item isn't in the music playlist; resolving normally")
+        return False
+    xbmcgui.Window(10000).setProperty("applemusic.goto", str(pos))
+    li = xbmcgui.ListItem(p.get("name") or "Apple Music", path=SILENCE)
+    li.getMusicInfoTag().setTitle(p.get("name") or "")
+    kodiutils.log("Build %s: Kodi's music player was forced onto playlist item %d; "
+                  "playing a silent clip and handing over to the video player" % (BUILD, pos))
+    xbmcplugin.setResolvedUrl(HANDLE, True, li)
+    return True
+
+
 def play(api, p):
+    if defer_from_music_player(p):
+        return
     li = resolve_song(api, p.get("id", ""), p.get("cid", ""), p.get("lib") == "1", p.get("preview"))
     if li is None:
         kodiutils.notify("Could not play this song")
@@ -1071,6 +1132,8 @@ def play(api, p):
 def play_station(api, p):
     """A song station: play its first next-track now and queue the rest,
     then a "more" entry that fetches the next batch when the queue reaches it."""
+    if defer_from_music_player(p):
+        return
     station, name = p.get("id", ""), p.get("name", "")
     songs = api.next_tracks(station, 10)
     kodiutils.log("Station %s: %d next track(s)" % (station, len(songs)))
@@ -1106,6 +1169,8 @@ def play_station(api, p):
 
 
 def play_live(api, p):
+    if defer_from_music_player(p):
+        return
     pp = json.loads(p.get("pp") or "{}")
     master, key_server = api.live_asset(pp)
     kodiutils.log("Live station %s: drm=%s" % (pp.get("id"), pp.get("hasDrm")))
