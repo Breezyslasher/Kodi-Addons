@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "79"
+BUILD = "80"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -89,7 +89,8 @@ def edit_menu(res):
     in_lib = ((res.get("relationships") or {}).get("library") or {}).get("data") or []
     if PLAYLIST_CTX.get("id") and lib and base_kind in ("songs", "music-videos"):
         items.append(("Remove from this playlist", "RunPlugin(%s)" % url(
-            action="plremove", pl=PLAYLIST_CTX["id"], kind=kind, id=res.get("id", ""), name=name)))
+            action="plremove", pl=PLAYLIST_CTX["id"], kind=kind, id=res.get("id", ""), name=name,
+            pos=res.get("_pos", ""))))
     if lib:
         items.append(("Remove from library", "RunPlugin(%s)" % url(
             action="libremove", kind=base_kind, id=res.get("id", ""), name=name)))
@@ -135,9 +136,9 @@ def edit_menu(res):
             items.append(("Pin in library", "RunPlugin(%s)" % url(action="pin", id=lib_id, on=1, name=name)))
     if PLAYLIST_CTX.get("id") and lib and base_kind in ("songs", "music-videos"):
         items.append(("Move up in playlist", "RunPlugin(%s)" % url(
-            action="plmove", pl=PLAYLIST_CTX["id"], id=res.get("id", ""), delta=-1)))
+            action="plmove", pl=PLAYLIST_CTX["id"], id=res.get("id", ""), delta=-1, pos=res.get("_pos", ""))))
         items.append(("Move down in playlist", "RunPlugin(%s)" % url(
-            action="plmove", pl=PLAYLIST_CTX["id"], id=res.get("id", ""), delta=1)))
+            action="plmove", pl=PLAYLIST_CTX["id"], id=res.get("id", ""), delta=1, pos=res.get("_pos", ""))))
     if kind == "library-playlists":
         items.append(("Show on your profile", "RunPlugin(%s)" % url(action="share", id=res.get("id", ""), name=name)))
     if kind == "library-playlists" and (res.get("attributes") or {}).get("canEdit"):
@@ -334,9 +335,13 @@ def add_any(items):
             owned = sum(1 for r in catalog if ((r.get("relationships") or {}).get("library") or {}).get("data"))
             kodiutils.log("%d of %d catalogue item(s) are in your library" % (owned, len(catalog)))
     gone = removed_ids()
-    for res in items:
+    for n, res in enumerate(items):
         if res.get("id") in gone:
             continue
+        if PLAYLIST_CTX.get("id"):
+            # Its place in the playlist: a song added twice has one library
+            # id for both copies, so removing or moving one needs the place.
+            res["_pos"] = n
         if res.get("type") == "personal-recommendation":
             add_recommendation(res)
         elif "song" in res.get("type", ""):
@@ -1011,7 +1016,8 @@ def playlist_move(api, p):
     ids = [t.get("id") for t in tracks]
     if track not in ids:
         return kodiutils.notify("Track not found in the playlist")
-    i = ids.index(track)
+    pos = int(p["pos"]) if p.get("pos", "").isdigit() else -1
+    i = pos if 0 <= pos < len(ids) and ids[pos] == track else ids.index(track)
     j = i + delta
     if j < 0 or j >= len(ids):
         return
@@ -1044,7 +1050,24 @@ def lib_add(api, p):
 def playlist_remove(api, p):
     if not xbmcgui.Dialog().yesno("Apple Music", "Remove \"%s\" from this playlist?" % p.get("name", "")):
         return
-    api.playlist_remove(p["pl"], p["id"], p.get("kind") or "library-songs")
+    pl = p["pl"]
+    tracks = api.get_all("/v1/me/library/playlists/%s/tracks" % pl, {"limit": 100}, user=True, pages=50)
+    ids = [t.get("id") for t in tracks]
+    pos = int(p["pos"]) if p.get("pos", "").isdigit() else -1
+    if ids.count(p["id"]) > 1 and 0 <= pos < len(ids) and ids[pos] == p["id"]:
+        # Added more than once: the web player's DELETE (mode=all) takes every
+        # copy, so put back the list without just this one, and check it.
+        keep = [{"id": t["id"], "type": t["type"]} for k, t in enumerate(tracks) if k != pos]
+        api.playlist_replace(pl, keep)
+        after = [t.get("id") for t in api.get_all("/v1/me/library/playlists/%s/tracks" % pl,
+                                                  {"limit": 100}, user=True, pages=50)]
+        if after != [t["id"] for t in keep]:
+            kodiutils.log_error("Remove one copy: expected %d tracks, got %d" % (len(keep), len(after)))
+            if len(after) != len(keep):
+                api.playlist_replace(pl, [{"id": t["id"], "type": t["type"]} for t in tracks])
+                return kodiutils.notify("Could not remove just one copy; the playlist was put back")
+    else:
+        api.playlist_remove(pl, p["id"], p.get("kind") or "library-songs")
     kodiutils.notify("Removed from the playlist: %s" % p.get("name", ""))
     xbmc.executebuiltin("Container.Refresh")
 
