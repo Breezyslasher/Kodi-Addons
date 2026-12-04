@@ -691,11 +691,13 @@ class Api:
             except Exception as exc:
                 kodiutils.log_error("Favourite states for %s failed: %s" % (list(job[1])[0], exc))
                 return []
-        out = {}
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        out, t0 = {}, time.time()
+        with ThreadPoolExecutor(max_workers=8) as pool:
             for data in pool.map(one, jobs):
                 for r in data:
                     out[r.get("id")] = (r.get("attributes") or {}).get("personalRating")
+        kodiutils.log("Favourite states: %d item(s), %d favourite(s), %d request(s) in %.1f s" % (
+            len(out), sum(1 for v in out.values() if v == 1), len(jobs), time.time() - t0))
         return out
 
     def pins(self):

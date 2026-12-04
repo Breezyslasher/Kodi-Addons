@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "72"
+BUILD = "73"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -305,9 +305,8 @@ def add_any(items):
             or ((r.get("relationships") or {}).get("library") or {}).get("data") for r in items):
         load_pins()
     # Favourite or not, so the menu offers one of Favourite / Remove from
-    # favourites. Lists are checked up to 500 items (a request per 100 of
-    # each type); longer ones keep both entries.
-    if media_user_token() and 0 < len(items) <= 500 and "ratings" not in FAV_CTX:
+    # favourites (a request per 100 items of each type, 8 at a time).
+    if media_user_token() and items and "ratings" not in FAV_CTX:
         try:
             FAV_CTX["ratings"] = Api().ratings(
                 [r for r in items if str(r.get("type", "")).replace("library-", "") in
