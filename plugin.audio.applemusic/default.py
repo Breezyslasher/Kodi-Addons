@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "87"
+BUILD = "88"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -879,7 +879,9 @@ def library_for_kodi(api):
     except Exception as exc:
         kodiutils.log_error("Library artists for Kodi's library failed: %s" % exc)
         artists = []
-    kodiutils.write_json("kodi_listing.json", {"t": time.time(), "songs": songs, "artists": artists})
+    kodiutils.log("Library artists for Kodi's library: %d" % len(artists))
+    if artists:     # an empty artist list is read again next time
+        kodiutils.write_json("kodi_listing.json", {"t": time.time(), "songs": songs, "artists": artists})
     return songs, artists
 
 
@@ -965,6 +967,9 @@ def kodi_library_sync():
 
 
 UNSYNC = "applemusic.kodilib.remove"
+# Requests that may come during a music scan and are not folders to crawl:
+# playback, the library listing, and IPTV Manager's channel calls.
+SCANNER_SAFE = ("play", "station", "live", "video", "kodilib", "iptv_channels", "iptv_epg")
 BASE_FOLDER = "plugin://plugin.audio.applemusic/"
 
 
@@ -1709,7 +1714,15 @@ def router(paramstring):
     action = p.get("action")
     api = Api()
     try:
-        if not action and xbmc.getCondVisibility("Library.IsScanningMusic"):
+        if (action and HANDLE >= 0 and action not in SCANNER_SAFE
+                and xbmc.getCondVisibility("Library.IsScanningMusic")):
+            # Any other folder of this addon read during a music scan is one
+            # Kodi remembers from the time its scanner crawled the menus
+            # (build 85): empty, Kodi drops it from its library paths and
+            # stops reading it at every library update.
+            kodiutils.log("Folder %s read during a music scan: empty, so Kodi forgets it" % action)
+            end()
+        elif not action and xbmc.getCondVisibility("Library.IsScanningMusic"):
             # Kodi files this addon's library songs under this base folder,
             # so its music scans (Add / Remove below, and Kodi's own library
             # updates, e.g. at startup) read it. Given the menu, the scanner
