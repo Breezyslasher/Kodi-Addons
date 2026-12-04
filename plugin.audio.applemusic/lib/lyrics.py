@@ -86,9 +86,9 @@ def convert(ttml):
     return plain, plain, False
 
 
-# Sung words take the skin's focus colour where the skin names one (Estuary's
-# "button_focus"); elsewhere white, against the dimmed words still to come.
-SUNG_COLOR = "FFFFFFFF"
+# Sung words: Estuary's focus blue as a fixed colour (its button_focus is
+# FF12A0C7), so the fill looks the same on every skin.
+SUNG_COLOR = "FF12A0C7"
 
 
 def karaoke(line, now):
@@ -140,9 +140,6 @@ if xbmcgui is not None:
 
         @classmethod
         def create(cls, lines, loader=None):
-            global SUNG_COLOR
-            if xbmc.getSkinDir() == "skin.estuary":
-                SUNG_COLOR = "button_focus"
             return cls("script-applemusic-lyrics.xml", ADDON_PATH, "Default", "1080i",
                        lines=lines, loader=loader)
 

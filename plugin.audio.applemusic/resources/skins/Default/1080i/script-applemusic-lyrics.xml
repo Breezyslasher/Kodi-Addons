@@ -65,31 +65,36 @@
 			<left>1140</left>
 			<top>230</top>
 			<width>730</width>
-			<height>800</height>
+			<height>820</height>
 			<onleft>noop</onleft>
 			<onright>noop</onright>
 			<orientation>vertical</orientation>
 			<focusposition>3</focusposition>
 			<movement>3</movement>
 			<scrolltime tween="cubic" easing="out">380</scrolltime>
-			<itemlayout height="82" width="730">
+			<itemlayout height="86" width="730">
+				<!-- Two lines of font27 (27px, about 36px a line): long lines
+				     wrap instead of being cut off. -->
 				<control type="label">
 					<left>0</left>
 					<top>0</top>
 					<width>730</width>
-					<height>82</height>
+					<height>86</height>
 					<font>font27</font>
 					<aligny>center</aligny>
+					<wrapmultiline>true</wrapmultiline>
 					<textcolor>66FFFFFF</textcolor>
 					<label>$INFO[ListItem.Label]</label>
 				</control>
 			</itemlayout>
-			<focusedlayout height="120" width="730">
+			<focusedlayout height="156" width="730">
+				<!-- Three lines of font37 (37px, about 50px a line) for the
+				     line being sung. -->
 				<control type="label">
 					<left>0</left>
 					<top>0</top>
 					<width>730</width>
-					<height>120</height>
+					<height>156</height>
 					<font>font37</font>
 					<aligny>center</aligny>
 					<wrapmultiline>true</wrapmultiline>
