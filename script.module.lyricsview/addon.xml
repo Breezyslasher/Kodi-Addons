@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="script.module.lyricsview" name="Lyrics View" version="1.0.1" provider-name="Breezyslasher">
+<addon id="script.module.lyricsview" name="Lyrics View" version="1.0.2" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
 	</requires>
@@ -15,7 +15,10 @@
 		<platform>all</platform>
 		<license>GPL-3.0-or-later</license>
 		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
-		<news>v1.0.1
+		<news>v1.0.2
+- Same as 1.0.1 under a new number, so Kodi replaces an early 1.0.1 copy that lacked watch=
+
+v1.0.1
 - watch= for streams whose address never changes (live radio): a new item is noticed when its value changes, and the loader can update the header
 - A static sheet (follow=False, with title, subtitle and artwork) for the lyrics of an item that isn't playing
 
