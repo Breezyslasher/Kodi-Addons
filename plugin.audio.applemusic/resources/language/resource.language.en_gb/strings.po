@@ -34,3 +34,7 @@ msgstr ""
 msgctxt "#30012"
 msgid "Play the preview when a full track fails"
 msgstr ""
+
+msgctxt "#30013"
+msgid "Report plays to Apple Music (Recently Played, recommendations, Replay)"
+msgstr ""

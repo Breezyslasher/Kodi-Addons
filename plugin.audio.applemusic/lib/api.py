@@ -341,6 +341,63 @@ class Api:
         route). Used for reordering, with a check afterwards."""
         return self.send("PUT", "/v1/me/library/playlists/%s/tracks" % playlist_id, body={"data": tracks})
 
+    # -- play reporting ----------------------------------------------------
+    # The web player's play activity (MusicKit's "PAF" client, read from
+    # music.apple.com's musickit bundle): POST {client_id: JSCLIENT,
+    # event_type: JSPLAY, data: [events]} to universal-activity-service with
+    # the developer token and media-user-token. Field names and enum values
+    # are the bundle's: event-type PLAY_START=1 / PLAY_END=0; end-reason-type
+    # NATURAL_END_OF_TRACK=7, TRACK_SKIPPED_FORWARDS=2,
+    # PLAYBACK_MANUALLY_PAUSED=3; type ITUNES_STORE_CONTENT=1; media-type
+    # AUDIO=0 / VIDEO=1; source-type WEB_APP=16 (what music.apple.com sets).
+
+    ACTIVITY = "https://universal-activity-service.itunes.apple.com/play"
+
+    def play_event(self, start, item_id, is_library, is_video, duration_s, start_s,
+                   end_s=None, reason=None):
+        now = int(time.time() * 1000)
+        offset = -time.altzone if time.localtime().tm_isdst > 0 else -time.timezone
+        ids = {"cloud-id": item_id} if is_library else {"subscription-adam-id": item_id}
+        ev = {
+            "build-version": "MusicKitApp/1.0 Linux/0.0 model/Unavailable build/0.0.0",
+            "developer-token": self.token(),
+            "event-type": 1 if start else 0,
+            "ids": ids,
+            "media-duration-in-milliseconds": int(duration_s * 1000),
+            "media-type": 1 if is_video else 0,
+            "offline": False,
+            "persistent-id": "%016x" % (int.from_bytes(__import__("os").urandom(8), "big")),
+            "play-mode": {"auto-play-mode": 0, "repeat-play-mode": 0, "shuffle-play-mode": 0},
+            "private-enabled": False,
+            "sb-enabled": True,
+            "siri-initiated": False,
+            "source-type": 16,
+            "start-position-in-milliseconds": int(start_s * 1000),
+            "store-front": self.storefront(),
+            "timestamp": now,
+            "type": 1,
+            "user-agent": UA,
+            "user-token": media_user_token(),
+            "utc-offset-in-seconds": offset,
+        }
+        if not start:
+            ev["end-position-in-milliseconds"] = int((end_s or 0) * 1000)
+            ev["end-reason-type"] = reason if reason is not None else 7
+        return ev
+
+    def report_play(self, event):
+        event = dict(event)
+        event["milliseconds-since-play"] = int(time.time() * 1000) - event["timestamp"]
+        body = {"client_id": "JSCLIENT", "event_type": "JSPLAY", "data": [event]}
+        resp = self.s.post(self.ACTIVITY, data=json.dumps(body), headers={
+            "Authorization": "Bearer " + self.token(), "Content-Type": "application/json",
+            "media-user-token": media_user_token(), "Origin": ORIGIN, "Referer": ORIGIN + "/"},
+            timeout=20)
+        kodiutils.log("Play activity (%s, %s) -> HTTP %s %s" % (
+            "start" if event["event-type"] == 1 else "end reason %s" % event.get("end-reason-type"),
+            next(iter(event["ids"].values())), resp.status_code, resp.text[:120]))
+        return resp.status_code
+
     # -- recently played ---------------------------------------------------
 
     def recent_tracks(self):

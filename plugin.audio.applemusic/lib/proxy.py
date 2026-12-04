@@ -82,8 +82,8 @@ def hdcp_allowed():
     return {"NONE"}
 
 
-def mv_master_url(url):
-    return "%s/mv/master.m3u8?u=%s" % (base(), quote(url, safe=""))
+def mv_master_url(url, adam_id=""):
+    return "%s/mv/master.m3u8?u=%s&adam=%s" % (base(), quote(url, safe=""), quote(adam_id, safe=""))
 
 
 def live_master_url(url):
@@ -138,6 +138,105 @@ def patch_tenc(data, kid_hex):
     return bytes(out), patched
 
 
+def _id3_frames(tag):
+    """{frame id: text} from an ID3v2.3/2.4 tag: text frames and WXXX."""
+    if len(tag) < 10 or tag[:3] != b"ID3":
+        return {}
+    version = tag[3]
+    size = ((tag[6] & 0x7f) << 21) | ((tag[7] & 0x7f) << 14) | ((tag[8] & 0x7f) << 7) | (tag[9] & 0x7f)
+    pos, end, out = 10, min(len(tag), 10 + size), {}
+    while pos + 10 <= end:
+        fid = tag[pos:pos + 4]
+        if not fid.strip(b"\x00"):
+            break
+        raw = tag[pos + 4:pos + 8]
+        if version >= 4:
+            fsize = ((raw[0] & 0x7f) << 21) | ((raw[1] & 0x7f) << 14) | ((raw[2] & 0x7f) << 7) | (raw[3] & 0x7f)
+        else:
+            fsize = int.from_bytes(raw, "big")
+        body = tag[pos + 10:pos + 10 + fsize]
+        pos += 10 + fsize
+        name = fid.decode("latin-1")
+        if not body:
+            continue
+        enc = body[0]
+        codec = {0: "latin-1", 1: "utf-16", 2: "utf-16-be", 3: "utf-8"}.get(enc, "utf-8")
+        text = body[1:]
+        if name == "WXXX":
+            # description (encoded, NUL-terminated), then a latin-1 URL
+            sep = b"\x00\x00" if enc in (1, 2) else b"\x00"
+            idx = text.find(sep)
+            url_part = text[idx + len(sep):] if idx >= 0 else b""
+            out[name] = url_part.decode("latin-1", "replace").strip("\x00").strip()
+        elif name.startswith("T"):
+            out[name] = text.decode(codec, "replace").strip("\x00").strip()
+    return out
+
+
+def emsg_metadata(data):
+    """The song on air from a live segment's emsg boxes (ID3 in the message
+    data), as music-assistant reads Apple's live radio: TIT2 title, TPE1
+    artist, TALB album, WXXX artwork URL."""
+    pos, found = 0, {}
+    while pos + 8 <= len(data):
+        size = int.from_bytes(data[pos:pos + 4], "big")
+        box = data[pos + 4:pos + 8]
+        if size < 8:
+            break
+        if box == b"emsg":
+            body = data[pos + 8:pos + size]
+            version = body[0]
+            b = body[4:]
+            try:
+                if version == 0:
+                    scheme, _, rest = b.partition(b"\x00")
+                    _, _, rest = rest.partition(b"\x00")
+                    message = rest[16:]
+                else:
+                    rest = b[20:]
+                    _, _, rest = rest.partition(b"\x00")
+                    _, _, message = rest.partition(b"\x00")
+                found.update(_id3_frames(message))
+            except Exception:
+                pass
+        elif box in (b"moof", b"mdat"):
+            break
+        pos += size
+    if not found.get("TIT2"):
+        return None
+    return {"title": found.get("TIT2", ""), "artist": found.get("TPE1", ""),
+            "album": found.get("TALB", ""), "art": found.get("WXXX", "")}
+
+
+_NOW = {}
+
+
+def now_playing(meta):
+    """Show the live station's current song in Kodi's player info."""
+    key = (meta["title"], meta["artist"])
+    if _NOW.get("key") == key:
+        return
+    _NOW["key"] = key
+    kodiutils.log("Live now playing: %s - %s" % (meta["artist"], meta["title"]))
+    try:
+        import xbmc
+        import xbmcgui
+        player = xbmc.Player()
+        if not player.isPlaying():
+            return
+        li = xbmcgui.ListItem(meta["title"])
+        tag = li.getMusicInfoTag()
+        tag.setTitle(meta["title"])
+        tag.setArtist(meta["artist"])
+        tag.setAlbum(meta["album"])
+        art = (meta.get("art") or "").replace("{w}", "600").replace("{h}", "600").replace("{f}", "jpg")
+        if art:
+            li.setArt({"thumb": art, "icon": art})
+        player.updateInfoTag(li)
+    except Exception as exc:
+        kodiutils.log_error("Could not update the player info: %s" % exc)
+
+
 class Handler(BaseHTTPRequestHandler):
     api = None
 
@@ -177,6 +276,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._mv_master(target)
             if path == "/mv/media.m3u8":
                 return self._live_media(target, store=_KEYS)
+            if path == "/live/seg":
+                return self._live_segment(target)
             if path == "/live/master.m3u8":
                 return self._live_master(target)
             if path == "/live/media.m3u8":
@@ -420,10 +521,31 @@ class Handler(BaseHTTPRequestHandler):
                     base(), quote(urljoin(target, m.group(1)), safe=""), cur_kid or ""), s)
             elif s and not s.startswith("#"):
                 s = urljoin(target, s)
+                if store is None:
+                    # Live radio segments pass through /live/seg so their
+                    # emsg ID3 tags (the song on air) can be read.
+                    s = "%s/live/seg?u=%s" % (base(), quote(s, safe=""))
             out.append(s)
         if new:
             kodiutils.log("Live playlist: new Widevine key(s) %s" % new)
         self._reply(200, "\n".join(out).encode() + b"\n", "application/vnd.apple.mpegurl")
+
+    def _live_segment(self, target):
+        headers = {"User-Agent": UA, "Origin": "https://music.apple.com", "Referer": "https://music.apple.com/"}
+        if self.headers.get("Range"):
+            headers["Range"] = self.headers["Range"]
+        resp = requests.get(target, headers=headers, timeout=30)
+        data = resp.content
+        extra = {}
+        if resp.headers.get("Content-Range"):
+            extra["Content-Range"] = resp.headers["Content-Range"]
+        self._reply(resp.status_code, data, resp.headers.get("Content-Type", "audio/mp4"), extra)
+        try:
+            meta = emsg_metadata(data)
+            if meta:
+                now_playing(meta)
+        except Exception as exc:
+            kodiutils.log_error("Live metadata: %s" % exc)
 
     def _scheme_method(self, lines, target):
         """The HLS METHOD matching the init segment's protection scheme:

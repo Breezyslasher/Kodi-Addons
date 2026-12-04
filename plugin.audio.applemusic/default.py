@@ -551,7 +551,7 @@ def play_video(api, p):
             kodiutils.log("webPlayback OK (music video): keys %s" % sorted(item))
             if not master:
                 raise AppleMusicError("no hls-playlist-url")
-            li = isa_item(proxy.mv_master_url(master), proxy.license_url(catalog_id, False))
+            li = isa_item(proxy.mv_master_url(master, catalog_id), proxy.license_url(catalog_id, False))
         except Exception as exc:
             kodiutils.log_error("Full music video failed: %s" % exc)
             kodiutils.notify("Full video failed (%s) - playing the preview" % exc)
