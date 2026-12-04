@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "103"
+BUILD = "104"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1562,10 +1562,18 @@ def _iptv_send(port, build):
         sock.close()
 
 
+def apple_stations(api):
+    """Apple's own live stations on the Radio page (stationProviderName
+    "Apple Music"): the channels for Kodi's Radio section. The broadcasters'
+    stations stay in the addon's Radio > Broadcast Radio folder."""
+    return [r for r in api.radio_page_live()
+            if ((r.get("attributes") or {}).get("stationProviderName") or "Apple Music") == "Apple Music"]
+
+
 def iptv_channels(api, port):
     def build():
         streams = []
-        for res in api.radio_page_live():
+        for res in apple_stations(api):
             a = res.get("attributes") or {}
             pp = a.get("playParams") or {}
             name = a.get("name") or "?"
@@ -1589,7 +1597,7 @@ def _iso(t):
 def iptv_epg(api, port):
     def build():
         epg = {}
-        for res in api.radio_page_live():
+        for res in apple_stations(api):
             a = res.get("attributes") or {}
             sid = (a.get("playParams") or {}).get("id") or res.get("id", "")
             try:
