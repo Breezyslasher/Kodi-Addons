@@ -171,6 +171,21 @@ def _id3_frames(tag):
             out[name] = url_part.decode("latin-1", "replace").strip("\x00").strip()
         elif name.startswith("T"):
             out[name] = text.decode(codec, "replace").strip("\x00").strip()
+        elif name == "PRIV":
+            # owner (latin-1, NUL-terminated), then the owner's data. Apple's
+            # live radio puts the song's catalogue ids in owner
+            # "com.apple.radio.adamid" as "storefront:adamId,..." (MusicKit
+            # reads it into storefrontAdamIds, the web player's
+            # streamingItemId: the song its lyrics view shows).
+            owner, _, data = body.partition(b"\x00")
+            if owner == b"com.apple.radio.adamid":
+                ids = {}
+                for pair in data.decode("utf-8", "replace").strip("\x00").strip().split(","):
+                    sf, _, adam = pair.partition(":")
+                    sf, adam = sf.strip(), adam.strip()
+                    if sf and adam and adam != "0" and sf not in ids:
+                        ids[sf] = adam
+                out["adamids"] = ids
     return out
 
 
@@ -207,7 +222,8 @@ def emsg_metadata(data):
         return None
     return {"title": found.get("TIT2", ""), "artist": found.get("TPE1", ""),
             "album": found.get("TALB", ""), "art": found.get("WXXX", ""),
-            "frames": {k: v[:80] for k, v in found.items()}}
+            "adamids": found.get("adamids") or {},
+            "frames": {k: (v[:80] if isinstance(v, str) else v) for k, v in found.items()}}
 
 
 _NOW = {}
@@ -229,7 +245,7 @@ def now_playing(meta):
         import xbmcgui
         # For the lyrics (default.py's live lyrics read it).
         xbmcgui.Window(10000).setProperty("applemusic.live", json.dumps(
-            {k: meta.get(k, "") for k in ("title", "artist", "album", "art")}))
+            {k: meta.get(k, "") for k in ("title", "artist", "album", "art", "adamids")}))
         player = xbmc.Player()
         if not player.isPlaying():
             return

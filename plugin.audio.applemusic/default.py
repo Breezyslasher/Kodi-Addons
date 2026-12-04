@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "58"
+BUILD = "59"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1091,6 +1091,28 @@ def _match_song(api, title, artist):
     return None
 
 
+def _live_adam_id(api, ids):
+    """The song on air's catalogue id from the station's own tag (ID3 PRIV
+    com.apple.radio.adamid: one id per storefront, as the web player reads
+    it): this storefront's, whether keyed by code ("us") or number, else
+    the first."""
+    if not ids:
+        return None
+    try:
+        sf = api.storefront()
+    except Exception:
+        sf = ""
+    return (ids.get(sf) or ids.get(sf.upper()) or ids.get(STOREFRONT_NUMBERS.get(sf, ""))
+            or next(iter(ids.values())))
+
+
+# Apple's numeric storefront ids for common storefronts, in case the
+# station's tag keys its ids by number rather than by country code.
+STOREFRONT_NUMBERS = {"us": "143441", "gb": "143444", "ca": "143455", "au": "143460", "de": "143443",
+                      "fr": "143442", "jp": "143462", "nl": "143452", "ie": "143449", "nz": "143461",
+                      "es": "143454", "it": "143450", "mx": "143468", "br": "143503", "se": "143456"}
+
+
 def _live_lyrics(api):
     """(lines, title, subtitle, art) for the song on air: found by title
     and artist, shown unsynced (live radio gives no position in the song)."""
@@ -1101,9 +1123,16 @@ def _live_lyrics(api):
     lines = []
     if title:
         try:
-            cid = _match_song(api, title, artist)
-            kodiutils.log("Live lyrics: %s - %s -> %s" % (artist, title, cid or "no catalogue match"))
+            cid = _live_adam_id(api, meta.get("adamids") or {})
+            how = "station's song id"
+            if not cid:
+                cid, how = _match_song(api, title, artist), "search"
+            kodiutils.log("Live lyrics: %s - %s -> %s (%s)" % (artist, title, cid or "no catalogue match", how))
             ttml = api.lyrics_ttml(cid) if cid else None
+            if not ttml and how != "search":
+                cid = _match_song(api, title, artist)
+                kodiutils.log("Live lyrics: no lyrics for the station's id; search found %s" % cid)
+                ttml = api.lyrics_ttml(cid) if cid else None
             lines = [dict(l, start=None, end=None, words=[]) for l in lyrics.parse(ttml)] if ttml else []
         except Exception as exc:
             kodiutils.log_error("Live lyrics failed: %s" % exc)
