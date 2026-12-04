@@ -9,6 +9,7 @@ timing when it has it, so the current line fills in as it is sung.
 
 import re
 import threading
+import time
 import xml.etree.ElementTree as ET
 
 try:
@@ -184,6 +185,11 @@ if xbmcgui is not None:
             self.loader = kwargs.get("loader")
             self.player = xbmc.Player()
             self.running = True
+            self.last_user = 0.0         # when the lyrics were last scrolled by hand
+            self.selected = None         # the row the addon last selected
+            self.expect = None           # ...and is waiting for Kodi to apply
+
+        IDLE = 5.0                       # seconds after scrolling before following again
 
         @classmethod
         def create(cls, lines, loader=None):
@@ -213,6 +219,8 @@ if xbmcgui is not None:
                                  "Synced lyrics" if self.synced else "Lyrics" if self.lines else "")
             self.shown = -1
             self.shown_text = {}
+            self.selected = None
+            self.last_user = 0.0          # a new song starts by following
 
         def _line_rows(self, idx):
             return [n for n, r in enumerate(self.rows) if r["line"] == idx]
@@ -251,9 +259,15 @@ if xbmcgui is not None:
                                 item.setProperty("current", "")
                         for n in self._line_rows(idx):
                             self.list.getListItem(n).setProperty("current", "1")
-                        self.list.selectItem(self.first_row.get(idx, 0))
                         self.shown = idx
                         self.shown_text = {}
+                    # Follow the song unless the lyrics were scrolled by hand
+                    # in the last IDLE seconds: then the sung line is only
+                    # highlighted where it is, and the list stays put.
+                    self._watch_user()
+                    target = self.first_row.get(idx, 0)
+                    if time.time() - self.last_user > self.IDLE and target != self.selected:
+                        self._select(target)
                     if self.lines[idx]["words"]:
                         for n in self._line_rows(idx):
                             text = row_karaoke(self.lines[idx], self.rows[n], now)
@@ -264,6 +278,26 @@ if xbmcgui is not None:
             self.running = False
             self.close()
 
+        def _select(self, row):
+            # selectItem is applied by Kodi's GUI thread, so the list reports
+            # the old row for a moment; that isn't the user scrolling.
+            self.expect = (self.list.getSelectedPosition(), time.time() + 1.0)
+            self.list.selectItem(row)
+            self.selected = row
+
+        def _watch_user(self):
+            """Notice the list moved by hand: keys, the wheel, touch or the
+            mouse all change the selected row without the addon."""
+            pos = self.list.getSelectedPosition()
+            if self.expect:
+                old, until = self.expect
+                if pos == old and pos != self.selected and time.time() < until:
+                    return                    # Kodi hasn't applied our selectItem yet
+                self.expect = None
+            if self.selected is not None and pos != self.selected:
+                self.last_user = time.time()
+                self.selected = pos
+
         def onClick(self, control_id):
             """Click (or select) on a lyric plays the song from its line."""
             if control_id != 100 or not self.synced or not self.rows:
@@ -273,6 +307,7 @@ if xbmcgui is not None:
                 start = self.lines[self.rows[pos]["line"]]["start"]
                 if start is not None:
                     self.player.seekTime(max(0.0, start - 0.05))
+                    self.last_user = 0.0      # follow the song again from there
 
         def onAction(self, action):
             aid = action.getId()
@@ -281,3 +316,5 @@ if xbmcgui is not None:
                 self.close()
             elif aid in PASS:
                 xbmc.executebuiltin(PASS[aid])
+            elif aid in (3, 4, 5, 6, 104, 105):              # keys, page keys, wheel
+                self.last_user = time.time()
