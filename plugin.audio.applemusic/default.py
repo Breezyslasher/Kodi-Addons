@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "88"
+BUILD = "89"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -907,9 +907,10 @@ def kodi_library_listing(api):
         lib = is_library(res)
         # A short, stable path for Kodi's database: no preview URL (play
         # looks it up when it needs one).
-        u = url(action="play", id=res.get("id", ""),
-                cid=pp.get("catalogId") or ("" if lib else pp.get("id") or res.get("id", "")),
-                lib=1 if lib else 0)
+        u = LIB_FOLDER + "?" + urlencode(dict(
+            action="play", id=res.get("id", ""),
+            cid=pp.get("catalogId") or ("" if lib else pp.get("id") or res.get("id", "")),
+            lib=1 if lib else 0))
         li = xbmcgui.ListItem(a.get("name") or "?")
         info = {"title": a.get("name") or "", "artist": a.get("artistName") or "",
                 "album": a.get("albumName") or "", "genre": " / ".join(a.get("genreNames") or []),
@@ -961,16 +962,30 @@ def kodi_library_sync():
         return
     xbmcgui.Window(10000).clearProperty(UNSYNC)
     kodiutils.delete_file("kodi_listing.json")    # a sync reads the library afresh
+    if legacy_library_songs():
+        return xbmcgui.Dialog().ok("Apple Music", "Your Apple Music songs in Kodi's library were added by an "
+                                   "older build. Run \"Remove from Kodi's music library\" first, then Kodi's "
+                                   "Clean library, then add them again.")
     req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
-           "params": {"directory": BASE_FOLDER, "showdialogs": True}}
+           "params": {"directory": LIB_FOLDER, "showdialogs": True}}
     kodiutils.log("Kodi library sync: %s" % xbmc.executeJSONRPC(json.dumps(req)))
 
 
 UNSYNC = "applemusic.kodilib.remove"
-# Requests that may come during a music scan and are not folders to crawl:
-# playback, the library listing, and IPTV Manager's channel calls.
-SCANNER_SAFE = ("play", "station", "live", "video", "kodilib", "iptv_channels", "iptv_epg")
 BASE_FOLDER = "plugin://plugin.audio.applemusic/"
+# Kodi files a library song under its path up to the last "/". Songs listed
+# with this path are filed here, a folder only Kodi's scanner reads; songs
+# from builds 83-88 are filed under BASE_FOLDER, the addon's main menu.
+LIB_FOLDER = BASE_FOLDER + "kodilib/"
+
+
+def legacy_library_songs():
+    """Whether Kodi's library still has songs from this addon filed under
+    the main menu's address (synced by builds 83-88)."""
+    res = json.loads(xbmc.executeJSONRPC(json.dumps({
+        "jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.GetSongs",
+        "params": {"properties": ["file"]}}))).get("result") or {}
+    return any(x.get("file", "").startswith(BASE_FOLDER + "?") for x in res.get("songs") or [])
 
 
 def kodi_library_unsync():
@@ -989,9 +1004,10 @@ def kodi_library_unsync():
     # filed under exactly the scanned folder, so it is this one that is
     # rescanned, served empty (kodi_library_listing) while the removal
     # runs; rescanning the ?action=kodilib listing left all 1539.
+    folder = BASE_FOLDER if legacy_library_songs() else LIB_FOLDER
     req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
-           "params": {"directory": BASE_FOLDER, "showdialogs": True}}
-    kodiutils.log("Kodi library removal: %s" % xbmc.executeJSONRPC(json.dumps(req)))
+           "params": {"directory": folder, "showdialogs": True}}
+    kodiutils.log("Kodi library removal (%s): %s" % (folder, xbmc.executeJSONRPC(json.dumps(req))))
 
 
 def favourite(api, p):
@@ -1714,22 +1730,20 @@ def router(paramstring):
     action = p.get("action")
     api = Api()
     try:
-        if (action and HANDLE >= 0 and action not in SCANNER_SAFE
-                and xbmc.getCondVisibility("Library.IsScanningMusic")):
-            # Any other folder of this addon read during a music scan is one
-            # Kodi remembers from the time its scanner crawled the menus
-            # (build 85): empty, Kodi drops it from its library paths and
-            # stops reading it at every library update.
-            kodiutils.log("Folder %s read during a music scan: empty, so Kodi forgets it" % action)
-            end()
-        elif not action and xbmc.getCondVisibility("Library.IsScanningMusic"):
-            # Kodi files this addon's library songs under this base folder,
-            # so its music scans (Add / Remove below, and Kodi's own library
-            # updates, e.g. at startup) read it. Given the menu, the scanner
-            # crawled every folder of the addon (55 s in a test); it gets the
-            # song list instead, or nothing while a removal runs.
-            kodiutils.log("Base folder read by Kodi's music scanner: serving the song list")
+        if not action and sys.argv[0].rstrip("/").endswith("/kodilib"):
+            # The library folder: Kodi's scanner reads it (Add / Remove, and
+            # its own library updates).
             kodi_library_listing(api)
+        elif not action and xbmc.getCondVisibility("Library.IsScanningMusic") and legacy_library_songs():
+            # Songs synced by builds 83-88 are filed under the main menu's
+            # address, so Kodi's library update reads it: given the menu, the
+            # scanner crawled every folder of the addon. Until they are
+            # removed, the scanner gets the song list here instead.
+            kodiutils.log("Main menu read by Kodi's music scanner (songs still filed here): serving the song list")
+            kodi_library_listing(api)
+        elif not action and xbmcgui.Window(10000).getProperty(UNSYNC):
+            kodiutils.log("Main menu served empty, to remove the songs filed under it from Kodi's library")
+            end()
         elif not action:
             root()
         elif action == "search":
