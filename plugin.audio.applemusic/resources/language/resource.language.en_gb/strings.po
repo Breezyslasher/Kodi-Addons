@@ -70,3 +70,7 @@ msgstr ""
 msgctxt "#30021"
 msgid "Autoplay similar music when the queue ends"
 msgstr ""
+
+msgctxt "#30022"
+msgid "Use for the player's Lyrics button"
+msgstr ""

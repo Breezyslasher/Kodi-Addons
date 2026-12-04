@@ -12,8 +12,12 @@ import xbmcplugin
 from lib import kodiutils, lyrics, proxy
 from lib.api import Api, AppleMusicError, media_user_token
 
-BASE = sys.argv[0]
-HANDLE = int(sys.argv[1])
+# As a plugin Kodi passes (plugin://..., handle, ?query). As the skin's lyrics
+# script (the player's Lyrics button runs RunScript on the addon registered as
+# xbmc.python.lyrics) there is no handle.
+AS_SCRIPT = len(sys.argv) < 2 or not str(sys.argv[1]).lstrip("-").isdigit()
+BASE = "plugin://plugin.audio.applemusic/" if AS_SCRIPT else sys.argv[0]
+HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 
 
@@ -1113,5 +1117,21 @@ def router(paramstring):
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
 
 
+def use_for_player_button():
+    """Point the skin's Lyrics button (Estuary's MusicOSD runs
+    RunScript($INFO[Skin.String(LyricScript_Path)])) at this addon."""
+    xbmc.executebuiltin("Skin.SetString(LyricScript_Path,plugin.audio.applemusic)")
+    kodiutils.notify("The player's Lyrics button now opens Apple Music lyrics")
+
+
 if __name__ == "__main__":
-    router(sys.argv[2][1:])
+    if AS_SCRIPT:
+        if len(sys.argv) > 1 and sys.argv[1] == "lyricsbutton":
+            use_for_player_button()
+        else:
+            try:
+                show_lyrics(Api(), "")
+            except Exception as exc:
+                kodiutils.log_error("Lyrics failed: %r" % exc)
+    else:
+        router(sys.argv[2][1:])
