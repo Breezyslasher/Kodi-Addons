@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "91"
+BUILD = "92"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -387,6 +387,12 @@ def root():
         folder("Replay", action="replay")
         folder("Friends", action="social")
         folder("Library", action="library")
+        # The folder Kodi's music scanner reads for "Add to Kodi's music
+        # library". Listed here so Kodi's directory cache knows it: with the
+        # main menu cached and this missing, CDirectory::Exists said it
+        # didn't exist and the scan was skipped.
+        li = xbmcgui.ListItem("Songs for Kodi's library")
+        xbmcplugin.addDirectoryItem(HANDLE, LIB_FOLDER, li, True)
     end()
 
 
@@ -1026,6 +1032,16 @@ def kodi_library_unsync():
     req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
            "params": {"directory": folder, "showdialogs": True}}
     kodiutils.log("Kodi library removal (%s): %s" % (folder, xbmc.executeJSONRPC(json.dumps(req))))
+    # Kodi can skip the scan ("does not exist - skipping scan"); then the
+    # removal must not stay armed for a later scan.
+    monitor = xbmc.Monitor()
+    for _ in range(20):
+        if home.getProperty(UNSYNC + ".served") or monitor.waitForAbort(0.5):
+            return
+    home.clearProperty(UNSYNC)
+    kodiutils.log_error("Kodi library removal: Kodi didn't read %s within 10 s" % folder)
+    xbmcgui.Dialog().ok("Apple Music", "Kodi didn't start the scan for the removal. Leave the Apple Music "
+                        "add-on, wait a moment and try again.")
 
 
 def favourite(api, p):
