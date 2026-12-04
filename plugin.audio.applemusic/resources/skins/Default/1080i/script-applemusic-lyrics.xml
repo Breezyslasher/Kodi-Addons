@@ -78,10 +78,12 @@
 			<focusposition>4</focusposition>
 			<!-- The mouse only highlights rows within movement of the focus
 			     position; past them Kodi scrolls the list continuously, faster
-			     the further out (GUIFixedListContainer::SelectItemFromPoint).
-			     7 reaches every visible row (0-11), so the mouse highlights
-			     the row under it and only scrolls at the very edges. -->
-			<movement>7</movement>
+			     the further out (GUIFixedListContainer::SelectItemFromPoint:
+			     speed grows with the square of the distance). movement 3 left
+			     the bottom third scrolling fast, 7 left almost no scroll band;
+			     6 leaves the last ~1.2 rows, so it scrolls gently there and
+			     faster right at the edge. -->
+			<movement>6</movement>
 			<scrolltime tween="cubic" easing="out">380</scrolltime>
 			<itemlayout height="64" width="730">
 				<control type="label">
