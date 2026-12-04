@@ -22,7 +22,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "49"
+BUILD = "50"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1396,9 +1396,12 @@ def router(paramstring):
 
 def use_for_player_button():
     """Point the skin's Lyrics button (Estuary's MusicOSD runs
-    RunScript($INFO[Skin.String(LyricScript_Path)])) at this addon."""
-    xbmc.executebuiltin("Skin.SetString(LyricScript_Path,plugin.audio.applemusic)")
-    kodiutils.notify("The player's Lyrics button now opens Apple Music lyrics")
+    RunScript($INFO[Skin.String(LyricScript_Path)])) at Lyrics View: it
+    hands Apple Music songs back to this addon (the service sets the
+    lyricsview.handler property while one plays) and shows other items'
+    own lyrics, so the button works for everything."""
+    xbmc.executebuiltin("Skin.SetString(LyricScript_Path,script.module.lyricsview)")
+    kodiutils.notify("The player's Lyrics button now opens Lyrics View")
 
 
 if __name__ == "__main__":

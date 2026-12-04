@@ -160,6 +160,7 @@ jobs:
             'plugin.video.tubitv',
             'plugin.video.starz',
             'script.module.skipbuttons',
+            'script.module.lyricsview',
             'plugin.video.plexondemand',
             'plugin.video.fawesome',
             'plugin.video.ifoodtv',

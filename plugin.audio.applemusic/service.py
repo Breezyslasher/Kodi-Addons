@@ -44,6 +44,20 @@ def handover():
     return True
 
 
+LYRICS_HANDLER = "lyricsview.handler"
+
+
+def claim_lyrics(ours):
+    """Tell Lyrics View (script.module.lyricsview, the player's Lyrics
+    button) to hand this addon its own songs, which have Apple's word
+    timing; any other item it shows itself."""
+    home = xbmcgui.Window(10000)
+    if ours:
+        home.setProperty(LYRICS_HANDLER, "plugin.audio.applemusic")
+    elif home.getProperty(LYRICS_HANDLER) == "plugin.audio.applemusic":
+        home.clearProperty(LYRICS_HANDLER)
+
+
 class Reporter(xbmc.Player):
     """Sends a PLAY_START when one of this addon's streams starts and a
     PLAY_END when it finishes, is skipped or is stopped, so the play counts
@@ -91,6 +105,8 @@ class Reporter(xbmc.Player):
     def onAVStarted(self):
         if handover():
             return    # Kodi is between players now; the song's own start follows
+        item = self._ours()
+        claim_lyrics(item and not item["video"])
         if self.cur:
             self.end()
         if not self._enabled():
@@ -113,6 +129,10 @@ class Reporter(xbmc.Player):
         self.end(NATURAL_END)
 
     def onPlayBackStopped(self):
+        claim_lyrics(False)
+        self._stopped()
+
+    def _stopped(self):
         self.end(None if not self.cur else (NATURAL_END if self.cur["pos"] >= self.cur["duration"] - 3 else PAUSED))
 
     def tick(self):
