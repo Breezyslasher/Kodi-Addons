@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "94"
+BUILD = "95"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -387,12 +387,6 @@ def root():
         folder("Replay", action="replay")
         folder("Friends", action="social")
         folder("Library", action="library")
-        # The folder Kodi's music scanner reads for "Add to Kodi's music
-        # library". Listed here so Kodi's directory cache knows it: with the
-        # main menu cached and this missing, CDirectory::Exists said it
-        # didn't exist and the scan was skipped.
-        li = xbmcgui.ListItem("Songs for Kodi's library")
-        xbmcplugin.addDirectoryItem(HANDLE, LIB_FOLDER, li, True)
     end()
 
 
@@ -537,10 +531,6 @@ def library(api, kind=None):
         folder("Music Videos", action="library", kind="music-videos")
         folder("Recently Added", action="library", kind="recently-added")
         folder("Search Your Library", action="libsearch")
-        li = xbmcgui.ListItem("Add to Kodi's music library")
-        xbmcplugin.addDirectoryItem(HANDLE, url(action="kodisync"), li, False)
-        li = xbmcgui.ListItem("Remove from Kodi's music library")
-        xbmcplugin.addDirectoryItem(HANDLE, url(action="kodiunsync"), li, False)
         return end()
     if kind == "recently-added":
         add_any(api.recently_added())
@@ -861,192 +851,13 @@ def queue_autoplay(api, catalog_id):
         kodiutils.log_error("Autoplay failed: %s" % exc)
 
 
-LIBRARY_SOURCE = "plugin://plugin.audio.applemusic/?action=kodilib"
-
-
-LIBRARY_ART_FILE = "library_art.json"
-LIBRARY_ARTIST_ART_FILE = "library_artist_art.json"
-
-
-def library_for_kodi(api):
-    """(library songs, library artists with their catalogue artwork) for
-    Kodi's scanner, kept 3 minutes: one library update reads the listing
-    several times (a count pass and a scan, for each path Kodi has for this
-    addon: 5 times in a minute in a test, ~6 s each)."""
-    import time
-    held = kodiutils.read_json("kodi_listing.json", {}) or {}
-    if held.get("songs") and time.time() - held.get("t", 0) < 180:
-        kodiutils.log("Kodi library listing: reusing the list from %d s ago" % (time.time() - held["t"]))
-        return held["songs"], held.get("artists") or []
-    songs = api.library("songs")
-    try:
-        artists = api.get_all_parallel("/v1/me/library/artists", {
-            "limit": 100, "include": "catalog", "fields[artists]": "artwork,name"}, user=True, pages=50)
-    except Exception as exc:
-        kodiutils.log_error("Library artists for Kodi's library failed: %s" % exc)
-        artists = []
-    kodiutils.log("Library artists for Kodi's library: %d" % len(artists))
-    if artists:     # an empty artist list is read again next time
-        kodiutils.write_json("kodi_listing.json", {"t": time.time(), "songs": songs, "artists": artists})
-    return songs, artists
-
-
-def kodi_library_listing(api):
-    """Your library songs as a folder Kodi's music scanner can import.
-
-    The scanner keeps an item only if its music tag is already loaded
-    (CMusicInfoScanner::ScanTags drops untagged ones), and only
-    ListItem.setInfo("music", ...) marks a tag loaded -- the InfoTagMusic
-    setters do not. Addon folders are not filtered by file extension
-    (CPluginDirectory::AllowAll), so plugin:// song paths are kept. The
-    album artist is not a setInfo key, so it is set on the tag after."""
-    if xbmcgui.Window(10000).getProperty(UNSYNC):
-        xbmcgui.Window(10000).setProperty(UNSYNC + ".served", "1")
-        kodiutils.log("Kodi library listing: empty, to remove this addon's songs")
-        kodiutils.write_json(LIBRARY_ART_FILE, {})
-        kodiutils.write_json(LIBRARY_ARTIST_ART_FILE, {})
-        return end("songs")
-    count, artwork = 0, {}
-    songs, artist_list = library_for_kodi(api)
-    for res in songs:
-        a = res.get("attributes") or {}
-        pp = a.get("playParams") or {}
-        lib = is_library(res)
-        # A short, stable path for Kodi's database: no preview URL (play
-        # looks it up when it needs one).
-        u = LIB_FOLDER + "?" + urlencode(dict(
-            action="play", id=res.get("id", ""),
-            cid=pp.get("catalogId") or ("" if lib else pp.get("id") or res.get("id", "")),
-            lib=1 if lib else 0))
-        li = xbmcgui.ListItem(a.get("name") or "?")
-        info = {"title": a.get("name") or "", "artist": a.get("artistName") or "",
-                "album": a.get("albumName") or "", "genre": " / ".join(a.get("genreNames") or []),
-                "mediatype": "song"}
-        if a.get("trackNumber"):
-            info["tracknumber"] = int(a["trackNumber"])
-        if a.get("discNumber"):
-            info["discnumber"] = int(a["discNumber"])
-        if a.get("durationInMillis"):
-            info["duration"] = int(a["durationInMillis"] / 1000)
-        if (a.get("releaseDate") or "")[:4].isdigit():
-            info["year"] = int(a["releaseDate"][:4])
-        li.setInfo("music", info)
-        li.getMusicInfoTag().setAlbumArtist(a.get("albumArtistName") or a.get("artistName") or "")
-        thumb = art(a)
-        li.setArt({"thumb": thumb, "icon": thumb})
-        if thumb:
-            artwork[u] = thumb
-        xbmcplugin.addDirectoryItem(HANDLE, u, li, False)
-        count += 1
-    # Kodi's scanner ignores an add-on item's artwork (CSong takes
-    # GetUserMusicThumb(), which is empty for plugin:// items), so the
-    # service sets it after the scan from this list (service.py).
-    kodiutils.write_json(LIBRARY_ART_FILE, artwork)
-    # Artist pictures: a library artist has none of its own; the web player
-    # asks for its catalogue artist's artwork (include=catalog,
-    # fields[artists]=artwork, as for pins). By name, as Kodi lists artists.
-    artists = {}
-    try:
-        for res in artist_list:
-            name = (res.get("attributes") or {}).get("name")
-            cat = (((res.get("relationships") or {}).get("catalog") or {}).get("data") or [{}])[0]
-            thumb = art(cat.get("attributes") or {}) or art(res.get("attributes") or {})
-            if name and thumb:
-                artists[name] = thumb
-    except Exception as exc:
-        kodiutils.log_error("Artist artwork for Kodi's library failed: %s" % exc)
-    kodiutils.write_json(LIBRARY_ARTIST_ART_FILE, artists)
-    kodiutils.log("Kodi library listing: %d song(s), %d with artwork; %d artist picture(s)"
-                  % (count, len(artwork), len(artists)))
-    end("songs")
-
-
-def kodi_library_sync():
-    """Ask Kodi to scan that folder into its music library (JSON-RPC
-    AudioLibrary.Scan takes a directory). Run again to pick up new songs."""
-    if not xbmcgui.Dialog().yesno("Apple Music", "Add your Apple Music library songs to Kodi's music library?\n\n"
-                                  "Run this again to pick up songs you add or remove later."):
-        return
-    xbmcgui.Window(10000).clearProperty(UNSYNC)
-    kodiutils.delete_file("kodi_listing.json")    # a sync reads the library afresh
-    if xbmc.getCondVisibility("Library.IsScanningMusic"):
-        return xbmcgui.Dialog().ok("Apple Music", "Kodi is updating its music library right now. "
-                                   "Try again when it has finished.")
-    if legacy_library_songs():
-        return xbmcgui.Dialog().ok("Apple Music", "Your Apple Music songs in Kodi's library were added by an "
-                                   "older build. Run \"Remove from Kodi's music library\" first, then Kodi's "
-                                   "Clean library, then add them again.")
-    req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
-           "params": {"directory": LIB_FOLDER, "showdialogs": True}}
-    kodiutils.log("Kodi library sync: %s" % xbmc.executeJSONRPC(json.dumps(req)))
-
-
-UNSYNC = "applemusic.kodilib.remove"
-# Requests that are not folders for the music scanner to recurse into:
-# playback, IPTV Manager's channel calls and the old library listing.
-SCAN_SAFE = ("play", "station", "live", "video", "kodilib", "iptv_channels", "iptv_epg", "noop")
-BASE_FOLDER = "plugin://plugin.audio.applemusic/"
-# Kodi files a library song under its path up to the last "/". Songs listed
-# with this path are filed here, a folder only Kodi's scanner reads; songs
-# from builds 83-88 are filed under BASE_FOLDER, the addon's main menu.
-LIB_FOLDER = BASE_FOLDER + "kodilib/"
-
-
-def legacy_library_songs():
-    """Whether Kodi's library still has songs from this addon filed under
-    the main menu's address (synced by builds 83-88)."""
-    answer = json.loads(xbmc.executeJSONRPC(json.dumps({
-        "jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.GetSongs",
-        "params": {"properties": ["file"]}})))
-    if "result" not in answer:
-        kodiutils.log_error("Could not read Kodi's songs: %s" % str(answer)[:300])
-        return None
-    songs = answer["result"].get("songs") or []
-    legacy = sum(1 for x in songs if x.get("file", "").startswith(BASE_FOLDER + "?"))
-    mine = [x.get("file", "") for x in songs if x.get("file", "").startswith(BASE_FOLDER)]
-    kodiutils.log("Kodi's library: %d song(s), %d from this addon (%d under the main menu); e.g. %s"
-                  % (len(songs), len(mine), legacy, mine[0][:90] if mine else "-"))
-    return legacy > 0
-
-
-def kodi_library_unsync():
-    """Take this addon's songs out of Kodi's music library. Kodi has no
-    remove call for songs (JSON-RPC AudioLibrary has none), and Clean library
-    keeps them (CPluginFile::Exists is always true). A rescan of a folder
-    first removes that folder's songs (RemoveSongsFromPath), so the listing
-    is served empty and rescanned; the service then counts what is left."""
-    if not xbmcgui.Dialog().yesno("Apple Music", "Remove your Apple Music songs from Kodi's music library?\n\n"
-                                  "Your Apple Music library itself is not changed."):
-        return
-    if xbmc.getCondVisibility("Library.IsScanningMusic"):
-        return xbmcgui.Dialog().ok("Apple Music", "Kodi is updating its music library right now. "
-                                   "Try again when it has finished.")
-    legacy = legacy_library_songs()
-    if legacy is None:
-        return xbmcgui.Dialog().ok("Apple Music", "Could not read Kodi's music library. Try again in a moment.")
-    home = xbmcgui.Window(10000)
-    home.setProperty(UNSYNC, "1")
-    home.clearProperty(UNSYNC + ".served")
-    # Kodi files each song under the folder part of its path, split at the
-    # last "/": plugin://plugin.audio.applemusic/ for every song here (the
-    # rest, ?action=play&..., is the file name). A rescan clears only songs
-    # filed under exactly the scanned folder, so it is this one that is
-    # rescanned, served empty (kodi_library_listing) while the removal
-    # runs; rescanning the ?action=kodilib listing left all 1539.
-    folder = BASE_FOLDER if legacy else LIB_FOLDER
-    req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
-           "params": {"directory": folder, "showdialogs": True}}
-    kodiutils.log("Kodi library removal (%s): %s" % (folder, xbmc.executeJSONRPC(json.dumps(req))))
-    # Kodi can skip the scan ("does not exist - skipping scan"); then the
-    # removal must not stay armed for a later scan.
-    monitor = xbmc.Monitor()
-    for _ in range(20):
-        if home.getProperty(UNSYNC + ".served") or monitor.waitForAbort(0.5):
-            return
-    home.clearProperty(UNSYNC)
-    kodiutils.log_error("Kodi library removal: Kodi didn't read %s within 10 s" % folder)
-    xbmcgui.Dialog().ok("Apple Music", "Kodi didn't start the scan for the removal. Leave the Apple Music "
-                        "add-on, wait a moment and try again.")
+# Kodi's music library: this addon no longer adds songs to it. Builds 82-94
+# did, through Kodi's music scanner reading this addon's folders, and Kodi
+# keeps rescanning the folders it learnt then at every library update. Any
+# folder read during a music scan is therefore answered with nothing to
+# import or open: Kodi drops the songs it had from it, nothing is crawled,
+# and Clean library then forgets the paths.
+SCAN_SAFE = ("play", "station", "live", "video", "iptv_channels", "iptv_epg", "noop")
 
 
 def favourite(api, p):
@@ -1769,49 +1580,17 @@ def router(paramstring):
     action = p.get("action")
     api = Api()
     try:
-        if not action and sys.argv[0].rstrip("/").endswith("/kodilib"):
-            # The library folder: Kodi's scanner reads it (Add / Remove, and
-            # its own library updates).
-            kodi_library_listing(api)
-        elif (action and HANDLE >= 0 and action not in SCAN_SAFE
+        if (HANDLE >= 0 and action not in SCAN_SAFE
                 and xbmc.getCondVisibility("Library.IsScanningMusic")):
-            # Any other folder read during a music scan is one Kodi keeps in
-            # its library paths (from the scanner crawling the menus, build
-            # 85). Each page's subfolders were scanned in turn, adding new
-            # paths: during a scan the folder has nothing to recurse into,
-            # just a note, and Clean library then drops these paths.
-            kodiutils.log("Folder %s read during a music scan: a note only, so it isn't crawled" % action)
+            kodiutils.log("%s read during a music scan: nothing to import or open"
+                          % (action or sys.argv[0]))
             li = xbmcgui.ListItem("Kodi is updating its music library - come back in a moment")
             xbmcplugin.addDirectoryItem(HANDLE, url(action="noop"), li, False)
-            end()
-        elif not action and xbmc.getCondVisibility("Library.IsScanningMusic") and not xbmcgui.Window(10000).getProperty(UNSYNC):
-            # Kodi rescans every path it has for this addon, the main menu's
-            # among them (builds 83-88 filed songs there); given the menu, the
-            # scanner opens every folder of the addon. During a music scan the
-            # main menu has no folders: the song list if songs are still filed
-            # here, else a note (Clean library drops the path for good).
-            if legacy_library_songs():
-                kodiutils.log("Main menu read during a music scan (songs still filed here): serving the song list")
-                kodi_library_listing(api)
-            else:
-                kodiutils.log("Main menu read during a music scan: no folders, so it isn't crawled")
-                li = xbmcgui.ListItem("Kodi is updating its music library - come back in a moment")
-                xbmcplugin.addDirectoryItem(HANDLE, url(action="noop"), li, False)
-                end()
-        elif not action and xbmcgui.Window(10000).getProperty(UNSYNC):
-            xbmcgui.Window(10000).setProperty(UNSYNC + ".served", "1")
-            kodiutils.log("Main menu served empty, to remove the songs filed under it from Kodi's library")
             end()
         elif not action:
             root()
         elif action == "search":
             search(api, p.get("term"))
-        elif action == "kodilib":
-            kodi_library_listing(api)
-        elif action == "kodiunsync":
-            kodi_library_unsync()
-        elif action == "kodisync":
-            kodi_library_sync()
         elif action == "searchmore":
             search_more(api, p["term"], p["kind"], int(p.get("offset", "25")))
         elif action == "social":
@@ -1968,7 +1747,7 @@ def router(paramstring):
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
         if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove", "pickup", "signin", "signout", "lyrics",
-                      "follow", "answer", "share", "credits", "schedule", "songartist", "kodisync", "kodiunsync",
+                      "follow", "answer", "share", "credits", "schedule", "songartist",
                       "fav", "pin", "pinmove", "pladdto", "block", "cancelreq", "dismissfriend"):
             pass
         elif action not in ("play", "station", "live", "video"):
