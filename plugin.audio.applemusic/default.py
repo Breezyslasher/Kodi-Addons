@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "95"
+BUILD = "96"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1474,7 +1474,13 @@ def play_live(api, p):
     if pp.get("hasDrm"):
         li = isa_item(proxy.live_master_url(master), proxy.live_license_url(key_server))
     else:
-        li = isa_item(master, None)
+        # Broadcast stations (e.g. iHeart's, streamingKind 2) come without DRM
+        # as a plain internet-radio stream: the web player plays them
+        # progressively (resolveBroadcastRadioAsset: delivery "progressive",
+        # hls false). InputStream Adaptive couldn't open one ("Download
+        # failed"), so Kodi's own player gets the address.
+        kodiutils.log("Live station %s: plain stream for Kodi's player" % pp.get("id"))
+        li = xbmcgui.ListItem(path=master)
     li.getMusicInfoTag().setTitle(p.get("name") or "")
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
     # Kodi queues the whole folder when one entry is played, so picking one
