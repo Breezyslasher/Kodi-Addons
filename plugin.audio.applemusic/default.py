@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "86"
+BUILD = "87"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -862,6 +862,27 @@ LIBRARY_ART_FILE = "library_art.json"
 LIBRARY_ARTIST_ART_FILE = "library_artist_art.json"
 
 
+def library_for_kodi(api):
+    """(library songs, library artists with their catalogue artwork) for
+    Kodi's scanner, kept 3 minutes: one library update reads the listing
+    several times (a count pass and a scan, for each path Kodi has for this
+    addon: 5 times in a minute in a test, ~6 s each)."""
+    import time
+    held = kodiutils.read_json("kodi_listing.json", {}) or {}
+    if held.get("songs") and time.time() - held.get("t", 0) < 180:
+        kodiutils.log("Kodi library listing: reusing the list from %d s ago" % (time.time() - held["t"]))
+        return held["songs"], held.get("artists") or []
+    songs = api.library("songs")
+    try:
+        artists = api.get_all_parallel("/v1/me/library/artists", {
+            "limit": 100, "include": "catalog", "fields[artists]": "artwork,name"}, user=True, pages=50)
+    except Exception as exc:
+        kodiutils.log_error("Library artists for Kodi's library failed: %s" % exc)
+        artists = []
+    kodiutils.write_json("kodi_listing.json", {"t": time.time(), "songs": songs, "artists": artists})
+    return songs, artists
+
+
 def kodi_library_listing(api):
     """Your library songs as a folder Kodi's music scanner can import.
 
@@ -877,7 +898,8 @@ def kodi_library_listing(api):
         kodiutils.write_json(LIBRARY_ARTIST_ART_FILE, {})
         return end("songs")
     count, artwork = 0, {}
-    for res in api.library("songs"):
+    songs, artist_list = library_for_kodi(api)
+    for res in songs:
         a = res.get("attributes") or {}
         pp = a.get("playParams") or {}
         lib = is_library(res)
@@ -915,8 +937,7 @@ def kodi_library_listing(api):
     # fields[artists]=artwork, as for pins). By name, as Kodi lists artists.
     artists = {}
     try:
-        for res in api.get_all_parallel("/v1/me/library/artists", {
-                "limit": 100, "include": "catalog", "fields[artists]": "artwork,name"}, user=True, pages=50):
+        for res in artist_list:
             name = (res.get("attributes") or {}).get("name")
             cat = (((res.get("relationships") or {}).get("catalog") or {}).get("data") or [{}])[0]
             thumb = art(cat.get("attributes") or {}) or art(res.get("attributes") or {})
@@ -937,6 +958,7 @@ def kodi_library_sync():
                                   "Run this again to pick up songs you add or remove later."):
         return
     xbmcgui.Window(10000).clearProperty(UNSYNC)
+    kodiutils.delete_file("kodi_listing.json")    # a sync reads the library afresh
     req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
            "params": {"directory": BASE_FOLDER, "showdialogs": True}}
     kodiutils.log("Kodi library sync: %s" % xbmc.executeJSONRPC(json.dumps(req)))

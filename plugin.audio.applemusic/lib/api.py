@@ -279,10 +279,16 @@ class Api:
         m = re.search(r"([?&]offset=)(\d+)", nxt)
         if not m or not out:
             return out if not nxt else out + self._follow(first, path, user, pages)
-        limit = (params or {}).get("limit")
-        if limit and "limit=" not in nxt:
-            nxt += "&limit=%s" % limit
-            m = re.search(r"([?&]offset=)(\d+)", nxt)
+        # Next links keep only some of the request's parameters: the limit
+        # is dropped (see above), and so is include= (library artists asked
+        # with include=catalog had their catalogue artwork on page 1 only:
+        # 100 of 352). Every parameter missing from the link is put back.
+        from urllib.parse import quote, unquote
+        have = unquote(nxt)
+        for k, v in (params or {}).items():
+            if "%s=" % k not in have:
+                nxt += "&%s=%s" % (quote(str(k), safe=""), quote(str(v), safe=","))
+        m = re.search(r"([?&]offset=)(\d+)", nxt)
         template = nxt[:m.start(2)] + "%d" + nxt[m.end(2):]
         second_at = int(m.group(2))
         second = self._page(template % second_at, user)
