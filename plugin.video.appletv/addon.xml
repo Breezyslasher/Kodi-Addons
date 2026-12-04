@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.appletv" name="Apple TV" version="2026.11.24" provider-name="Breezyslasher">
+<addon id="plugin.video.appletv" name="Apple TV" version="2026.12.4" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -34,7 +34,7 @@ Features:
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
-2026.11.24 - Audit fixes
+2026.12.4 - Audit fixes
 - FIX: a sign-out or account switch is now picked up by the background
   service instead of the old account lingering (and being written back).
 - CHANGE: resume is now handled by Kodi throughout. A partly-watched title
@@ -44,12 +44,14 @@ Features:
   position, and no longer the imprecise watched.time. "Play from beginning" is
   honoured. Toggle with "Resume from Apple's watched position" in settings.
 - FIX: stopping in the first seconds no longer wipes the resume point.
-- FIX: Apple's intro ident is now skipped as the stream opens (Kodi's start
-  offset, the same way its resume seeks) instead of by a seek after playback
-  had started, which on some video drivers left a spinner, a black or frozen
-  picture, or ~20s of audio catch-up until you seeked by hand. Toggle with
-  "Skip Apple's intro ident at the start". Next-episode lookup is no longer
-  attempted for films.
+- CHANGE: Apple's intro ident is now skipped as the stream opens (Kodi's
+  start offset, the same way its resume seeks) instead of by a seek after
+  playback has started. Toggle with "Skip Apple's intro ident at the start".
+  Known issue, still under investigation: on some systems a title that
+  starts in Apple's intro can show a spinner or black picture until you
+  seek by hand. Next-episode lookup is no longer attempted for films.
+- FIX: playback from other addons' local proxies (such as Apple Music) is
+  no longer reported to Apple TV's watch history.
 - FIX: on hardware (L1) Widevine, the key collection now matches the tier
   the stream serves, preventing an intermittent no-key failure.
 - FIX: an intermittent licence error during live key rotation.
