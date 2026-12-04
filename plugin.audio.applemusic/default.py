@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "77"
+BUILD = "78"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -104,8 +104,11 @@ def edit_menu(res):
         items.insert(0, ("Add to this playlist", "RunPlugin(%s)" % url(
             action="pladdto", pl=SUGGEST_CTX["id"], type=kind, id=res.get("id", ""), name=name)))
     if base_kind in ("songs", "music-videos"):
-        items.append(("Add to playlist", "RunPlugin(%s)" % url(
-            action="pladd", type=kind, id=res.get("id", ""), name=name)))
+        # Inside one of your playlists the song is already there: this copies
+        # it to another one, and the list leaves this playlist out.
+        here = PLAYLIST_CTX.get("id") if lib else None
+        items.append(("Add to another playlist" if here else "Add to playlist", "RunPlugin(%s)" % url(
+            action="pladd", type=kind, id=res.get("id", ""), name=name, skip=here or "")))
     # Favourites (the star in Apple's current apps; also adds to the library)
     ckind, cid = catalog_ref(res)
     if cid and ckind in ("songs", "albums", "playlists", "music-videos", "artists"):
@@ -1083,7 +1086,7 @@ def lib_remove(api, p):
 
 
 def playlist_add(api, p):
-    playlists = api.editable_playlists()
+    playlists = [x for x in api.editable_playlists() if x.get("id") != p.get("skip")]
     labels = ["New playlist..."] + [(x.get("attributes") or {}).get("name") or x["id"] for x in playlists]
     choice = xbmcgui.Dialog().select("Add \"%s\" to playlist" % p.get("name", ""), labels)
     if choice < 0:
