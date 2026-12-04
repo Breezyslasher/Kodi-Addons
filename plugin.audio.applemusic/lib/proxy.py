@@ -51,6 +51,37 @@ def license_url(adam_id, is_library):
     return "%s/license?adam=%s&lib=%d" % (base(), quote(adam_id, safe=""), 1 if is_library else 0)
 
 
+# Ported from plugin.video.appletv's licence proxy, where it was measured:
+# Apple tags each variant with HDCP-LEVEL and output-restricts its key to
+# match, so a CDM that cannot attest that protection gets kNoKey -- the music
+# video test showed exactly that on a TYPE-0 1080p variant. L3 plays NONE;
+# L1 also plays TYPE-0. TYPE-1 is left out.
+_WV_LEVEL = None
+
+
+def widevine_level():
+    global _WV_LEVEL
+    if _WV_LEVEL is not None:
+        return _WV_LEVEL
+    level = ""
+    try:
+        import xbmcdrm
+        session = xbmcdrm.CryptoSession(
+            "edef8ba9-79d6-4ace-a3c8-27dcd51d21ed", "AES/CBC/NoPadding", "HmacSHA256")
+        level = (session.GetPropertyString("securityLevel") or "").strip()
+    except Exception as exc:
+        kodiutils.log("Widevine level probe unavailable: %s" % exc)
+    _WV_LEVEL = level or "unknown"
+    kodiutils.log("Widevine security level: %s" % _WV_LEVEL)
+    return _WV_LEVEL
+
+
+def hdcp_allowed():
+    if widevine_level() == "L1":
+        return {"NONE", "TYPE-0"}
+    return {"NONE"}
+
+
 def mv_master_url(url):
     return "%s/mv/master.m3u8?u=%s" % (base(), quote(url, safe=""))
 
@@ -307,6 +338,19 @@ class Handler(BaseHTTPRequestHandler):
         def bandwidth(v):
             m = re.search(r"[:,]BANDWIDTH=(\d+)", v[0])
             return int(m.group(1)) if m else 0
+        allowed = hdcp_allowed()
+        kodiutils.log("Music video variants: %s" % ", ".join(
+            "%sp/%s/%s" % (height(v), (re.search(r"HDCP-LEVEL=([A-Z0-9-]+)", v[0]) or re.search("(-)", "-")).group(1),
+                           (re.search(r'CODECS="([a-z0-9]{4})', v[0]) or re.search("(-)", "-")).group(1))
+            for v in variants))
+
+        def playable(v):
+            hdcp = re.search(r"HDCP-LEVEL=([A-Z0-9-]+)", v[0])
+            return not hdcp or hdcp.group(1) in allowed
+        kept = [v for v in variants if playable(v)]
+        kodiutils.log("Music video master: %d of %d variant(s) within HDCP %s"
+                      % (len(kept), len(variants), sorted(allowed)))
+        variants = kept or variants
         chosen = None
         for fourcc in ("avc1", "hvc1"):
             pool = [v for v in variants if re.search(r'CODECS="%s' % fourcc, v[0]) and height(v) <= 1080]
