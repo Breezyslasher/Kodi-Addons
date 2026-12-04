@@ -876,22 +876,38 @@ def attach_lyrics(api, li, catalog_id):
 
 
 def show_lyrics(api, catalog_id, name=""):
-    if not catalog_id:
-        player = xbmc.Player()
-        try:
-            from urllib.parse import parse_qs, urlparse
-            q = parse_qs(urlparse(player.getPlayingFile()).query)
-            catalog_id = (q.get("adam") or [""])[0]
-            name = player.getMusicInfoTag().getTitle()
-        except Exception:
-            catalog_id = ""
-        if not catalog_id or catalog_id.startswith("i."):
-            return kodiutils.notify("No Apple Music song is playing")
-    ttml = api.lyrics_ttml(catalog_id)
+    """The synced lyrics screen when the song is the one playing (Apple's
+    word-timed file if it has one, else line timing), a text view
+    otherwise or for unsynced lyrics."""
+    from urllib.parse import parse_qs, urlparse
+    player = xbmc.Player()
+    playing_id, title, artist, thumb = "", name, "", ""
+    try:
+        q = parse_qs(urlparse(player.getPlayingFile()).query)
+        playing_id = (q.get("adam") or [""])[0]
+        tag = player.getMusicInfoTag()
+        title, artist = tag.getTitle() or name, tag.getArtist()
+        thumb = xbmc.getInfoLabel("Player.Art(thumb)")
+    except Exception:
+        pass
+    catalog_id = catalog_id or playing_id
+    if not catalog_id or catalog_id.startswith("i."):
+        return kodiutils.notify("No Apple Music song is playing")
+    ttml = None
+    if catalog_id == playing_id:
+        ttml = api.lyrics_ttml(catalog_id, syllable=True)
+        kodiutils.log("Word-timed lyrics: %s" % bool(ttml))
+    ttml = ttml or api.lyrics_ttml(catalog_id)
     if not ttml:
         return kodiutils.notify("No lyrics for this song")
-    _, plain, _ = lyrics.convert(ttml)
-    xbmcgui.Dialog().textviewer(name or "Lyrics", plain)
+    lines = lyrics.parse(ttml)
+    synced = lines and all(l["start"] is not None for l in lines)
+    if catalog_id == playing_id and synced:
+        view = lyrics.LyricsView(lines, title or name, artist, thumb)
+        view.doModal()
+        del view
+        return
+    xbmcgui.Dialog().textviewer(title or name or "Lyrics", "\n".join(l["text"] for l in lines))
 
 
 def play(api, p):

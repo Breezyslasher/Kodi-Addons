@@ -490,13 +490,17 @@ class Api:
     # "Invalid Path Value"); the web player reads the TTML from
     # attributes.ttml of the returned lyrics resource.
 
-    def lyrics_ttml(self, catalog_id):
+    def lyrics_ttml(self, catalog_id, syllable=False):
+        """The song's TTML. syllable=True asks for the word-timed file (the
+        "syllable-lyrics" relationship, which exists alongside "lyrics")."""
+        rel = "syllable-lyrics" if syllable else "lyrics"
         try:
-            d = self.get(self.cat("/songs/%s/lyrics" % catalog_id), user=True)
+            d = self.get(self.cat("/songs/%s/%s" % (catalog_id, rel)), user=True)
         except AppleMusicError:
             return None
         data = d.get("data") or []
-        return (data[0].get("attributes") or {}).get("ttml") if data else None
+        attrs = (data[0].get("attributes") or {}) if data else {}
+        return attrs.get("ttml") or attrs.get("ttmlLocalizations")
 
     # -- ratings, Replay, folders, playlist edits --------------------------
 
