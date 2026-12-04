@@ -249,5 +249,5 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        print("probe error: %r" % exc)
+        print("probe error: %s" % type(exc).__name__)  # not the message: it can hold signed URLs
     sys.exit(0)

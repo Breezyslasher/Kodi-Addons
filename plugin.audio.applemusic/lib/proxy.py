@@ -38,8 +38,22 @@ _KEYS = {}            # kid hex -> the key URI exactly as Apple sent it
 _LOCK = threading.Lock()
 
 
+TOKEN_PROP = "applemusic.proxytoken"
+
+
+def _token():
+    """The proxy's per-run path token: set by the service when the proxy
+    starts, so only Kodi (which gets these URLs from this addon) can use it,
+    not any other local process or a web page."""
+    try:
+        import xbmcgui
+        return xbmcgui.Window(10000).getProperty(TOKEN_PROP)
+    except Exception:
+        return ""
+
+
 def base():
-    return "http://127.0.0.1:%d" % PORT
+    return "http://127.0.0.1:%d/%s" % (PORT, _token())
 
 
 def master_url(asset_url, adam_id, is_library, codecs="mp4a.40.2"):
@@ -99,11 +113,18 @@ _LIVE_KEYS = {}       # live radio: kid hex -> key URI as Apple sent it, newest 
 
 
 def _apple(url):
+    """Whether requests would really send this to an Apple https host. The
+    check reads the URL as requests prepares it: urlparse alone took
+    "https://attacker.example\\@x.apple.com/" for x.apple.com while requests
+    connected to attacker.example, which would have sent the tokens there."""
+    if not url or "\\" in url or "@" in url:
+        return False
     try:
-        host = urlparse(url).hostname or ""
+        prepared = urlparse(requests.Request("GET", url).prepare().url)
     except Exception:
         return False
-    return host == "apple.com" or host.endswith(".apple.com")
+    host = (prepared.hostname or "").lower()
+    return prepared.scheme == "https" and (host == "apple.com" or host.endswith(".apple.com"))
 
 
 def pssh_and_kid(uri):
@@ -282,6 +303,7 @@ def now_playing(meta):
 
 
 class Handler(BaseHTTPRequestHandler):
+    token = ""
     api = None
 
     def log_message(self, *args):
@@ -289,6 +311,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def _q(self):
         return {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+
+    def _route(self):
+        """The request's path without the per-run token, or None when the
+        token is missing or wrong."""
+        path = urlparse(self.path).path
+        prefix = "/" + Handler.token
+        if not Handler.token or not (path == prefix or path.startswith(prefix + "/")):
+            return None
+        return path[len(prefix):] or "/"
 
     def _reply(self, code, body=b"", ctype="application/octet-stream", extra=None):
         self.send_response(code)
@@ -301,7 +332,9 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def do_GET(self):
-        path = urlparse(self.path).path
+        path = self._route()
+        if path is None:
+            return self._reply(404)
         q = self._q()
         target = q.get("u", "")
         if not _apple(target):
@@ -324,6 +357,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/live/seg":
                 return self._live_segment(target)
             if path == "/live/master.m3u8":
+                # A station (re)starting: its first song must be announced
+                # even if the last station ended on the same one.
+                _NOW.clear()
                 return self._live_master(target)
             if path == "/live/media.m3u8":
                 return self._live_media(target)
@@ -406,7 +442,12 @@ class Handler(BaseHTTPRequestHandler):
                 emitted.add(kid)
                 key_uri = next(u for k, u in keys if k == kid)
                 with _LOCK:
+                    # Newest last (the licence fallback uses it); the oldest
+                    # dropped so a long session doesn't keep every song's.
+                    _KEYS.pop(kid, None)
                     _KEYS[kid] = key_uri
+                    while len(_KEYS) > 200:
+                        _KEYS.pop(next(iter(_KEYS)))
                 pssh = pssh_and_kid(key_uri)[0]
                 fixed = ('#EXT-X-KEY:METHOD=%s,URI="data:text/plain;base64,%s",KEYFORMAT="%s",'
                          'KEYFORMATVERSIONS="1",KEYID=0x%s'
@@ -580,6 +621,8 @@ class Handler(BaseHTTPRequestHandler):
                         kodiutils.log("Live key line: %s" % re.sub(r'URI="[^"]*"', 'URI=..', s)[:200])
                     keystore.pop(kid, None)
                     keystore[kid] = uri
+                    while len(keystore) > 200:
+                        keystore.pop(next(iter(keystore)))
                 fixed = re.sub(r";keyInfo=[^;,\"]*", "", s)
                 if kid and "KEYID=" not in fixed:
                     fixed += ",KEYID=0x" + kid
@@ -659,9 +702,10 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(resp.status_code, data, resp.headers.get("Content-Type", "audio/mp4"), extra)
 
     def do_POST(self):
-        if urlparse(self.path).path == "/license_live":
+        path = self._route()
+        if path == "/license_live":
             return self._license_live()
-        if urlparse(self.path).path != "/license":
+        if path != "/license":
             return self._reply(404)
         q = self._q()
         challenge = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -719,11 +763,15 @@ class Proxy:
         self.server = None
 
     def start(self):
+        import secrets
+        import xbmcgui
         Handler.api = Api()
+        Handler.token = secrets.token_hex(16)
         self.server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        xbmcgui.Window(10000).setProperty(TOKEN_PROP, Handler.token)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        kodiutils.log("Proxy listening on %s" % base())
+        kodiutils.log("Proxy listening on 127.0.0.1:%d" % PORT)
 
     def stop(self):
         if self.server:

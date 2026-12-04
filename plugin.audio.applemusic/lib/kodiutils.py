@@ -134,9 +134,13 @@ def read_json(filename, default=None):
 
 def write_json(filename, data):
     path = os.path.join(profile_dir(), _safe_name(filename))
+    # Written to a temporary file and moved into place, so two writers (the
+    # service and a plugin call renewing at once) never leave half a file.
+    tmp = "%s.%d.tmp" % (path, os.getpid())
     try:
-        with open(path, "w", encoding="utf-8") as handle:
+        with open(tmp, "w", encoding="utf-8") as handle:
             json.dump(data, handle)
+        os.replace(tmp, path)
         return True
     except Exception as exc:
         log_error("Failed writing %s: %s" % (filename, exc))

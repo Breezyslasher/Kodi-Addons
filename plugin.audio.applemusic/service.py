@@ -3,6 +3,7 @@ reports plays of Apple Music songs and music videos back to Apple."""
 
 import json
 import os
+import time
 from urllib.parse import parse_qs, urlparse
 
 import xbmc
@@ -22,8 +23,12 @@ def handover():
     it via TMSG_PLAYLISTPLAYER_PLAY, which names no player, so Kodi picks
     the video player."""
     home = xbmcgui.Window(10000)
-    pos = home.getProperty("applemusic.goto")
-    if not pos or not pos.isdigit():    # "jumped:N": the addon already jumped
+    note = home.getProperty("applemusic.goto")
+    if not note or note.startswith("jumped:"):    # the addon already jumped
+        return False
+    pos, _, made = note.partition(":")
+    if not pos.isdigit() or (made.isdigit() and time.time() - int(made) > 60):
+        home.clearProperty("applemusic.goto")     # left over; never act on it
         return False
     try:
         playing = xbmc.Player().getPlayingFile()
@@ -152,9 +157,10 @@ class Reporter(xbmc.Player):
             f = self.getPlayingFile()
         except Exception:
             return None
-        if not f.startswith(proxy_mod.base()):
+        root = proxy_mod.base()
+        if not f.startswith(root + "/"):
             return None
-        u = urlparse(f)
+        u = urlparse(f[len(root):])     # the path past the per-run token
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/master.m3u8" and q.get("adam"):
             return {"id": q["adam"], "lib": q.get("lib") == "1", "video": False}
@@ -193,7 +199,9 @@ class Reporter(xbmc.Player):
         if handover():
             return    # Kodi is between players now; the song's own start follows
         item = self._ours()
-        claim_lyrics((item and not item["video"]) or self._live())
+        # Library-only songs (uploads: no catalogue id) have no Apple
+        # lyrics; Lyrics View shows their own.
+        claim_lyrics((item and not item["video"] and not item["lib"]) or self._live())
         if self.cur:
             self.end()
         if not self._enabled():
@@ -217,6 +225,11 @@ class Reporter(xbmc.Player):
 
     def onPlayBackStopped(self):
         claim_lyrics(False)
+        # A stop between the silent clip and the jump leaves the note; it
+        # must not move a later, unrelated playlist.
+        home = xbmcgui.Window(10000)
+        if not home.getProperty("applemusic.goto").startswith("jumped:"):
+            home.clearProperty("applemusic.goto")
         self._stopped()
 
     def _stopped(self):

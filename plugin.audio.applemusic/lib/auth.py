@@ -369,7 +369,13 @@ class AppleAuth(object):
         Returns the token, or None.
         """
         try:
-            self.session.post(
+            # Drop the media-user-token cookie first: Apple only sets a new
+            # one on success, and the old (dead) one left in the jar was
+            # returned as "renewed".
+            for cookie in list(self.session.cookies):
+                if cookie.name == "media-user-token":
+                    self.session.cookies.clear(cookie.domain, cookie.path, cookie.name)
+            resp = self.session.post(
                 "https://auth.tv.apple.com/auth/v1/web",
                 data=json.dumps({"webAuthorizationFlowContext": "tv"}),
                 headers={
@@ -380,6 +386,9 @@ class AppleAuth(object):
                 },
                 timeout=30,
             )
+            if resp.status_code not in (200, 201, 204):
+                kodiutils.log_error("Media authorization: HTTP %s" % resp.status_code)
+                return None
             # Read by iteration (cookies.get can raise if the name exists for
             # more than one domain).
             mut = None

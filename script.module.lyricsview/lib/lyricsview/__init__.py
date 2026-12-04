@@ -76,10 +76,16 @@ def parse_ttml(ttml):
         for parent in list(p.iter()):
             for child in list(parent):
                 if any(k.endswith("role") and "bg" in (v or "") for k, v in child.attrib.items()):
+                    # Its tail (text after it) goes to the element before
+                    # it, or to the parent's text when it came first.
                     tail = child.tail
+                    at = list(parent).index(child)
                     parent.remove(child)
-                    if tail and len(parent):
-                        parent[-1].tail = (parent[-1].tail or "") + tail
+                    if tail:
+                        if at:
+                            parent[at - 1].tail = (parent[at - 1].tail or "") + tail
+                        else:
+                            parent.text = (parent.text or "") + tail
         words = []
         for span in p.iter():
             if span is p or _local(span.tag) != "span" or span.get("begin") is None:
@@ -93,8 +99,14 @@ def parse_ttml(ttml):
     return lines
 
 
-_LRC_TIME = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
-_LRC_WORD = re.compile(r"<(\d+):(\d+(?:\.\d+)?)>")
+# [mm:ss.xx], and the [mm:ss:xx] some files use.
+_LRC_TIME = re.compile(r"\[(\d+):(\d+(?:[.:]\d+)?)\]")
+_LRC_WORD = re.compile(r"<(\d+):(\d+(?:[.:]\d+)?)>")
+_LRC_OFFSET = re.compile(r"^\s*\[offset:\s*([+-]?\d+)\s*\]", re.I | re.M)
+
+
+def _lrc_seconds(m, s):
+    return int(m) * 60 + float(s.replace(":", "."))
 
 
 def parse_lrc(lrc):
@@ -102,8 +114,11 @@ def parse_lrc(lrc):
     allowed, and "enhanced" word timing ("<mm:ss.xx>word"). Tag lines such
     as [ar:...] are skipped; text without timestamps is unsynced."""
     timed, plain = [], []
+    # [offset:ms]: a positive offset shows the lyrics sooner.
+    found = _LRC_OFFSET.search(lrc)
+    shift = int(found.group(1)) / 1000.0 if found else 0.0
     for raw in lrc.splitlines():
-        stamps = [int(m) * 60 + float(s) for m, s in _LRC_TIME.findall(raw)]
+        stamps = [max(0.0, _lrc_seconds(m, s) - shift) for m, s in _LRC_TIME.findall(raw)]
         body = _LRC_TIME.sub("", raw)
         if not stamps:
             if re.match(r"\s*\[[a-z]+:", raw, re.I):
@@ -115,7 +130,7 @@ def parse_lrc(lrc):
         marks = list(_LRC_WORD.finditer(body))
         for i, m in enumerate(marks):
             end = marks[i + 1].start() if i + 1 < len(marks) else len(body)
-            words.append((int(m.group(1)) * 60 + float(m.group(2)), None, body[m.end():end]))
+            words.append((max(0.0, _lrc_seconds(m.group(1), m.group(2)) - shift), None, body[m.end():end]))
         text = re.sub(r"\s+", " ", _LRC_WORD.sub("", body)).strip()
         if text:
             for t in stamps:
@@ -309,10 +324,18 @@ if xbmcgui is not None:
         def _follow(self):
             monitor = xbmc.Monitor()
             playing = None
+            idle_since = None
             while self.running and not monitor.abortRequested():
                 try:
                     if not self.player.isPlaying():
-                        break
+                        # Between two items (or a player hand-over) Kodi is
+                        # briefly not playing; close only once it stays so.
+                        idle_since = idle_since or time.time()
+                        if time.time() - idle_since > 5:
+                            break
+                        monitor.waitForAbort(0.25)
+                        continue
+                    idle_since = None
                     now = self.player.getTime()
                     current = self.watch() if self.watch else self.player.getPlayingFile()
                 except Exception:

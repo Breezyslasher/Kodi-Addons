@@ -90,23 +90,25 @@ class Api:
                 m = MUSIC_TOKEN_RE.search(self.s.get(ORIGIN + "/" + path, timeout=30).text)
                 if m:
                     kodiutils.log("Developer token: music.apple.com bundle")
-                    return m.group(1)
+                    return m.group(1), True
         except Exception as exc:
             kodiutils.log("music.apple.com token scrape failed: %s" % exc)
         page = self.s.get("https://tv.apple.com", headers={"Accept": "text/html"}, timeout=20).text
         m = TV_TOKEN_RE.search(page)
         if m:
             kodiutils.log("Developer token: tv.apple.com page")
-            return m.group(1)
+            return m.group(1), False
         raise AppleMusicError("No developer token found")
 
     def token(self, refresh=False):
         cached = kodiutils.read_json(TOKEN_FILE, {}) or {}
         if not refresh and cached.get("token") and cached.get("until", 0) > time.time():
             return cached["token"]
-        tok = self._scrape_token()
-        # Re-read daily; the token itself lasts months.
-        kodiutils.write_json(TOKEN_FILE, {"token": tok, "until": time.time() + 86400})
+        tok, music = self._scrape_token()
+        # Re-read daily; the token itself lasts months. tv.apple.com's token
+        # (used when music.apple.com couldn't be read) doesn't serve lyrics,
+        # so music.apple.com is tried again within the hour.
+        kodiutils.write_json(TOKEN_FILE, {"token": tok, "until": time.time() + (86400 if music else 3600)})
         return tok
 
     def tv_token(self):
@@ -188,10 +190,12 @@ class Api:
         # "No related resources" without a user token, where an unknown
         # relationship is "Invalid Path Value"), so an item already in the
         # library can offer "Remove from library". Needs the user token.
+        forced = False
         if path.startswith("/v1/catalog") and media_user_token():
             params = dict(params or {})
-            if "?" not in path:
+            if "relate=" not in path:
                 params.setdefault("relate", "library")
+            forced = not user
             user = True
         url = path if path.startswith("http") else AMP + path
         resp = self.s.get(url, params=params, headers=self.headers(user), timeout=30)
@@ -199,6 +203,13 @@ class Api:
             self.token(refresh=True)
             resp = self.s.get(url, params=params, headers=self.headers(user), timeout=30)
         if resp.status_code in (401, 403) and user and self.refresh_user_token():
+            resp = self.s.get(url, params=params, headers=self.headers(user), timeout=30)
+        if resp.status_code in (401, 403) and forced:
+            # The user token is dead and couldn't be renewed: the catalogue
+            # still answers without it.
+            kodiutils.log("Catalogue request refused with the user token; retrying without")
+            user = False
+            params = {k: v for k, v in params.items() if k != "relate"}
             resp = self.s.get(url, params=params, headers=self.headers(user), timeout=30)
         if resp.status_code == 400 and params and params.get("relate") == "library":
             kodiutils.log("relate=library refused for %s; retrying without" % path.split("?")[0])

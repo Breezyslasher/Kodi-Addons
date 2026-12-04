@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import time
 from urllib.parse import parse_qsl, urlencode
 
 import xbmc
@@ -23,7 +24,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "104"
+BUILD = "105"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1280,7 +1281,8 @@ def _match_song(api, title, artist):
         for res in songs:
             a = res.get("attributes") or {}
             same_title = norm(a.get("name")) == norm(title) if strict else base(a.get("name")) == base(title)
-            if same_title and norm(artist).split(" ")[0] in norm(a.get("artistName")):
+            first = norm(artist).split(" ")[0]
+            if same_title and first and first in norm(a.get("artistName")):
                 return res.get("id")
     return None
 
@@ -1427,7 +1429,7 @@ def defer_from_music_player(p):
         # The service's jump (Player.GoTo) is resolving this item: play the
         # song normally, whatever the music player is doing right now.
         home.clearProperty("applemusic.goto")
-        if note == "jumped:%s" % own_playlist_position():
+        if note.split(":")[1] == str(own_playlist_position()):
             return False
     if not forced_music_player():
         return False
@@ -1438,7 +1440,9 @@ def defer_from_music_player(p):
     # The jump waits for the clip to start (the service does it): jumping
     # straight away raced with Kodi finishing the Next press -- in a test
     # Kodi started the clip after the jump and the jump was lost.
-    home.setProperty("applemusic.goto", str(pos))
+    # With the time: a note older than a minute is left over from a stop and
+    # ignored by the service (see handover()).
+    home.setProperty("applemusic.goto", "%d:%d" % (pos, int(time.time())))
     li = xbmcgui.ListItem(p.get("name") or "Apple Music", path=SILENCE)
     li.getMusicInfoTag().setTitle(p.get("name") or "")
     kodiutils.log("Build %s: Kodi's music player was forced onto playlist item %d; "
@@ -1504,7 +1508,10 @@ def play_live(api, p):
     pp = json.loads(p.get("pp") or "{}")
     master, key_server = api.live_asset(pp)
     kodiutils.log("Live station %s: drm=%s" % (pp.get("id"), pp.get("hasDrm")))
+    # The last station's song must not show (or find lyrics) for this one.
+    xbmcgui.Window(10000).clearProperty("applemusic.live")
     if pp.get("hasDrm"):
+        xbmcgui.Window(10000).clearProperty("applemusic.broadcast")
         li = isa_item(proxy.live_master_url(master), proxy.live_license_url(key_server))
     else:
         # Broadcast stations (e.g. iHeart's, streamingKind 2) come without DRM
@@ -1637,6 +1644,7 @@ def router(paramstring):
             kodiutils.log("%s read during a music scan: nothing to import or open"
                           % (action or sys.argv[0]))
             li = xbmcgui.ListItem("Kodi is updating its music library - come back in a moment")
+            li.setProperty("IsPlayable", "false")
             xbmcplugin.addDirectoryItem(HANDLE, url(action="noop"), li, False)
             end()
         elif not action:
