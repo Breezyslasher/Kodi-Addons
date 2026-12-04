@@ -73,7 +73,9 @@
 		</control>
 		<!-- The lines around it: a pool the addon positions, each exactly as
 		     tall as its wrapped text, so one-line and long lyrics are spaced
-		     alike (a Kodi list gives every row one height). -->
+		     alike (a Kodi list gives every row one height). No <visible>
+		     here: a visibility condition in the skin file overrides
+		     setVisible() from the addon, which is what shows and hides them. -->
 		<control type="textbox" id="301">
 			<left>1140</left>
 			<top>0</top>
@@ -81,7 +83,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="302">
@@ -91,7 +92,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="303">
@@ -101,7 +101,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="304">
@@ -111,7 +110,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="305">
@@ -121,7 +119,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="306">
@@ -131,7 +128,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="307">
@@ -141,7 +137,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="308">
@@ -151,7 +146,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="309">
@@ -161,7 +155,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="310">
@@ -171,7 +164,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="311">
@@ -181,7 +173,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="312">
@@ -191,7 +182,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="313">
@@ -201,7 +191,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="314">
@@ -211,7 +200,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="315">
@@ -221,7 +209,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="316">
@@ -231,7 +218,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="317">
@@ -241,7 +227,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="318">
@@ -251,7 +236,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="319">
@@ -261,7 +245,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 		<control type="textbox" id="320">
@@ -271,7 +254,6 @@
 			<height>40</height>
 			<font>font27</font>
 			<textcolor>66FFFFFF</textcolor>
-			<visible>false</visible>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
 	</controls>
