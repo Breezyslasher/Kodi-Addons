@@ -9,7 +9,6 @@ timing when it has it, so the current line fills in as it is sung.
 
 import re
 import threading
-import time
 import xml.etree.ElementTree as ET
 
 try:
@@ -154,7 +153,6 @@ if xbmcgui is not None:
         # font37 on one line; font27 wrapped a 59-character line after 53.
         CUR_CHARS, CUR_LINE = 48, 52     # font37
         REST_CHARS, REST_LINE = 53, 40   # font27
-        IDLE = 4.0                       # seconds before browsing returns to the song
         GAP, CUR_GAP = 16, 34            # between lines / around the current one
         POOL = range(301, 321)
 
@@ -165,7 +163,8 @@ if xbmcgui is not None:
             self.player = xbmc.Player()
             self.running = True
             self.browse = 0              # lines browsed away from the song
-            self.last_key = 0.0
+            self.sung = 0
+            self.lock = threading.Lock()  # the follow thread and key presses both lay out
 
         @classmethod
         def create(cls, lines, loader=None):
@@ -184,14 +183,17 @@ if xbmcgui is not None:
             threading.Thread(target=self._follow, daemon=True).start()
 
         def _fill(self, lines):
-            self.lines = lines or []
-            self.synced = bool(self.lines) and all(l["start"] is not None for l in self.lines)
-            words = any(l["words"] for l in self.lines)
-            self.status.setLabel("Synced lyrics, word by word" if words else
-                                 "Synced lyrics" if self.synced else "Lyrics" if self.lines else "")
-            self.browse = 0
-            self.shown = None
-            self._layout(0, 0.0)
+            with self.lock:
+                self.lines = lines or []
+                self.synced = bool(self.lines) and all(l["start"] is not None for l in self.lines)
+                words = any(l["words"] for l in self.lines)
+                self.status.setLabel("Synced lyrics, word by word" if words else
+                                     "Synced lyrics" if self.synced else "Lyrics" if self.lines else "")
+                self.browse = 0
+                self.sung = 0
+                self.shown = None
+                self.shown_text = None
+                self._layout(0, 0.0)
 
         def _place(self, label, button, y, h, line):
             label.setPosition(1140, y)
@@ -257,10 +259,37 @@ if xbmcgui is not None:
             for c in [self.current] + self.pool + self.buttons:
                 c.setVisible(c in used)
 
+        def _show(self, now):
+            """Lay out the line in view (the sung line plus browsing), or
+            just refresh the word-by-word fill when it hasn't changed."""
+            with self.lock:
+                if not self.lines:
+                    if self.shown is None:
+                        self._layout(0, now)
+                        self.shown = 0
+                    return
+                idx = max(0, min(len(self.lines) - 1, self.sung + self.browse))
+                self.browse = idx - self.sung        # stop at the first and last line
+                self.view_idx = idx
+                if idx != self.shown:
+                    if self.shown is not None:
+                        # Slide the lyrics a line, like the old list's
+                        # scrolltime; alternating the value replays the
+                        # skin's conditional animation.
+                        self.moves += 1
+                        self.setProperty("move", ("d" if idx > self.shown else "u") + str(self.moves % 2 + 1))
+                    self._layout(idx, now if idx == self.sung else -1)
+                    self.shown = idx
+                    self.shown_text = None
+                elif self.synced and idx == self.sung and self.lines[idx]["words"]:
+                    text = karaoke(self.lines[idx], now)
+                    if text != self.shown_text:
+                        self.current.setLabel(text)
+                        self.shown_text = text
+
         def _follow(self):
             monitor = xbmc.Monitor()
             playing = None
-            shown_text = None
             while self.running and not monitor.abortRequested():
                 try:
                     if not self.player.isPlaying():
@@ -278,25 +307,12 @@ if xbmcgui is not None:
                     except Exception:
                         self._fill([])
                 sung = max(0, current_index(self.lines, now)) if self.synced else 0
-                if self.browse and self.synced and time.time() - self.last_key > self.IDLE:
-                    self.browse = 0          # idle: back to following the song
-                idx = max(0, min(len(self.lines) - 1, sung + self.browse)) if self.lines else 0
-                self.view_idx = idx
-                if idx != self.shown:
-                    if self.shown is not None:
-                        # Slide the lyrics a line, like a Kodi list's
-                        # scrolltime; alternating the value replays the
-                        # skin's conditional animation.
-                        self.moves += 1
-                        self.setProperty("move", ("d" if idx > self.shown else "u") + str(self.moves % 2 + 1))
-                    self._layout(idx, now if idx == sung else -1)
-                    self.shown = idx
-                    shown_text = None
-                elif self.synced and self.lines and idx == sung and self.lines[idx]["words"]:
-                    text = karaoke(self.lines[idx], now)
-                    if text != shown_text:
-                        self.current.setLabel(text)
-                        shown_text = text
+                if sung != self.sung:
+                    # A new line is sung: back to the song, as the old
+                    # list's selectItem did (browsing stays put until then).
+                    self.sung = sung
+                    self.browse = 0
+                self._show(now)
                 monitor.waitForAbort(0.1)
             self.running = False
             self.close()
@@ -310,9 +326,13 @@ if xbmcgui is not None:
                 xbmc.executebuiltin(PASS[aid])
             elif aid in (3, 4, 104, 105) and self.lines:      # up / down, mouse wheel: browse
                 self.browse += 1 if aid in (4, 105) else -1
-                self.last_key = time.time()
                 if aid in (3, 4):
                     self.setFocusId(400)      # select then plays the line in view
+                try:
+                    now = self.player.getTime()
+                except Exception:
+                    now = 0.0
+                self._show(now)               # straight away, as a list moves
 
         def onClick(self, control_id):
             """A click on a line (or select on the focused one) plays from it."""
