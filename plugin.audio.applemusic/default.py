@@ -403,10 +403,14 @@ def ensure_widevine():
     home = xbmcgui.Window(10000)
     if home.getProperty("applemusic.widevine_ok") == "1":
         return
+    # Marked before the check, not after: when the check took over 5 s Kodi
+    # killed the plugin mid-check, so it never got marked and every song
+    # in the queue repeated it and was skipped (seen in a test log).
+    home.setProperty("applemusic.widevine_ok", "1")
     try:
         import inputstreamhelper
-        if inputstreamhelper.Helper("hls", drm="com.widevine.alpha").check_inputstream():
-            home.setProperty("applemusic.widevine_ok", "1")
+        if not inputstreamhelper.Helper("hls", drm="com.widevine.alpha").check_inputstream():
+            kodiutils.log_error("inputstreamhelper reports Widevine is not ready")
     except ImportError:
         pass
     except Exception as exc:
@@ -477,7 +481,11 @@ def sign_out():
     xbmc.executebuiltin("Container.Refresh")
 
 
-QUALITY = {1: "alac", 2: "ec-3"}   # setting audio_quality: 0 AAC 256, 1 lossless, 2 Dolby Atmos
+# setting audio_quality: 0 AAC 256, 1 Dolby Atmos. Lossless (ALAC) is not
+# offered: InputStream Adaptive has no ALAC codec (absent from its audio
+# codec lists in Omega, Piers and master), so it rejects the variant
+# ("Cannot add EXT-X-STREAM-INF variant due to unhandled data").
+QUALITY = {1: "ec-3"}
 
 
 def full_track(api, item_id, catalog_id, lib):

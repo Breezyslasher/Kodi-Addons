@@ -8,7 +8,7 @@
     </category>
     <category label="30010">
         <setting id="full_tracks" type="bool" label="30011" default="true" />
-        <setting id="audio_quality" type="enum" label="30014" lvalues="30015|30016|30017" default="0" />
+        <setting id="audio_quality" type="enum" label="30014" lvalues="30015|30017" default="0" />
         <setting id="preview_fallback" type="bool" label="30012" default="true" />
         <setting id="report_plays" type="bool" label="30013" default="true" />
         <setting id="lyrics" type="bool" label="30020" default="true" />
