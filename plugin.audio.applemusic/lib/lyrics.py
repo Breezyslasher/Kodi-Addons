@@ -9,6 +9,7 @@ timing when it has it, so the current line fills in as it is sung.
 
 import re
 import threading
+import time
 import xml.etree.ElementTree as ET
 
 try:
@@ -149,8 +150,11 @@ if xbmcgui is not None:
 
         TOP, BOTTOM = 215, 1060          # the lyric column (1080 units)
         ANCHOR = 600                     # centre of the current line
-        CUR_CHARS, CUR_LINE = 38, 52     # font37
-        REST_CHARS, REST_LINE = 56, 40   # font27
+        # Characters per line, from screenshots: a 48-character line fits
+        # font37 on one line; font27 wrapped a 59-character line after 53.
+        CUR_CHARS, CUR_LINE = 48, 52     # font37
+        REST_CHARS, REST_LINE = 53, 40   # font27
+        IDLE = 4.0                       # seconds before browsing returns to the song
         GAP, CUR_GAP = 16, 34            # between lines / around the current one
         POOL = range(301, 321)
 
@@ -160,6 +164,8 @@ if xbmcgui is not None:
             self.loader = kwargs.get("loader")
             self.player = xbmc.Player()
             self.running = True
+            self.browse = 0              # lines browsed away from the song
+            self.last_key = 0.0
 
         @classmethod
         def create(cls, lines, loader=None):
@@ -179,7 +185,7 @@ if xbmcgui is not None:
             words = any(l["words"] for l in self.lines)
             self.status.setLabel("Synced lyrics, word by word" if words else
                                  "Synced lyrics" if self.synced else "Lyrics" if self.lines else "")
-            self.offset = 0
+            self.browse = 0
             self.shown = None
             self._layout(0, 0.0)
 
@@ -189,7 +195,7 @@ if xbmcgui is not None:
             for c in [self.current] + self.pool:
                 c.setVisible(False)
             if not self.lines:
-                self.current.setText("No lyrics for this song")
+                self.current.setLabel("No lyrics for this song")
                 self.current.setPosition(1140, self.ANCHOR - self.CUR_LINE // 2)
                 self.current.setHeight(self.CUR_LINE + 8)
                 self.current.setVisible(True)
@@ -200,7 +206,7 @@ if xbmcgui is not None:
             top = self.ANCHOR - h // 2
             self.current.setPosition(1140, top)
             self.current.setHeight(h + 8)
-            self.current.setText(karaoke(cur, now) if self.synced else cur["text"])
+            self.current.setLabel(karaoke(cur, now) if self.synced and now >= 0 else cur["text"])
             free = list(self.pool)
             # Lines already sung, upward from the current one
             y = top - self.CUR_GAP
@@ -212,7 +218,7 @@ if xbmcgui is not None:
                 c = free.pop()
                 c.setPosition(1140, y - lh)
                 c.setHeight(lh + 6)
-                c.setText(self.lines[i]["text"])
+                c.setLabel(self.lines[i]["text"])
                 y -= lh + self.GAP
                 i -= 1
             # Lines to come, downward
@@ -225,7 +231,7 @@ if xbmcgui is not None:
                 c = free.pop()
                 c.setPosition(1140, y)
                 c.setHeight(lh + 6)
-                c.setText(self.lines[i]["text"])
+                c.setLabel(self.lines[i]["text"])
                 y += lh + self.GAP
                 i += 1
             for c in [self.current] + [p for p in self.pool if p not in free]:
@@ -251,15 +257,19 @@ if xbmcgui is not None:
                         self._fill(self.loader() if self.loader else [])
                     except Exception:
                         self._fill([])
-                idx = max(0, current_index(self.lines, now)) if self.synced else self.offset
+                sung = max(0, current_index(self.lines, now)) if self.synced else 0
+                if self.browse and self.synced and time.time() - self.last_key > self.IDLE:
+                    self.browse = 0          # idle: back to following the song
+                idx = max(0, min(len(self.lines) - 1, sung + self.browse)) if self.lines else 0
+                self.view_idx = idx
                 if idx != self.shown:
-                    self._layout(idx, now)
+                    self._layout(idx, now if idx == sung else -1)
                     self.shown = idx
                     shown_text = None
-                elif self.synced and self.lines and self.lines[idx]["words"]:
+                elif self.synced and self.lines and idx == sung and self.lines[idx]["words"]:
                     text = karaoke(self.lines[idx], now)
                     if text != shown_text:
-                        self.current.setText(text)
+                        self.current.setLabel(text)
                         shown_text = text
                 monitor.waitForAbort(0.1)
             self.running = False
@@ -272,5 +282,11 @@ if xbmcgui is not None:
                 self.close()
             elif aid in PASS:
                 xbmc.executebuiltin(PASS[aid])
-            elif not self.synced and aid in (3, 4):           # up / down scroll unsynced lyrics
-                self.offset = max(0, min(len(self.lines) - 1, self.offset + (1 if aid == 4 else -1)))
+            elif aid in (3, 4) and self.lines:                # up / down browse the lyrics
+                self.browse += 1 if aid == 4 else -1
+                self.last_key = time.time()
+            elif aid == 7 and self.synced and self.browse:    # select: play from the browsed line
+                start = self.lines[getattr(self, "view_idx", 0)]["start"]
+                if start is not None:
+                    self.player.seekTime(max(0.0, start - 0.05))
+                self.browse = 0

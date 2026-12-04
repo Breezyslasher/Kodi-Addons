@@ -61,13 +61,18 @@
 			<font>font12</font>
 			<textcolor>80FFFFFF</textcolor>
 		</control>
-		<!-- The line being sung, placed and sized by the addon. -->
-		<control type="textbox" id="300">
+		<!-- The line being sung, placed and sized by the addon. Labels, not
+		     textboxes: outside a list a label wraps (wrapmultiline) and can be
+		     centred vertically, so if the wrap estimate is a line out the spare
+		     space is split evenly above and below instead of left as a gap. -->
+		<control type="label" id="300">
 			<left>1140</left>
 			<top>540</top>
 			<width>730</width>
 			<height>60</height>
 			<font>font37</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>FFFFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
@@ -76,183 +81,223 @@
 		     alike (a Kodi list gives every row one height). No <visible>
 		     here: a visibility condition in the skin file overrides
 		     setVisible() from the addon, which is what shows and hides them. -->
-		<control type="textbox" id="301">
+		<control type="label" id="301">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="302">
+		<control type="label" id="302">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="303">
+		<control type="label" id="303">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="304">
+		<control type="label" id="304">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="305">
+		<control type="label" id="305">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="306">
+		<control type="label" id="306">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="307">
+		<control type="label" id="307">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="308">
+		<control type="label" id="308">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="309">
+		<control type="label" id="309">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="310">
+		<control type="label" id="310">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="311">
+		<control type="label" id="311">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="312">
+		<control type="label" id="312">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="313">
+		<control type="label" id="313">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="314">
+		<control type="label" id="314">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="315">
+		<control type="label" id="315">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="316">
+		<control type="label" id="316">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="317">
+		<control type="label" id="317">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="318">
+		<control type="label" id="318">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="319">
+		<control type="label" id="319">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
-		<control type="textbox" id="320">
+		<control type="label" id="320">
 			<left>1140</left>
 			<top>0</top>
 			<width>730</width>
 			<height>40</height>
 			<font>font27</font>
+			<wrapmultiline>true</wrapmultiline>
+			<aligny>center</aligny>
 			<textcolor>66FFFFFF</textcolor>
 			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
 		</control>
