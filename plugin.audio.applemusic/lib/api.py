@@ -252,23 +252,41 @@ class Api:
             return self.get(url, params, user)
 
     def get_all_parallel(self, path, params=None, user=False, pages=100, workers=8):
-        """get_all, with the pages after the first fetched `workers` at a
-        time. Apple pages a large library 25 at a time whatever limit is
-        asked for (1539 songs came in 59 pages, ~0.45 s each, one after
-        another: 26 s in a test), and its next links differ only in
-        offset=, so they can be requested together. Order is kept; a page
-        that fails twice ends the list there, keeping what came before."""
+        """get_all, with the later pages fetched `workers` at a time.
+
+        Apple's next links differ only in offset=, but the first page and
+        the rest are different sizes: asked for 100, the first page has 100
+        and its next link says offset=100, while the next link drops the
+        limit, so later pages have 25 (1539 songs took 59 pages, ~0.45 s
+        each, one after another: 26 s in a test). Stepping by the first
+        jump skipped 75 songs a page (475 of 1539 in a test). So page 2 is
+        fetched first, with the limit put back, and the step is taken from
+        it. Order is kept; a page that fails twice ends the list there,
+        keeping what came before."""
+        started = time.time()
         first = self._get_retry(path, params, user)
         out = list(first.get("data", []))
         nxt = first.get("next") or ""
         m = re.search(r"([?&]offset=)(\d+)", nxt)
         if not m or not out:
             return out if not nxt else out + self._follow(first, path, user, pages)
-        step = int(m.group(2))
+        limit = (params or {}).get("limit")
+        if limit and "limit=" not in nxt:
+            nxt += "&limit=%s" % limit
+            m = re.search(r"([?&]offset=)(\d+)", nxt)
         template = nxt[:m.start(2)] + "%d" + nxt[m.end(2):]
+        second_at = int(m.group(2))
+        second = self._page(template % second_at, user)
+        page = 2
+        if second is None:
+            kodiutils.log_error("%s: page 2 failed twice; keeping the %d item(s) fetched" % (path.split("?")[0], len(out)))
+            return out
+        out.extend(second.get("data", []))
+        m2 = re.search(r"[?&]offset=(\d+)", second.get("next") or "")
+        step = int(m2.group(1)) - second_at if m2 else 0
         total = (first.get("meta") or {}).get("total")
-        start, page, done = step, 1, False
-        started = time.time()
+        done = not m2 or step <= 0 or not second.get("data")
+        start = second_at + step
         with ThreadPoolExecutor(max_workers=workers) as pool:
             while not done and page < pages:
                 offsets = [start + i * step for i in range(workers)
@@ -288,8 +306,8 @@ class Api:
                         done = True
                         break
                 start += len(offsets) * step
-        kodiutils.log("%s: %d item(s) over %d page(s) in %.1f s" % (path.split("?")[0], len(out), page,
-                                                                   time.time() - started))
+        kodiutils.log("%s: %d item(s) over %d page(s) of %s in %.1f s" % (
+            path.split("?")[0], len(out), page, step or "?", time.time() - started))
         return out
 
     def _page(self, url, user):
@@ -314,7 +332,7 @@ class Api:
     LIBRARY_CACHE_SECS = 600
 
     def library_cached(self, kind):
-        name = "library_%s.json" % re.sub(r"[^a-z-]", "", kind)
+        name = "library2_%s.json" % re.sub(r"[^a-z-]", "", kind)
         cached = kodiutils.read_json(name) or {}
         if cached.get("items") is not None and time.time() - cached.get("time", 0) < self.LIBRARY_CACHE_SECS:
             kodiutils.log("Library %s from the cache (%d item(s), %d s old)"
@@ -327,7 +345,8 @@ class Api:
     @staticmethod
     def clear_library_cache():
         for kind in ("songs", "albums", "artists", "music-videos", "playlists"):
-            kodiutils.delete_file("library_%s.json" % kind)
+            kodiutils.delete_file("library2_%s.json" % kind)
+            kodiutils.delete_file("library_%s.json" % kind)   # build 51's, which could be short
 
     def storefront(self):
         if self._sf:
