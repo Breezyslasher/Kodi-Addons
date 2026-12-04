@@ -29,7 +29,10 @@ def handover():
         playing = xbmc.Player().getPlayingFile()
     except Exception:
         return False
-    if os.path.basename(playing) != "silence.wav":
+    if not _on_clip(playing, int(pos)):
+        if playing != _LAST_SEEN.get("file"):
+            _LAST_SEEN["file"] = playing
+            kodiutils.log("Hand-over to item %s waiting: playing %s" % (pos, playing[:120]))
         return False
     # Marks the jump, so the addon resolves the song normally rather than
     # treating the music player (playing the clip) as forcing it again.
@@ -42,6 +45,23 @@ def handover():
                                           "params": {"playerid": pid, "to": int(pos)}}))
     kodiutils.log("Handed playlist item %s from the music player to the video player: %s" % (pos, res))
     return True
+
+
+_LAST_SEEN = {}
+
+
+def _on_clip(playing, pos):
+    """Whether the music player is on the silent clip given for item pos.
+    After Next, Kodi reports the clip's own path. When a song ends and Kodi
+    moves on by itself, it queued the clip seconds earlier, and may report
+    the playlist entry's plugin:// path instead; then the playlist position
+    tells."""
+    if os.path.basename(playing) == "silence.wav":
+        return True
+    playlist = xbmc.PlayList(xbmc.PLAYLIST_MUSIC)
+    if playlist.getposition() != pos or pos >= playlist.size():
+        return False
+    return playing == playlist[pos].getPath()
 
 
 LYRICS_HANDLER = "lyricsview.handler"
@@ -144,6 +164,9 @@ class Reporter(xbmc.Player):
         self.end(None if not self.cur else (NATURAL_END if self.cur["pos"] >= self.cur["duration"] - 3 else PAUSED))
 
     def tick(self):
+        # In case Kodi moved onto the clip without a start callback (a song
+        # ending and the next starting gaplessly).
+        handover()
         if self.cur:
             try:
                 if self.isPlaying():
