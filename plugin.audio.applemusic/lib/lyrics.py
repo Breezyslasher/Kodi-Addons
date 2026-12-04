@@ -124,7 +124,7 @@ if xbmcgui is not None:
     PASS = {12: "PlayerControl(Play)", 14: "PlayerControl(Next)", 15: "PlayerControl(Previous)",
             13: "PlayerControl(Stop)", 77: "PlayerControl(Forward)", 78: "PlayerControl(Rewind)"}
 
-    LONG_LINE = 56
+    LONG_LINE = 36
 
     class LyricsDialog(xbmcgui.WindowXMLDialog):
         """Lyrics over Kodi's player, from the addon's skin file
@@ -158,9 +158,10 @@ if xbmcgui is not None:
             items = []
             for l in self.lines:
                 item = xbmcgui.ListItem(l["text"])
-                # About 60 characters of font37 fit the 730-wide column (measured on a
-                # screenshot: 40 characters took ~470px); a
-                # longer line gets the wrapping textbox when it is current.
+                # About 40 characters of font37 fit the 730-wide column (two
+                # screenshots: a 40-character line just fitted, a 54-character
+                # one was cut); past 36 the current line uses the wrapping
+                # textbox, leaving room for wide letters.
                 if len(l["text"]) > LONG_LINE:
                     item.setProperty("long", "1")
                 items.append(item)
