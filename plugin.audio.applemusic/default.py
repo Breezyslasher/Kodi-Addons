@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "74"
+BUILD = "75"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -312,9 +312,17 @@ def add_any(items):
     # favourites (a request per 100 items of each type, 8 at a time).
     if media_user_token() and items and "ratings" not in FAV_CTX:
         try:
-            FAV_CTX["ratings"] = Api().ratings(
-                [r for r in items if str(r.get("type", "")).replace("library-", "") in
-                 ("songs", "albums", "playlists", "music-videos", "artists")])
+            # Asked by catalogue id, also for library items (their catalogue
+            # id from playParams): /v1/me/library with library ids answered
+            # with no items, and the web player only asks the catalogue.
+            owners = {}
+            for r in items:
+                ckind, cid = catalog_ref(r)
+                if cid and ckind in ("songs", "albums", "playlists", "music-videos", "artists"):
+                    owners.setdefault((ckind, cid), []).append(r.get("id"))
+            states = Api().ratings([{"type": k, "id": i} for k, i in owners])
+            FAV_CTX["ratings"] = {rid: states[i] for (k, i), rids in owners.items() if i in states
+                                  for rid in rids}
         except Exception as exc:
             kodiutils.log_error("Favourite states failed: %s" % exc)
     if media_user_token():
