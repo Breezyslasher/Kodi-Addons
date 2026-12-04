@@ -236,6 +236,32 @@
         ]
       },
       "note": "Widevine licence endpoint: answers a JSON status (a refusal without a user token)."
+    },
+    {
+      "id": "favorites_route",
+      "url": "https://amp-api.music.apple.com/v1/me/favorites?ids[songs]={song}",
+      "headers": {
+        "Authorization": "Bearer {bearer}",
+        "Origin": "https://music.apple.com"
+      },
+      "expect": {
+        "status": 403
+      },
+      "report_only": true,
+      "note": "Favourites (web player's UpdateFavoritesIntent). Without a user token a signed-in route should refuse; a 404 would mean it moved."
+    },
+    {
+      "id": "pins_route",
+      "url": "https://amp-api.music.apple.com/v1/me/library/pins?meta=libraryPin&limit=25",
+      "headers": {
+        "Authorization": "Bearer {bearer}",
+        "Origin": "https://music.apple.com"
+      },
+      "expect": {
+        "status": 403
+      },
+      "report_only": true,
+      "note": "Library pins (web player's libraryPinsAPI). Without a user token a signed-in route should refuse; a 404 would mean it moved."
     }
   ]
 }

@@ -499,6 +499,97 @@ class Api:
     # "Invalid Path Value"); the web player reads the TTML from
     # attributes.ttml of the returned lyrics resource.
 
+    # -- web player only: social extras --------------------------------------
+    # From music.apple.com's bundle (BlockRequestIntent, UnblockRequestIntent,
+    # CancelFollowRequestIntent, removeRecommendedFriendIntent). The bundle
+    # has no call that lists blocked profiles or sent requests; those lists
+    # are read as profile relationships, and logged if Apple refuses them.
+
+    def block(self, profile_id, on=True):
+        return self.send("POST" if on else "DELETE", "/v1/me/social/profile/blocked-profiles",
+                         body={"data": [{"id": profile_id, "type": "social-profiles"}]})
+
+    def cancel_request(self, profile_id):
+        return self.send("DELETE", "/v1/me/social/profile/pending-followees",
+                         body={"data": [{"id": profile_id, "type": "social-profiles"}]})
+
+    def dismiss_suggested_friend(self, profile_id):
+        return self.send("DELETE", "/v1/social/recommended-friends",
+                         body={"ids": {"socialProfiles": [profile_id]}})
+
+    def my_profile_lists(self, keys):
+        """Relationships the bundle never requests (blocked-profiles,
+        pending-followees): asked for one at a time, None if refused."""
+        out = {}
+        for key in keys:
+            try:
+                d = self.get("/v1/me/social/profile", {"include": key}, user=True)
+                prof = (d.get("data") or [{}])[0]
+                rel = (prof.get("relationships") or {}).get(key)
+                out[key] = None if rel is None else rel.get("data", [])
+                kodiutils.log("Profile relationship %s: %s" % (
+                    key, "absent" if rel is None else "%d item(s)" % len(out[key])))
+            except AppleMusicError as exc:
+                kodiutils.log_error("Profile relationship %s refused: %s" % (key, exc))
+                out[key] = None
+        return out
+
+    def suggested_friends(self):
+        """Social profiles in your recommendations (the web player shows
+        them as the recommended-friends shelf)."""
+        people = []
+        for rec in self.recommendations():
+            for res in ((rec.get("relationships") or {}).get("contents") or {}).get("data", []):
+                if res.get("type") == "social-profiles" and res not in people:
+                    people.append(res)
+        return people
+
+    # -- web player only: favourites, pins, playlist suggestions --------------
+
+    def favorite(self, kind, item_id, on=True):
+        """UpdateFavoritesIntent: POST adds, DELETE removes, ids[<type>]."""
+        return self.send("POST" if on else "DELETE", "/v1/me/favorites",
+                         params={"ids[%s]" % kind: item_id})
+
+    def pins(self):
+        """The library's pinned items, with the web player's parameters
+        (libraryPinsAPI)."""
+        d = self.get("/v1/me/library/pins", {
+            "meta": "libraryPin", "limit": 25,
+            "include[library-songs]": "albums,playlists,artists",
+            "include[library-music-videos]": "albums,playlists,artists",
+            "include[library-artists]": "catalog", "fields[artists]": "artwork"}, user=True)
+        return d.get("data", [])
+
+    def pin(self, library_id, on=True):
+        return self.send("POST" if on else "DELETE", "/v1/me/library/pins/%s" % library_id)
+
+    def pin_move(self, library_id, after=None):
+        """Place a pin after another pin's id, or first ("top")."""
+        return self.send("POST", "/v1/me/library/pins/%s" % library_id, params={"after": after or "top"})
+
+    def playlist_suggestions(self, library_playlist_id):
+        """Songs Apple suggests for a library playlist: the web player's POST
+        to recommendations/suggested with the playlist as target content."""
+        d = self.send("POST", "/v1/me/recommendations/suggested", params={
+            "platform": "web", "omit[resource]": "autos", "contexts": "playlist-suggested-songs",
+            "include[songs]": "artists", "types": "songs", "meta": "source", "limit": "20"},
+            body={"targetContent": {"id": library_playlist_id, "type": "library-playlists"}})
+        songs = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                if node.get("type") == "songs" and node.get("attributes") and node not in songs:
+                    songs.append(node)
+                for v in node.values():
+                    walk(v)
+            elif isinstance(node, list):
+                for v in node:
+                    walk(v)
+        walk(d)
+        kodiutils.log("Playlist suggestions: top-level keys %s, %d song(s)" % (sorted(d), len(songs)))
+        return songs
+
     def lyrics_ttml(self, catalog_id, syllable=False):
         """The song's TTML. syllable=True asks for the word-timed file (the
         "syllable-lyrics" relationship, which exists alongside "lyrics")."""

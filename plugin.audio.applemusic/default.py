@@ -50,6 +50,19 @@ def is_library(res):
 
 
 PLAYLIST_CTX = {}   # set while listing a library playlist's tracks
+PIN_CTX = {}        # set while listing the library's pins: {"ids": [...]}
+SUGGEST_CTX = {}    # set while listing a playlist's suggested songs
+
+
+def catalog_ref(res):
+    """(catalogue type, catalogue id) of a catalogue or library item, for
+    calls that take catalogue ids (favourites)."""
+    kind = res.get("type", "")
+    if kind.startswith("library-"):
+        pp = (res.get("attributes") or {}).get("playParams") or {}
+        cid = pp.get("catalogId") or (pp.get("id") if not str(pp.get("id", "")).startswith(("i.", "l.", "p.", "r.")) else "")
+        return kind[len("library-"):], cid
+    return kind, res.get("id", "")
 
 
 def edit_menu(res):
@@ -77,9 +90,26 @@ def edit_menu(res):
     elif base_kind in ("songs", "albums", "playlists", "music-videos"):
         items.append(("Add to library", "RunPlugin(%s)" % url(
             action="libadd", kind=base_kind, id=res.get("id", ""), name=name)))
+    if SUGGEST_CTX.get("id") and base_kind == "songs":
+        items.insert(0, ("Add to this playlist", "RunPlugin(%s)" % url(
+            action="pladdto", pl=SUGGEST_CTX["id"], type=kind, id=res.get("id", ""), name=name)))
     if base_kind in ("songs", "music-videos"):
         items.append(("Add to playlist", "RunPlugin(%s)" % url(
             action="pladd", type=kind, id=res.get("id", ""), name=name)))
+    # Favourites (the star in Apple's current apps; also adds to the library)
+    ckind, cid = catalog_ref(res)
+    if cid and ckind in ("songs", "albums", "playlists", "music-videos", "artists"):
+        items.append(("Favourite", "RunPlugin(%s)" % url(action="fav", kind=ckind, id=cid, on=1, name=name)))
+        items.append(("Remove from favourites", "RunPlugin(%s)" % url(action="fav", kind=ckind, id=cid, on=0, name=name)))
+    # Pins sit at the top of the library and take library ids.
+    lib_id = res.get("id", "") if lib else (in_lib[0].get("id") if in_lib else "")
+    if lib_id and base_kind in ("songs", "albums", "playlists", "music-videos", "artists"):
+        if PIN_CTX.get("ids") is not None and lib_id in PIN_CTX["ids"]:
+            items.append(("Unpin", "RunPlugin(%s)" % url(action="pin", id=lib_id, on=0, name=name)))
+            items.append(("Move pin up", "RunPlugin(%s)" % url(action="pinmove", id=lib_id, delta=-1)))
+            items.append(("Move pin down", "RunPlugin(%s)" % url(action="pinmove", id=lib_id, delta=1)))
+        else:
+            items.append(("Pin in library", "RunPlugin(%s)" % url(action="pin", id=lib_id, on=1, name=name)))
     if PLAYLIST_CTX.get("id") and lib and base_kind in ("songs", "music-videos"):
         items.append(("Move up in playlist", "RunPlugin(%s)" % url(
             action="plmove", pl=PLAYLIST_CTX["id"], id=res.get("id", ""), delta=-1)))
@@ -204,7 +234,11 @@ def add_container(res):
             ("Follow", "RunPlugin(%s)" % url(action="follow", id=res["id"], on=1)),
             ("Unfollow", "RunPlugin(%s)" % url(action="follow", id=res["id"], on=0)),
             ("Accept follow request", "RunPlugin(%s)" % url(action="answer", id=res["id"], accept=1)),
-            ("Decline follow request", "RunPlugin(%s)" % url(action="answer", id=res["id"], accept=0))],
+            ("Decline follow request", "RunPlugin(%s)" % url(action="answer", id=res["id"], accept=0)),
+            ("Cancel my follow request", "RunPlugin(%s)" % url(action="cancelreq", id=res["id"])),
+            ("Not interested (hide suggestion)", "RunPlugin(%s)" % url(action="dismissfriend", id=res["id"])),
+            ("Block", "RunPlugin(%s)" % url(action="block", id=res["id"], on=1)),
+            ("Unblock", "RunPlugin(%s)" % url(action="block", id=res["id"], on=0))],
             action="profile", id=res["id"])
     elif kind in ("apple-curators", "curators"):
         folder(label, art(a), action="curator", kind=kind, id=res["id"])
@@ -376,6 +410,7 @@ def radio(api, kind=None, genre=None):
 
 def library(api, kind=None):
     if not kind:
+        folder("Pinned", action="pins")
         folder("Playlists", action="library", kind="playlists")
         folder("Albums", action="library", kind="albums")
         folder("Artists", action="library", kind="artists")
@@ -514,17 +549,26 @@ def sign_out():
     xbmc.executebuiltin("Container.Refresh")
 
 
-# setting audio_quality: 0 AAC 256, 1 Dolby Atmos. Lossless (ALAC) is not
-# offered: InputStream Adaptive has no ALAC codec (absent from its audio
-# codec lists in Omega, Piers and master), so it rejects the variant
-# ("Cannot add EXT-X-STREAM-INF variant due to unhandled data").
-QUALITY = {1: "ec-3"}
+# setting audio_quality: 0 AAC 256, 1 Dolby Atmos, 2 Lossless (ALAC).
+QUALITY = {1: "ec-3", 2: "alac"}
+
+# Lossless is built but switched off: InputStream Adaptive has no ALAC codec
+# (absent from its audio codec lists in Omega, Piers and master), so it
+# rejects the variant ("Cannot add EXT-X-STREAM-INF variant due to unhandled
+# data"). If a future ISA adds ALAC: set this True (or make it check the ISA
+# version), add "Lossless" (string 30016) to audio_quality's lvalues in
+# resources/settings.xml, and test. enhanced_variant() already picks the
+# best alac variant and checks it carries a Widevine key.
+LOSSLESS_SUPPORTED = False
 
 
 def full_track(api, item_id, catalog_id, lib):
     use_lib = lib and not catalog_id
     adam = item_id if use_lib else catalog_id
     want = QUALITY.get(kodiutils.get_setting_int("audio_quality", 0))
+    if want == "alac" and not LOSSLESS_SUPPORTED:
+        kodiutils.log("Lossless is not supported by InputStream Adaptive yet; playing AAC")
+        want = None
     if want and catalog_id:
         try:
             found = api.enhanced_variant(catalog_id, want)
@@ -568,6 +612,8 @@ def social(api, section=None, profile_id=None):
             folder("%s (%d)" % (label, n), action="profile" if profile_id else "social",
                    id=profile_id or "", section=key)
         if not profile_id:
+            folder("People you might know", action="suggestedfriends")
+            folder("Blocked and sent requests", action="socialextra")
             folder("Find someone by handle", action="findprofile")
         return end()
     add_any((rels.get(section) or {}).get("data", []))
@@ -711,6 +757,85 @@ def kodi_library_sync():
     req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
            "params": {"directory": LIBRARY_SOURCE, "showdialogs": True}}
     kodiutils.log("Kodi library sync: %s" % xbmc.executeJSONRPC(json.dumps(req)))
+
+
+def favourite(api, p):
+    on = p.get("on") == "1"
+    api.favorite(p["kind"], p["id"], on)
+    kodiutils.notify(("Favourited: %s" if on else "Removed from favourites: %s") % p.get("name", ""))
+
+
+def pins(api):
+    items = api.pins()
+    PIN_CTX["ids"] = [r.get("id") for r in items]
+    if not items:
+        kodiutils.notify("Nothing pinned. Use \"Pin in library\" on a library item.")
+    add_any(items)
+    end("albums")
+
+
+def pin(api, p):
+    on = p.get("on") == "1"
+    api.pin(p["id"], on)
+    kodiutils.notify(("Pinned: %s" if on else "Unpinned: %s") % p.get("name", ""))
+    xbmc.executebuiltin("Container.Refresh")
+
+
+def pin_move(api, p):
+    """The web player moves a pin by placing it after another pin (or at the
+    top), so up is "after the one two above" and down "after the next"."""
+    ids = [r.get("id") for r in api.pins()]
+    if p["id"] not in ids:
+        return kodiutils.notify("Pin not found")
+    i = ids.index(p["id"])
+    j = i + int(p.get("delta", "0"))
+    if j < 0 or j >= len(ids) or j == i:
+        return
+    rest = [x for x in ids if x != p["id"]]
+    after = rest[j - 1] if j > 0 else None
+    api.pin_move(p["id"], after)
+    xbmc.executebuiltin("Container.Refresh")
+
+
+def playlist_suggestions(api, playlist_id):
+    SUGGEST_CTX["id"] = playlist_id
+    songs = api.playlist_suggestions(playlist_id)
+    if not songs:
+        kodiutils.notify("No suggestions for this playlist")
+    add_any(songs)
+    end("songs")
+
+
+def playlist_add_to(api, p):
+    api.playlist_add(p["pl"], [{"id": p["id"], "type": p["type"]}])
+    kodiutils.notify("Added to the playlist: %s" % p.get("name", ""))
+
+
+def suggested_friends(api):
+    people = api.suggested_friends()
+    if not people:
+        kodiutils.notify("Apple has no suggestions right now")
+    add_any(people)
+    end()
+
+
+def social_extra(api, section=None):
+    """Blocked profiles and follow requests you sent. The web player never
+    lists these, so they are asked for as profile relationships; if Apple
+    refuses, that is said rather than showing an empty list as fact."""
+    keys = (("Blocked", "blocked-profiles"), ("Follow requests you sent", "pending-followees"))
+    if not section:
+        found = api.my_profile_lists([k for _, k in keys])
+        for label, key in keys:
+            n = found.get(key)
+            folder("%s (%s)" % (label, "unavailable" if n is None else len(n)), action="socialextra", section=key)
+        return end()
+    items = api.my_profile_lists([section]).get(section)
+    if items is None:
+        kodiutils.notify("Apple doesn't list these for the web player")
+        items = []
+    add_any(items)
+    end()
 
 
 def rate(api, p):
@@ -1074,6 +1199,34 @@ def router(paramstring):
             suggest(api, p["term"])
         elif action == "rate":
             rate(api, p)
+        elif action == "fav":
+            favourite(api, p)
+        elif action == "pins":
+            pins(api)
+        elif action == "pin":
+            pin(api, p)
+        elif action == "pinmove":
+            pin_move(api, p)
+        elif action == "plsuggest":
+            playlist_suggestions(api, p["id"])
+        elif action == "pladdto":
+            playlist_add_to(api, p)
+        elif action == "suggestedfriends":
+            suggested_friends(api)
+        elif action == "socialextra":
+            social_extra(api, p.get("section"))
+        elif action == "block":
+            api.block(p["id"], p.get("on") == "1")
+            kodiutils.notify("Blocked" if p.get("on") == "1" else "Unblocked")
+            xbmc.executebuiltin("Container.Refresh")
+        elif action == "cancelreq":
+            api.cancel_request(p["id"])
+            kodiutils.notify("Follow request cancelled")
+            xbmc.executebuiltin("Container.Refresh")
+        elif action == "dismissfriend":
+            api.dismiss_suggested_friend(p["id"])
+            kodiutils.notify("Suggestion hidden")
+            xbmc.executebuiltin("Container.Refresh")
         elif action == "pledit":
             playlist_edit(api, p)
         elif action == "plmove":
@@ -1081,6 +1234,7 @@ def router(paramstring):
         elif action == "playlist":
             if p.get("lib") == "1":
                 PLAYLIST_CTX["id"] = p["id"]
+                folder("Suggested songs", action="plsuggest", id=p["id"])
             else:
                 try:
                     cur = api.playlist_curator(p["id"])
@@ -1117,7 +1271,8 @@ def router(paramstring):
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
         if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove", "signin", "signout", "lyrics",
-                      "follow", "answer", "share", "credits", "schedule", "songartist", "kodisync"):
+                      "follow", "answer", "share", "credits", "schedule", "songartist", "kodisync",
+                      "fav", "pin", "pinmove", "pladdto", "block", "cancelreq", "dismissfriend"):
             pass
         elif action not in ("play", "station", "live", "video"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
