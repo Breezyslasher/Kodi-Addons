@@ -206,7 +206,8 @@ def emsg_metadata(data):
     if not found.get("TIT2"):
         return None
     return {"title": found.get("TIT2", ""), "artist": found.get("TPE1", ""),
-            "album": found.get("TALB", ""), "art": found.get("WXXX", "")}
+            "album": found.get("TALB", ""), "art": found.get("WXXX", ""),
+            "frames": {k: v[:80] for k, v in found.items()}}
 
 
 _NOW = {}
@@ -219,9 +220,16 @@ def now_playing(meta):
         return
     _NOW["key"] = key
     kodiutils.log("Live now playing: %s - %s" % (meta["artist"], meta["title"]))
+    # Every tag the station sends: if one carries a song id or timing,
+    # live lyrics could be matched or synced from it.
+    kodiutils.log("Live ID3 frames: %s" % meta.get("frames"))
     try:
+        import json
         import xbmc
         import xbmcgui
+        # For the lyrics (default.py's live lyrics read it).
+        xbmcgui.Window(10000).setProperty("applemusic.live", json.dumps(
+            {k: meta.get(k, "") for k in ("title", "artist", "album", "art")}))
         player = xbmc.Player()
         if not player.isPlaying():
             return

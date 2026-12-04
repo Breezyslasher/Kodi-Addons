@@ -207,19 +207,24 @@ def _log(msg):
         xbmc.log("[%s] %s" % (MODULE_ID, msg), xbmc.LOGINFO)
 
 
-def show(lines, loader=None, title=None, subtitle=None, follow=True, art=None):
+def show(lines, loader=None, title=None, subtitle=None, follow=True, art=None, watch=None):
     """Open the lyrics view; returns when it is closed. title / subtitle
     (and art, a thumbnail) replace the player's own title, artist and
     artwork in the header.
 
     follow=False is for an item that isn't playing: a scrollable lyrics
     sheet that ignores the player (no following, no click to play) and
-    stays open until Back; pass title/subtitle/art for its header."""
+    stays open until Back; pass title/subtitle/art for its header.
+
+    watch, a callable, replaces "the playing file changed" as the sign of
+    a new item, for streams whose address never changes (live radio):
+    when its value changes, loader is called; if loader returns
+    (lines, title, subtitle, art) the header changes too."""
     if not follow:
         lines = [dict(l, start=None, end=None, words=[]) for l in lines or []]
     view = LyricsDialog(SKIN_FILE, xbmcvfs.translatePath(xbmcaddon.Addon(MODULE_ID).getAddonInfo("path")),
                         "default", "1080i", lines=lines, loader=loader, title=title, subtitle=subtitle,
-                        follow=follow, art=art)
+                        follow=follow, art=art, watch=watch)
     view.doModal()
     del view
 
@@ -246,6 +251,7 @@ if xbmcgui is not None:
             self.subtitle = kwargs.get("subtitle")
             self.art = kwargs.get("art")
             self.follow = kwargs.get("follow", True)
+            self.watch = kwargs.get("watch")
             self.player = xbmc.Player()
             self.running = True
             self.last_user = 0.0         # when the lyrics were last scrolled by hand
@@ -287,6 +293,16 @@ if xbmcgui is not None:
             self.selected = None
             self.last_user = 0.0          # a new item starts by following
 
+        def _load(self):
+            """The loader's lines; a (lines, title, subtitle, art) tuple
+            also updates the header."""
+            got = self.loader() if self.loader else []
+            if isinstance(got, tuple):
+                got, title, subtitle, art = (list(got) + [None] * 4)[:4]
+                for key, value in (("title", title), ("subtitle", subtitle), ("art", art)):
+                    self.setProperty(key, value or "")
+            return got
+
         def _line_rows(self, idx):
             return [n for n, r in enumerate(self.rows) if r["line"] == idx]
 
@@ -298,7 +314,7 @@ if xbmcgui is not None:
                     if not self.player.isPlaying():
                         break
                     now = self.player.getTime()
-                    current = self.player.getPlayingFile()
+                    current = self.watch() if self.watch else self.player.getPlayingFile()
                 except Exception:
                     break
                 if playing is None:
@@ -306,7 +322,7 @@ if xbmcgui is not None:
                 elif current != playing:
                     playing = current
                     try:
-                        self._fill(self.loader() if self.loader else [])
+                        self._fill(self._load())
                     except Exception as exc:
                         _log("Loading the next item's lyrics failed: %s" % exc)
                         self._fill([])

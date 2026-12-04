@@ -86,6 +86,14 @@ class Reporter(xbmc.Player):
             return {"id": q["adam"], "lib": False, "video": True}
         return None
 
+    def _live(self):
+        """Live radio through this addon's proxy (its lyrics come from the
+        song on air)."""
+        try:
+            return self.getPlayingFile().startswith(proxy_mod.base() + "/live/")
+        except Exception:
+            return False
+
     def _send(self, start, cur, reason=None):
         try:
             ev = self.api.play_event(start, cur["id"], cur["lib"], cur["video"], cur["duration"],
@@ -106,7 +114,7 @@ class Reporter(xbmc.Player):
         if handover():
             return    # Kodi is between players now; the song's own start follows
         item = self._ours()
-        claim_lyrics(item and not item["video"])
+        claim_lyrics((item and not item["video"]) or self._live())
         if self.cur:
             self.end()
         if not self._enabled():

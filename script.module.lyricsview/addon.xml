@@ -16,6 +16,7 @@
 		<license>GPL-3.0-or-later</license>
 		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
 		<news>v1.0.1
+- watch= for streams whose address never changes (live radio): a new item is noticed when its value changes, and the loader can update the header
 - A static sheet (follow=False, with title, subtitle and artwork) for the lyrics of an item that isn't playing
 
 v1.0.0

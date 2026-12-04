@@ -29,7 +29,7 @@ lines = parse_lrc(lrc_text)          # or parse_ttml(ttml_text)
 show(lines)                          # returns when the viewer closes it
 ```
 
-`show(lines, loader=None, title=None, subtitle=None, follow=True, art=None)`:
+`show(lines, loader=None, title=None, subtitle=None, follow=True, art=None, watch=None)`:
 
 - `lines`: what `parse_lrc` / `parse_ttml` return, or your own list of
   `{"start": seconds, "end": seconds, "text": str, "words": [(start, end, text)]}`.
@@ -39,6 +39,9 @@ show(lines)                          # returns when the viewer closes it
   view is open; return the new item's lines (or `[]`).
 - `title`, `subtitle`, `art`: replace the player's title, artist and artwork
   in the header.
+- `watch`: a callable whose value changes when a new item starts, for streams
+  whose address never changes (live radio). The `loader` may then return
+  `(lines, title, subtitle, art)` to update the header as well.
 - `follow=False`: for an item that isn't playing. A scrollable lyrics sheet
   that ignores the player (no following, no click to play) and stays open
   until Back; give it `title`/`subtitle`/`art`.

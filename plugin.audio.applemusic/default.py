@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 from urllib.parse import parse_qsl, urlencode
 
@@ -22,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "57"
+BUILD = "58"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1063,11 +1064,69 @@ def _lyric_lines(api, catalog_id):
     return lyrics.parse(ttml) if ttml else []
 
 
+def _live_song():
+    """The song on air when live radio plays through the proxy (its ID3
+    tags: title, artist, album, artwork), else None."""
+    try:
+        if not xbmc.Player().getPlayingFile().startswith(proxy.base() + "/live/"):
+            return None
+        meta = json.loads(xbmcgui.Window(10000).getProperty("applemusic.live") or "{}")
+        return meta if meta.get("title") else None
+    except Exception:
+        return None
+
+
+def _match_song(api, title, artist):
+    """The catalogue song for a title and artist (live radio sends no song
+    id): the first search result whose name and artist match, else None."""
+    norm = lambda t: re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
+    base = lambda t: norm(re.sub(r"\s*[\(\[].*?[\)\]]", "", t or ""))
+    songs, _ = api.search_type("%s %s" % (artist, title), "songs")
+    for strict in (True, False):
+        for res in songs:
+            a = res.get("attributes") or {}
+            same_title = norm(a.get("name")) == norm(title) if strict else base(a.get("name")) == base(title)
+            if same_title and norm(artist).split(" ")[0] in norm(a.get("artistName")):
+                return res.get("id")
+    return None
+
+
+def _live_lyrics(api):
+    """(lines, title, subtitle, art) for the song on air: found by title
+    and artist, shown unsynced (live radio gives no position in the song)."""
+    meta = _live_song() or {}
+    title, artist = meta.get("title", ""), meta.get("artist", "")
+    art = (meta.get("art") or "").replace("{w}", "600").replace("{h}", "600").replace("{f}", "jpg")
+    subtitle = " · ".join(x for x in (artist, meta.get("album")) if x)
+    lines = []
+    if title:
+        try:
+            cid = _match_song(api, title, artist)
+            kodiutils.log("Live lyrics: %s - %s -> %s" % (artist, title, cid or "no catalogue match"))
+            ttml = api.lyrics_ttml(cid) if cid else None
+            lines = [dict(l, start=None, end=None, words=[]) for l in lyrics.parse(ttml)] if ttml else []
+        except Exception as exc:
+            kodiutils.log_error("Live lyrics failed: %s" % exc)
+    return lines, title or "Live radio", subtitle, art
+
+
+def show_live_lyrics(api):
+    """Lyrics for live radio: the song on air's lyrics as a sheet that
+    switches when the next song starts (Lyrics View's watch=)."""
+    def on_air():
+        meta = _live_song() or {}
+        return (meta.get("title"), meta.get("artist"))
+    lines, title, subtitle, art = _live_lyrics(api)
+    lyrics.show(lines, loader=lambda: _live_lyrics(api), title=title, subtitle=subtitle, art=art, watch=on_air)
+
+
 def show_lyrics(api, catalog_id, name=""):
     """The lyrics window over Kodi's player for the song that is playing
     (Apple's word-timed file when it has one); the text view for a song
     that is not playing."""
     playing_id, title, artist, thumb = _playing_song()
+    if not catalog_id and _live_song():
+        return show_live_lyrics(api)
     catalog_id = catalog_id or playing_id
     if not catalog_id or catalog_id.startswith("i."):
         return kodiutils.notify("No Apple Music song is playing")
