@@ -74,6 +74,9 @@ def broadcast_fields(title):
     return dict(re.findall(r'(\w+)="([^"]*)"', title))
 
 
+_ON_AIR = {}
+
+
 def broadcast_tick(player):
     """While a broadcast station (played by Kodi's own player) sends its song
     as a set of fields, show it in the player like any song: its title,
@@ -110,8 +113,11 @@ def broadcast_tick(player):
     except Exception as exc:
         kodiutils.log_error("Could not update the player info: %s" % exc)
         return
-    kodiutils.log("Broadcast station on air: %s - %s%s" % (
-        artist, fields["text"], "" if track in ("", "0") else " (Apple id %s)" % track))
+    song = (fields["text"], artist)
+    if _ON_AIR.get("song") != song:
+        _ON_AIR["song"] = song
+        kodiutils.log("Broadcast station on air: %s - %s%s" % (
+            artist, fields["text"], "" if track in ("", "0") else " (Apple id %s)" % track))
 
 
 LYRICS_HANDLER = "lyricsview.handler"
