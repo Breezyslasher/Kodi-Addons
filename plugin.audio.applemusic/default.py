@@ -76,6 +76,27 @@ def add_song(res):
     xbmcplugin.addDirectoryItem(HANDLE, u, li, False)
 
 
+def add_video(res):
+    a = res.get("attributes") or {}
+    pp = a.get("playParams") or {}
+    lib = is_library(res)
+    catalog_id = pp.get("catalogId") or ("" if lib else pp.get("id") or res.get("id"))
+    li = xbmcgui.ListItem(a.get("name") or "?")
+    tag = li.getVideoInfoTag()
+    tag.setMediaType("musicvideo")
+    tag.setTitle(a.get("name") or "")
+    tag.setArtists([a.get("artistName") or ""])
+    if a.get("durationInMillis"):
+        tag.setDuration(int(a["durationInMillis"] / 1000))
+    thumb = art(a, 720)
+    li.setArt({"thumb": thumb, "icon": thumb, "fanart": thumb})
+    li.setProperty("IsPlayable", "true")
+    preview = ((a.get("previews") or [{}])[0] or {})
+    xbmcplugin.addDirectoryItem(HANDLE, url(
+        action="video", id=res.get("id", ""), cid=catalog_id or "", lib=1 if lib else 0,
+        preview=preview.get("hlsUrl") or preview.get("url") or ""), li, False)
+
+
 def add_station(res):
     a = res.get("attributes") or {}
     pp = a.get("playParams") or {}
@@ -103,6 +124,8 @@ def add_container(res):
         folder(label, art(a), action="album", id=res["id"], lib=lib)
     elif "playlist" in kind:
         folder(label, art(a), action="playlist", id=res["id"], lib=lib)
+    elif kind == "library-artists":
+        folder(label, art(a), action="libartist", id=res["id"])
     elif "artist" in kind:
         folder(label, art(a), action="artist", id=res["id"])
 
@@ -111,6 +134,8 @@ def add_any(items):
     for res in items:
         if "song" in res.get("type", ""):
             add_song(res)
+        elif "music-video" in res.get("type", ""):
+            add_video(res)
         elif "station" in res.get("type", ""):
             add_station(res)
         else:
@@ -126,9 +151,7 @@ def root():
         folder("Recently Played", action="recent")
     folder("Radio", action="radio")
     if media_user_token():
-        folder("Library: Playlists", action="library", kind="playlists")
-        folder("Library: Albums", action="library", kind="albums")
-        folder("Library: Songs", action="library", kind="songs")
+        folder("Library", action="library")
     end()
 
 
@@ -142,6 +165,8 @@ def search(api):
             add_container(r)
     for r in (res.get("songs") or {}).get("data", []):
         add_song(r)
+    for r in (res.get("music-videos") or {}).get("data", []):
+        add_video(r)
     end("songs")
 
 
@@ -183,9 +208,26 @@ def radio(api, kind=None, genre=None):
     end("songs")
 
 
-def library(api, kind):
+def library(api, kind=None):
+    if not kind:
+        folder("Playlists", action="library", kind="playlists")
+        folder("Albums", action="library", kind="albums")
+        folder("Artists", action="library", kind="artists")
+        folder("Songs", action="library", kind="songs")
+        folder("Music Videos", action="library", kind="music-videos")
+        return end()
     add_any(api.library(kind))
-    end("songs" if kind == "songs" else "albums")
+    end({"songs": "songs", "artists": "artists", "music-videos": "musicvideos"}.get(kind, "albums"))
+
+
+def artist(api, artist_id, section=None):
+    if not section:
+        folder("Top Songs", action="artist", id=artist_id, section="top-songs")
+        folder("Albums", action="artist", id=artist_id, section="full-albums")
+        folder("Music Videos", action="artist", id=artist_id, section="top-music-videos")
+        return end()
+    add_any(api.artist_view(artist_id, section))
+    end({"top-songs": "songs", "top-music-videos": "musicvideos"}.get(section, "albums"))
 
 
 # -- playback ---------------------------------------------------------------
@@ -252,6 +294,37 @@ def full_track(api, item_id, catalog_id, lib):
     if not asset or not asset.get("URL"):
         raise AppleMusicError("no %s asset (have %s)" % (FLAVOR, flavors))
     return isa_item(proxy.master_url(asset["URL"], adam, use_lib), proxy.license_url(adam, use_lib))
+
+
+def play_video(api, p):
+    """A music video: gamdl's flow -- webPlayback with the catalogue id
+    (library videos are played by their catalogue id), songList[0]
+    ["hls-playlist-url"], licensed like a song. Falls back to the free
+    preview (previews[0].hlsUrl)."""
+    catalog_id = p.get("cid", "")
+    li = None
+    if media_user_token() and catalog_id:
+        try:
+            data = api.web_playback(catalog_id, False)
+            item = data["songList"][0]
+            master = item.get("hls-playlist-url")
+            kodiutils.log("webPlayback OK (music video): keys %s" % sorted(item))
+            if not master:
+                raise AppleMusicError("no hls-playlist-url")
+            li = isa_item(proxy.mv_master_url(master), proxy.license_url(catalog_id, False))
+        except Exception as exc:
+            kodiutils.log_error("Full music video failed: %s" % exc)
+            kodiutils.notify("Full video failed (%s) - playing the preview" % exc)
+    if li is None:
+        if not p.get("preview"):
+            kodiutils.notify("No preview for this video")
+            return xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+        li = xbmcgui.ListItem(path=p["preview"])
+        li.setMimeType("application/vnd.apple.mpegurl")
+        li.setContentLookup(False)
+        kodiutils.log("Playing the music video preview")
+    li.getVideoInfoTag().setMediaType("musicvideo")
+    xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
 
 def preview_item(api, catalog_id, preview):
@@ -364,7 +437,10 @@ def router(paramstring):
         elif action == "charts":
             charts(api, p.get("kind"))
         elif action == "library":
-            library(api, p["kind"])
+            library(api, p.get("kind"))
+        elif action == "libartist":
+            add_any(api.library_artist_albums(p["id"]))
+            end("albums")
         elif action == "album":
             add_any(api.album_tracks(p["id"], p.get("lib") == "1"))
             end("songs")
@@ -372,8 +448,9 @@ def router(paramstring):
             add_any(api.playlist_tracks(p["id"], p.get("lib") == "1"))
             end("songs")
         elif action == "artist":
-            add_any(api.artist_albums(p["id"]))
-            end("albums")
+            artist(api, p["id"], p.get("section"))
+        elif action == "video":
+            play_video(api, p)
         elif action == "play":
             play(api, p)
         elif action == "station":
@@ -387,7 +464,7 @@ def router(paramstring):
     except Exception as exc:
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
-        if action not in ("play", "station", "live"):
+        if action not in ("play", "station", "live", "video"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
         else:
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())

@@ -150,7 +150,7 @@ class Api:
 
     def search(self, term):
         return self.get(self.cat("/search"), {
-            "term": term, "types": "songs,albums,artists,playlists", "limit": 25}).get("results", {})
+            "term": term, "types": "songs,albums,artists,playlists,music-videos", "limit": 25}).get("results", {})
 
     def charts(self):
         return self.get(self.cat("/charts"), {"types": "songs,albums,playlists", "limit": 50}).get("results", {})
@@ -167,6 +167,14 @@ class Api:
 
     def artist_albums(self, artist_id):
         return self.get_all(self.cat("/artists/%s/albums" % artist_id))
+
+    def artist_view(self, artist_id, view):
+        """An artist page section: top-songs, full-albums, top-music-videos
+        (each answered the recon with the developer token alone)."""
+        return self.get_all(self.cat("/artists/%s/view/%s" % (artist_id, view)), {"limit": 25}, pages=2)
+
+    def library_artist_albums(self, artist_id):
+        return self.get_all("/v1/me/library/artists/%s/albums" % artist_id, user=True)
 
     def library(self, kind):
         return self.get_all("/v1/me/library/%s" % kind, {"limit": 100}, user=True, pages=5)

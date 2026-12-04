@@ -51,6 +51,10 @@ def license_url(adam_id, is_library):
     return "%s/license?adam=%s&lib=%d" % (base(), quote(adam_id, safe=""), 1 if is_library else 0)
 
 
+def mv_master_url(url):
+    return "%s/mv/master.m3u8?u=%s" % (base(), quote(url, safe=""))
+
+
 def live_master_url(url):
     return "%s/live/master.m3u8?u=%s" % (base(), quote(url, safe=""))
 
@@ -138,6 +142,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._media(target)
             if path == "/init":
                 return self._init(target, q.get("kid"))
+            if path == "/mv/master.m3u8":
+                return self._mv_master(target)
+            if path == "/mv/media.m3u8":
+                return self._live_media(target, store=_KEYS)
             if path == "/live/master.m3u8":
                 return self._live_master(target)
             if path == "/live/media.m3u8":
@@ -266,7 +274,64 @@ class Handler(BaseHTTPRequestHandler):
                 % (bw, ',CODECS="%s"' % codecs.group(1) if codecs else "", base(), quote(child, safe="")))
         self._reply(200, text.encode(), "application/vnd.apple.mpegurl")
 
-    def _live_media(self, target):
+    def _mv_master(self, target):
+        """A music video master reduced to one video and one audio rendition,
+        as gamdl picks them (interface/music_video.py): H.264 (avc1) first,
+        else HEVC, the highest resolution up to 1080p; the audio group by
+        priority audio-stereo-256, -128, audio-HE-stereo-64, -32. Both
+        child playlists go through /mv/media for their key lines; their
+        Widevine keys are licensed by /license like a song's."""
+        resp = self._fetch(target)
+        kodiutils.log("Music video master: HTTP %s, %d bytes" % (resp.status_code, len(resp.text)))
+        if resp.status_code != 200:
+            return self._reply(resp.status_code)
+        lines = resp.text.splitlines()
+        media, variants, inf = {}, [], None
+        for line in lines:
+            s = line.strip()
+            if s.startswith("#EXT-X-MEDIA") and "TYPE=AUDIO" in s:
+                gid = re.search(r'GROUP-ID="([^"]+)"', s)
+                if gid and 'URI="' in s:
+                    media.setdefault(gid.group(1), s)
+            elif s.startswith("#EXT-X-STREAM-INF"):
+                inf = s
+            elif inf and s and not s.startswith("#"):
+                variants.append((inf, urljoin(target, s)))
+                inf = None
+        kodiutils.log("Music video master: audio groups %s, %d video variant(s)" % (sorted(media), len(variants)))
+
+        def height(v):
+            m = re.search(r"RESOLUTION=\d+x(\d+)", v[0])
+            return int(m.group(1)) if m else 0
+
+        def bandwidth(v):
+            m = re.search(r"[:,]BANDWIDTH=(\d+)", v[0])
+            return int(m.group(1)) if m else 0
+        chosen = None
+        for fourcc in ("avc1", "hvc1"):
+            pool = [v for v in variants if re.search(r'CODECS="%s' % fourcc, v[0]) and height(v) <= 1080]
+            if pool:
+                chosen = max(pool, key=lambda v: (height(v), bandwidth(v)))
+                break
+        if not chosen:
+            kodiutils.log_error("Music video master: no avc1/hvc1 variant up to 1080p")
+            return self._reply(502)
+        group = next((g for g in ("audio-stereo-256", "audio-stereo-128", "audio-HE-stereo-64",
+                                  "audio-HE2-stereo-32") if g in media), None)
+        out = ["#EXTM3U", "#EXT-X-INDEPENDENT-SEGMENTS"]
+        inf = re.sub(r',?AUDIO="[^"]*"', "", chosen[0])
+        if group:
+            m = media[group]
+            m = re.sub(r'URI="([^"]+)"', lambda x: 'URI="%s/mv/media.m3u8?u=%s"' % (
+                base(), quote(urljoin(target, x.group(1)), safe="")), m)
+            m = re.sub(r"DEFAULT=NO", "DEFAULT=YES", m)
+            out.append(m)
+            inf += ',AUDIO="%s"' % group
+        out += [inf, "%s/mv/media.m3u8?u=%s" % (base(), quote(chosen[1], safe=""))]
+        kodiutils.log("Music video: %s, audio %s" % (re.sub(r'URI="[^"]*"', "", chosen[0])[:200], group))
+        self._reply(200, "\n".join(out).encode() + b"\n", "application/vnd.apple.mpegurl")
+
+    def _live_media(self, target, store=None):
         """A live media playlist: Widevine key lines kept (keyInfo stripped,
         KEYID added -- what ISA needed for Apple TV), the rest dropped (as
         music-assistant does), URIs made absolute. Keys rotate, so every
@@ -295,11 +360,12 @@ class Handler(BaseHTTPRequestHandler):
                 _, kid = pssh_and_kid(uri)
                 cur_kid = kid
                 with _LOCK:
-                    if kid and kid not in _LIVE_KEYS:
+                    keystore = _LIVE_KEYS if store is None else store
+                    if kid and kid not in keystore:
                         new.append(kid)
                         kodiutils.log("Live key line: %s" % re.sub(r'URI="[^"]*"', 'URI=..', s)[:200])
-                    _LIVE_KEYS.pop(kid, None)
-                    _LIVE_KEYS[kid] = uri
+                    keystore.pop(kid, None)
+                    keystore[kid] = uri
                 fixed = re.sub(r";keyInfo=[^;,\"]*", "", s)
                 if kid and "KEYID=" not in fixed:
                     fixed += ",KEYID=0x" + kid
