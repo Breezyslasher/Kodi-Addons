@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "85"
+BUILD = "86"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -938,7 +938,7 @@ def kodi_library_sync():
         return
     xbmcgui.Window(10000).clearProperty(UNSYNC)
     req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
-           "params": {"directory": LIBRARY_SOURCE, "showdialogs": True}}
+           "params": {"directory": BASE_FOLDER, "showdialogs": True}}
     kodiutils.log("Kodi library sync: %s" % xbmc.executeJSONRPC(json.dumps(req)))
 
 
@@ -960,8 +960,8 @@ def kodi_library_unsync():
     # last "/": plugin://plugin.audio.applemusic/ for every song here (the
     # rest, ?action=play&..., is the file name). A rescan clears only songs
     # filed under exactly the scanned folder, so it is this one that is
-    # rescanned, served empty (router) while the removal runs; rescanning
-    # the ?action=kodilib listing left all 1539.
+    # rescanned, served empty (kodi_library_listing) while the removal
+    # runs; rescanning the ?action=kodilib listing left all 1539.
     req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
            "params": {"directory": BASE_FOLDER, "showdialogs": True}}
     kodiutils.log("Kodi library removal: %s" % xbmc.executeJSONRPC(json.dumps(req)))
@@ -1687,11 +1687,14 @@ def router(paramstring):
     action = p.get("action")
     api = Api()
     try:
-        if not action and xbmcgui.Window(10000).getProperty(UNSYNC):
-            # Kodi's rescan for "Remove from Kodi's music library": an empty
-            # folder, so Kodi drops the songs filed under it.
-            kodiutils.log("Base folder served empty, to remove this addon's songs from Kodi's library")
-            end()
+        if not action and xbmc.getCondVisibility("Library.IsScanningMusic"):
+            # Kodi files this addon's library songs under this base folder,
+            # so its music scans (Add / Remove below, and Kodi's own library
+            # updates, e.g. at startup) read it. Given the menu, the scanner
+            # crawled every folder of the addon (55 s in a test); it gets the
+            # song list instead, or nothing while a removal runs.
+            kodiutils.log("Base folder read by Kodi's music scanner: serving the song list")
+            kodi_library_listing(api)
         elif not action:
             root()
         elif action == "search":

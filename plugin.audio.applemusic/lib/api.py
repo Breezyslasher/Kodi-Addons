@@ -696,8 +696,11 @@ class Api:
         jobs = []
         for t, ids in groups.items():
             path = "/v1/me/library" if t.startswith("library-") else "/v1/catalog/%s" % self.storefront()
-            for n in range(0, len(ids), chunk):
-                jobs.append((path, {"ids[%s]" % t: ",".join(ids[n:n + chunk]),
+            # Apple's limit per type: playlists 50 ("Too many ids ... (limit:
+            # 50)"); songs answered 100.
+            step = 50 if "playlist" in t else chunk
+            for n in range(0, len(ids), step):
+                jobs.append((path, {"ids[%s]" % t: ",".join(ids[n:n + step]),
                                     "fields[%s]" % t: "personalRating", "platform": "web"}))
 
         def one(job):
