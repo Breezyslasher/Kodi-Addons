@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "82"
+BUILD = "83"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -533,6 +533,8 @@ def library(api, kind=None):
         folder("Search Your Library", action="libsearch")
         li = xbmcgui.ListItem("Add to Kodi's music library")
         xbmcplugin.addDirectoryItem(HANDLE, url(action="kodisync"), li, False)
+        li = xbmcgui.ListItem("Remove from Kodi's music library")
+        xbmcplugin.addDirectoryItem(HANDLE, url(action="kodiunsync"), li, False)
         return end()
     if kind == "recently-added":
         add_any(api.recently_added())
@@ -868,6 +870,10 @@ def kodi_library_listing(api):
     setters do not. Addon folders are not filtered by file extension
     (CPluginDirectory::AllowAll), so plugin:// song paths are kept. The
     album artist is not a setInfo key, so it is set on the tag after."""
+    if xbmcgui.Window(10000).getProperty(UNSYNC):
+        kodiutils.log("Kodi library listing: empty, to remove this addon's songs")
+        kodiutils.write_json(LIBRARY_ART_FILE, {})
+        return end("songs")
     count, artwork = 0, {}
     for res in api.library("songs"):
         a = res.get("attributes") or {}
@@ -910,12 +916,30 @@ def kodi_library_sync():
     """Ask Kodi to scan that folder into its music library (JSON-RPC
     AudioLibrary.Scan takes a directory). Run again to pick up new songs."""
     if not xbmcgui.Dialog().yesno("Apple Music", "Add your Apple Music library songs to Kodi's music library?\n\n"
-                                  "Run this again to pick up songs you add later. Kodi's Clean library may "
-                                  "remove them; syncing again puts them back."):
+                                  "Run this again to pick up songs you add or remove later."):
         return
+    xbmcgui.Window(10000).clearProperty(UNSYNC)
     req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
            "params": {"directory": LIBRARY_SOURCE, "showdialogs": True}}
     kodiutils.log("Kodi library sync: %s" % xbmc.executeJSONRPC(json.dumps(req)))
+
+
+UNSYNC = "applemusic.kodilib.remove"
+
+
+def kodi_library_unsync():
+    """Take this addon's songs out of Kodi's music library. Kodi has no
+    remove call for songs (JSON-RPC AudioLibrary has none), and Clean library
+    keeps them (CPluginFile::Exists is always true). A rescan of a folder
+    first removes that folder's songs (RemoveSongsFromPath), so the listing
+    is served empty and rescanned; the service then counts what is left."""
+    if not xbmcgui.Dialog().yesno("Apple Music", "Remove your Apple Music songs from Kodi's music library?\n\n"
+                                  "Your Apple Music library itself is not changed."):
+        return
+    xbmcgui.Window(10000).setProperty(UNSYNC, "1")
+    req = {"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
+           "params": {"directory": LIBRARY_SOURCE, "showdialogs": True}}
+    kodiutils.log("Kodi library removal: %s" % xbmc.executeJSONRPC(json.dumps(req)))
 
 
 def favourite(api, p):
@@ -1644,6 +1668,8 @@ def router(paramstring):
             search(api, p.get("term"))
         elif action == "kodilib":
             kodi_library_listing(api)
+        elif action == "kodiunsync":
+            kodi_library_unsync()
         elif action == "kodisync":
             kodi_library_sync()
         elif action == "searchmore":
@@ -1800,7 +1826,7 @@ def router(paramstring):
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
         if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove", "pickup", "signin", "signout", "lyrics",
-                      "follow", "answer", "share", "credits", "schedule", "songartist", "kodisync",
+                      "follow", "answer", "share", "credits", "schedule", "songartist", "kodisync", "kodiunsync",
                       "fav", "pin", "pinmove", "pladdto", "block", "cancelreq", "dismissfriend"):
             pass
         elif action not in ("play", "station", "live", "video"):

@@ -221,9 +221,25 @@ def library_artwork():
                   % (len([s for s in songs if s.get("file") in artwork]), len(songs), done_songs, done_albums))
 
 
+def addon_songs():
+    def rpc(method, params):
+        return json.loads(xbmc.executeJSONRPC(json.dumps(
+            {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))).get("result") or {}
+    return [x for x in (rpc("AudioLibrary.GetSongs", {"properties": ["file"]}).get("songs") or [])
+            if x.get("file", "").startswith("plugin://plugin.audio.applemusic/")]
+
+
 class LibraryMonitor(xbmc.Monitor):
     def onNotification(self, sender, method, data):
         if method == "AudioLibrary.OnScanFinished":
+            home = xbmcgui.Window(10000)
+            if home.getProperty("applemusic.kodilib.remove"):
+                home.clearProperty("applemusic.kodilib.remove")
+                left = len(addon_songs())
+                kodiutils.log("Kodi library removal: %d song(s) from this addon left" % left)
+                kodiutils.notify("Removed your Apple Music songs from Kodi's library" if not left else
+                                 "Kodi kept %d Apple Music song(s); see the log" % left)
+                return
             try:
                 library_artwork()
             except Exception as exc:
