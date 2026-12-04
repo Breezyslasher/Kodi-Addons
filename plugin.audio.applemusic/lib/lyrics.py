@@ -86,9 +86,9 @@ def convert(ttml):
     return plain, plain, False
 
 
-# Sung words: Estuary's focus blue as a fixed colour (its button_focus is
-# FF12A0C7), so the fill looks the same on every skin.
-SUNG_COLOR = "FF12A0C7"
+# Sung words are white, the same as the focused line itself; the words not
+# yet sung are dimmed, so the word-by-word fill still shows.
+SUNG_COLOR = "FFFFFFFF"
 
 
 def karaoke(line, now):
