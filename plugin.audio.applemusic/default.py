@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "73"
+BUILD = "74"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -110,6 +110,10 @@ def edit_menu(res):
     ckind, cid = catalog_ref(res)
     if cid and ckind in ("songs", "albums", "playlists", "music-videos", "artists"):
         rating = (FAV_CTX.get("ratings") or {}).get(res.get("id"), "unknown")
+        if rating == "unknown" and not FAV_CTX.get("missed"):
+            FAV_CTX["missed"] = True
+            kodiutils.log("Favourite state unknown for %s %s (states for %d item(s))" % (
+                kind, res.get("id"), len(FAV_CTX.get("ratings") or {})))
         if rating != 1:
             items.append(("Favourite", "RunPlugin(%s)" % url(action="fav", kind=ckind, id=cid, on=1, name=name)))
         if rating in (1, "unknown"):
