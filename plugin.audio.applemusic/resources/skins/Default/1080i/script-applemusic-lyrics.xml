@@ -72,22 +72,37 @@
 			<focusposition>3</focusposition>
 			<movement>3</movement>
 			<scrolltime tween="cubic" easing="out">380</scrolltime>
-			<itemlayout height="86" width="730">
-				<!-- A textbox, not a label: inside a list layout a label is
-				     always drawn as one line (wrapmultiline is ignored there),
-				     which cut long lines off with "...". Two lines of font27. -->
-				<control type="textbox">
+			<itemlayout height="56" width="730">
+				<!-- Every row of a Kodi list is the same height, so the rows
+				     are one line high to keep one-line lyrics close together.
+				     A very long line shows "..." until it is the current one. -->
+				<control type="label">
 					<left>0</left>
-					<top>7</top>
+					<top>0</top>
 					<width>730</width>
-					<height>76</height>
+					<height>56</height>
 					<font>font27</font>
+					<aligny>center</aligny>
 					<textcolor>66FFFFFF</textcolor>
 					<label>$INFO[ListItem.Label]</label>
 				</control>
 			</itemlayout>
 			<focusedlayout height="156" width="730">
-				<!-- Three lines of font37 for the line being sung. -->
+				<!-- The line being sung. A short line is a label centred in the
+				     row; a long one (ListItem.Property(long), set by the addon)
+				     is a textbox, which wraps (a label inside a list layout is
+				     always one line). -->
+				<control type="label">
+					<left>0</left>
+					<top>0</top>
+					<width>730</width>
+					<height>156</height>
+					<font>font37</font>
+					<aligny>center</aligny>
+					<textcolor>FFFFFFFF</textcolor>
+					<label>$INFO[ListItem.Label]</label>
+					<visible>String.IsEmpty(ListItem.Property(long))</visible>
+				</control>
 				<control type="textbox">
 					<left>0</left>
 					<top>4</top>
@@ -96,6 +111,7 @@
 					<font>font37</font>
 					<textcolor>FFFFFFFF</textcolor>
 					<label>$INFO[ListItem.Label]</label>
+					<visible>!String.IsEmpty(ListItem.Property(long))</visible>
 				</control>
 			</focusedlayout>
 		</control>

@@ -124,6 +124,8 @@ if xbmcgui is not None:
     PASS = {12: "PlayerControl(Play)", 14: "PlayerControl(Next)", 15: "PlayerControl(Previous)",
             13: "PlayerControl(Stop)", 77: "PlayerControl(Forward)", 78: "PlayerControl(Rewind)"}
 
+    LONG_LINE = 56
+
     class LyricsDialog(xbmcgui.WindowXMLDialog):
         """Lyrics over Kodi's player, from the addon's skin file
         (resources/skins/Default/1080i/script-applemusic-lyrics.xml): the
@@ -153,8 +155,16 @@ if xbmcgui is not None:
             self.lines = lines or []
             self.synced = bool(self.lines) and all(l["start"] is not None for l in self.lines)
             self.list.reset()
-            self.list.addItems([xbmcgui.ListItem(l["text"]) for l in self.lines] or
-                               [xbmcgui.ListItem("No lyrics for this song")])
+            items = []
+            for l in self.lines:
+                item = xbmcgui.ListItem(l["text"])
+                # About 60 characters of font37 fit the 730-wide column (measured on a
+                # screenshot: 40 characters took ~470px); a
+                # longer line gets the wrapping textbox when it is current.
+                if len(l["text"]) > LONG_LINE:
+                    item.setProperty("long", "1")
+                items.append(item)
+            self.list.addItems(items or [xbmcgui.ListItem("No lyrics for this song")])
             words = any(l["words"] for l in self.lines)
             self.status.setLabel("Synced lyrics, word by word" if words else
                                  "Synced lyrics" if self.synced else "Lyrics" if self.lines else "")
