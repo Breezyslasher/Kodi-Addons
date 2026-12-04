@@ -61,245 +61,422 @@
 			<font>font12</font>
 			<textcolor>80FFFFFF</textcolor>
 		</control>
-		<!-- The line being sung, placed and sized by the addon. Labels, not
-		     textboxes: outside a list a label wraps (wrapmultiline) and can be
-		     centred vertically, so if the wrap estimate is a line out the spare
-		     space is split evenly above and below instead of left as a gap. -->
-		<control type="label" id="300">
-			<left>1140</left>
-			<top>540</top>
-			<width>730</width>
-			<height>60</height>
-			<font>font37</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>FFFFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<!-- The lines around it: a pool the addon positions, each exactly as
-		     tall as its wrapped text, so one-line and long lyrics are spaced
-		     alike (a Kodi list gives every row one height). No <visible>
-		     here: a visibility condition in the skin file overrides
-		     setVisible() from the addon, which is what shows and hides them. -->
-		<control type="label" id="301">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="302">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="303">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="304">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="305">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="306">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="307">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="308">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="309">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="310">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="311">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="312">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="313">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="314">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="315">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="316">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="317">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="318">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="319">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
-		</control>
-		<control type="label" id="320">
-			<left>1140</left>
-			<top>0</top>
-			<width>730</width>
-			<height>40</height>
-			<font>font27</font>
-			<wrapmultiline>true</wrapmultiline>
-			<aligny>center</aligny>
-			<textcolor>66FFFFFF</textcolor>
-			<animation effect="slide" start="0,40" end="0,0" time="260" tween="cubic" easing="out">Visible</animation>
+		<!-- The lyric lines, placed by the addon: each label as tall as its
+		     wrapped text (a Kodi list gives every row one height), the line
+		     in view centred. Labels, not textboxes: outside a list a label
+		     wraps (wrapmultiline) and centres vertically, so a wrap estimate
+		     a line out splits the spare space evenly. No <visible> tags: a
+		     skin visibility condition overrides setVisible() from the addon.
+		     The group slides a line's height each time the line in view
+		     changes (the addon alternates the "move" property so the
+		     animation replays), like a Kodi list's scrolltime. -->
+		<control type="group">
+			<animation effect="slide" start="0,56" end="0,0" time="380" tween="cubic" easing="out" reversible="false" condition="String.IsEqual(Window.Property(move),d1)">Conditional</animation>
+			<animation effect="slide" start="0,56" end="0,0" time="380" tween="cubic" easing="out" reversible="false" condition="String.IsEqual(Window.Property(move),d2)">Conditional</animation>
+			<animation effect="slide" start="0,-56" end="0,0" time="380" tween="cubic" easing="out" reversible="false" condition="String.IsEqual(Window.Property(move),u1)">Conditional</animation>
+			<animation effect="slide" start="0,-56" end="0,0" time="380" tween="cubic" easing="out" reversible="false" condition="String.IsEqual(Window.Property(move),u2)">Conditional</animation>
+			<control type="label" id="300">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>60</height>
+				<font>font37</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>FFFFFFFF</textcolor>
+			</control>
+			<control type="label" id="301">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="302">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="303">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="304">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="305">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="306">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="307">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="308">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="309">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="310">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="311">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="312">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="313">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="314">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="315">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="316">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="317">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="318">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="319">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<control type="label" id="320">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<font>font27</font>
+				<wrapmultiline>true</wrapmultiline>
+				<aligny>center</aligny>
+				<textcolor>66FFFFFF</textcolor>
+			</control>
+			<!-- Invisible buttons over each line (400 over the line in view,
+			     401-420 over the others): clicking one plays from that line,
+			     and select on the focused one does the same. -->
+			<control type="button" id="400">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="401">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="402">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="403">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="404">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="405">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="406">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="407">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="408">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="409">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="410">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="411">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="412">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="413">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="414">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="415">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="416">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="417">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="418">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="419">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
+			<control type="button" id="420">
+				<left>1140</left>
+				<top>0</top>
+				<width>730</width>
+				<height>40</height>
+				<texturefocus />
+				<texturenofocus />
+				<label />
+			</control>
 		</control>
 	</controls>
 </window>

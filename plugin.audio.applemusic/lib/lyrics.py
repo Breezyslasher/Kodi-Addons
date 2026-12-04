@@ -175,8 +175,12 @@ if xbmcgui is not None:
         def onInit(self):
             self.current = self.getControl(300)
             self.pool = [self.getControl(i) for i in self.POOL]
+            self.buttons = [self.getControl(i) for i in range(400, 421)]
+            self.button_line = {}
+            self.moves = 0
             self.status = self.getControl(201)
             self._fill(self.lines)
+            self.setFocusId(400)
             threading.Thread(target=self._follow, daemon=True).start()
 
         def _fill(self, lines):
@@ -189,53 +193,69 @@ if xbmcgui is not None:
             self.shown = None
             self._layout(0, 0.0)
 
+        def _place(self, label, button, y, h, line):
+            label.setPosition(1140, y)
+            label.setHeight(h)
+            button.setPosition(1140, y)
+            button.setHeight(h)
+            self.button_line[button.getId()] = line
+
         def _layout(self, idx, now):
-            """Place the current line centred on ANCHOR and stack the others
-            above and below it, each as tall as its wrapped text."""
-            for c in [self.current] + self.pool:
-                c.setVisible(False)
+            """Place the line in view centred on ANCHOR and stack the others
+            above and below it, each as tall as its wrapped text. Near the
+            start, where the lines above can't fill the space over the
+            centre, the lyrics start at the top instead, as a list does."""
+            self.button_line = {}
+            used = []
             if not self.lines:
                 self.current.setLabel("No lyrics for this song")
-                self.current.setPosition(1140, self.ANCHOR - self.CUR_LINE // 2)
-                self.current.setHeight(self.CUR_LINE + 8)
-                self.current.setVisible(True)
-                return
-            idx = max(0, min(idx, len(self.lines) - 1))
-            cur = self.lines[idx]
-            h = wrapped_lines(cur["text"], self.CUR_CHARS) * self.CUR_LINE
-            top = self.ANCHOR - h // 2
-            self.current.setPosition(1140, top)
-            self.current.setHeight(h + 8)
-            self.current.setLabel(karaoke(cur, now) if self.synced and now >= 0 else cur["text"])
-            free = list(self.pool)
-            # Lines already sung, upward from the current one
-            y = top - self.CUR_GAP
-            i = idx - 1
-            while i >= 0 and free:
-                lh = wrapped_lines(self.lines[i]["text"], self.REST_CHARS) * self.REST_LINE
-                if y - lh < self.TOP:
-                    break
-                c = free.pop()
-                c.setPosition(1140, y - lh)
-                c.setHeight(lh + 6)
-                c.setLabel(self.lines[i]["text"])
-                y -= lh + self.GAP
-                i -= 1
-            # Lines to come, downward
-            y = top + h + self.CUR_GAP
-            i = idx + 1
-            while i < len(self.lines) and free:
-                lh = wrapped_lines(self.lines[i]["text"], self.REST_CHARS) * self.REST_LINE
-                if y + lh > self.BOTTOM:
-                    break
-                c = free.pop()
-                c.setPosition(1140, y)
-                c.setHeight(lh + 6)
-                c.setLabel(self.lines[i]["text"])
-                y += lh + self.GAP
-                i += 1
-            for c in [self.current] + [p for p in self.pool if p not in free]:
-                c.setVisible(True)
+                self._place(self.current, self.buttons[0], self.ANCHOR - self.CUR_LINE // 2,
+                            self.CUR_LINE + 8, None)
+                used = [self.current]
+            else:
+                idx = max(0, min(idx, len(self.lines) - 1))
+                cur = self.lines[idx]
+                h = wrapped_lines(cur["text"], self.CUR_CHARS) * self.CUR_LINE + 8
+                heights = [wrapped_lines(self.lines[i]["text"], self.REST_CHARS) * self.REST_LINE + 6
+                           for i in range(idx)]
+                top = self.ANCHOR - h // 2
+                above = sum(heights) + self.GAP * max(0, idx - 1) + (self.CUR_GAP if idx else 0)
+                if top - above > self.TOP:
+                    top = self.TOP + above
+                self._place(self.current, self.buttons[0], top, h, idx)
+                self.current.setLabel(karaoke(cur, now) if self.synced and now >= 0 else cur["text"])
+                used = [self.current, self.buttons[0]]
+                free = list(zip(self.pool, self.buttons[1:]))
+                # Lines before the one in view, upward
+                y = top - self.CUR_GAP
+                i = idx - 1
+                while i >= 0 and free:
+                    lh = heights[i]
+                    if y - lh < self.TOP:
+                        break
+                    label, button = free.pop()
+                    self._place(label, button, y - lh, lh, i)
+                    label.setLabel(self.lines[i]["text"])
+                    used += [label, button]
+                    y -= lh + self.GAP
+                    i -= 1
+                # Lines after it, downward
+                y = top + h + self.CUR_GAP
+                i = idx + 1
+                while i < len(self.lines) and free:
+                    lh = wrapped_lines(self.lines[i]["text"], self.REST_CHARS) * self.REST_LINE + 6
+                    if y + lh > self.BOTTOM:
+                        break
+                    label, button = free.pop()
+                    self._place(label, button, y, lh, i)
+                    label.setLabel(self.lines[i]["text"])
+                    used += [label, button]
+                    y += lh + self.GAP
+                    i += 1
+            # Only hide what is unused: hiding and re-showing everything
+            # would flicker.
+            for c in [self.current] + self.pool + self.buttons:
+                c.setVisible(c in used)
 
         def _follow(self):
             monitor = xbmc.Monitor()
@@ -263,6 +283,12 @@ if xbmcgui is not None:
                 idx = max(0, min(len(self.lines) - 1, sung + self.browse)) if self.lines else 0
                 self.view_idx = idx
                 if idx != self.shown:
+                    if self.shown is not None:
+                        # Slide the lyrics a line, like a Kodi list's
+                        # scrolltime; alternating the value replays the
+                        # skin's conditional animation.
+                        self.moves += 1
+                        self.setProperty("move", ("d" if idx > self.shown else "u") + str(self.moves % 2 + 1))
                     self._layout(idx, now if idx == sung else -1)
                     self.shown = idx
                     shown_text = None
@@ -282,11 +308,18 @@ if xbmcgui is not None:
                 self.close()
             elif aid in PASS:
                 xbmc.executebuiltin(PASS[aid])
-            elif aid in (3, 4) and self.lines:                # up / down browse the lyrics
-                self.browse += 1 if aid == 4 else -1
+            elif aid in (3, 4, 104, 105) and self.lines:      # up / down, mouse wheel: browse
+                self.browse += 1 if aid in (4, 105) else -1
                 self.last_key = time.time()
-            elif aid == 7 and self.synced and self.browse:    # select: play from the browsed line
-                start = self.lines[getattr(self, "view_idx", 0)]["start"]
-                if start is not None:
-                    self.player.seekTime(max(0.0, start - 0.05))
-                self.browse = 0
+                if aid in (3, 4):
+                    self.setFocusId(400)      # select then plays the line in view
+
+        def onClick(self, control_id):
+            """A click on a line (or select on the focused one) plays from it."""
+            line = self.button_line.get(control_id)
+            if line is None or not self.synced:
+                return
+            start = self.lines[line]["start"]
+            if start is not None:
+                self.player.seekTime(max(0.0, start - 0.05))
+            self.browse = 0
