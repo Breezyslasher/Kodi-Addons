@@ -110,7 +110,9 @@ class Reporter(xbmc.Player):
         """Live radio through this addon's proxy (its lyrics come from the
         song on air)."""
         try:
-            return self.getPlayingFile().startswith(proxy_mod.base() + "/live/")
+            playing = self.getPlayingFile()
+            return (playing.startswith(proxy_mod.base() + "/live/")
+                    or playing == xbmcgui.Window(10000).getProperty("applemusic.broadcast"))
         except Exception:
             return False
 

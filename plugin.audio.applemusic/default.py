@@ -23,7 +23,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "96"
+BUILD = "97"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1229,7 +1229,17 @@ def _live_song():
     """The song on air when live radio plays through the proxy (its ID3
     tags: title, artist, album, artwork), else None."""
     try:
-        if not xbmc.Player().getPlayingFile().startswith(proxy.base() + "/live/"):
+        playing = xbmc.Player().getPlayingFile()
+        if playing and playing == xbmcgui.Window(10000).getProperty("applemusic.broadcast"):
+            # A broadcast station played by Kodi's own player: the song on air
+            # is what the stream sends, shown as the player's title / artist
+            # (no Apple song id, so lyrics are found by search).
+            title, artist = xbmc.getInfoLabel("MusicPlayer.Title"), xbmc.getInfoLabel("MusicPlayer.Artist")
+            if not (title and artist):
+                return None
+            return {"title": title, "artist": artist, "album": xbmc.getInfoLabel("MusicPlayer.Album"),
+                    "art": "", "adamids": {}}
+        if not playing.startswith(proxy.base() + "/live/"):
             return None
         meta = json.loads(xbmcgui.Window(10000).getProperty("applemusic.live") or "{}")
         return meta if meta.get("title") else None
@@ -1480,6 +1490,10 @@ def play_live(api, p):
         # hls false). InputStream Adaptive couldn't open one ("Download
         # failed"), so Kodi's own player gets the address.
         kodiutils.log("Live station %s: plain stream for Kodi's player" % pp.get("id"))
+        # Its song on air comes in the stream (Kodi shows it as the player's
+        # title and artist); noted so live lyrics and the Lyrics button know
+        # this stream is one of this addon's stations.
+        xbmcgui.Window(10000).setProperty("applemusic.broadcast", master)
         li = xbmcgui.ListItem(path=master)
     li.getMusicInfoTag().setTitle(p.get("name") or "")
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
