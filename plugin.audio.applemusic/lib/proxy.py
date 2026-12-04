@@ -138,46 +138,65 @@ class Handler(BaseHTTPRequestHandler):
         if resp.status_code != 200:
             return self._reply(resp.status_code)
         lines = resp.text.splitlines()
-        # The song's own key, declared where the first key line was. Apple
-        # puts segment 1 under a prefetch key (skd://.../P000000000/s1/e1,
-        # whose key id is zero in its first 8 bytes and spells "s1/e1");
-        # gamdl skips that placeholder and decrypts the whole file with the
-        # song's key, so ISA is given the song's key for every segment.
-        real = []
+        # Which key lines are the song's Widevine key, as gamdl picks them
+        # (interface/song.py): a KEYFORMAT=Widevine line, or else an
+        # untyped one (no KEYFORMAT) with a data: URI. Apple puts segment 1
+        # of some playlists under a prefetch key (skd://.../P000000000/s1/e1,
+        # key id zero in its first 8 bytes); gamdl skips it and decrypts the
+        # whole file with the song's key, so ISA is given that key for every
+        # segment. ISA only treats KEYFORMAT=Widevine as Widevine
+        # (CHLSTree::ProcessEncryption), so the chosen line is rewritten.
+        real, untyped = [], []
         for line in lines:
             s = line.strip()
-            if s.startswith("#EXT-X-KEY") and 'KEYFORMAT="%s"' % WV in s:
-                uri = re.search(r'URI="([^"]+)"', s).group(1)
-                pssh, this_kid = pssh_and_kid(uri)
-                placeholder = not this_kid or this_kid.startswith("0" * 16)
-                kodiutils.log("Widevine key %s%s" % (this_kid, " (prefetch placeholder, skipped)" if placeholder else ""))
-                if not placeholder and this_kid not in [k for k, _, _ in real]:
-                    real.append((this_kid, uri, s))
+            if not s.startswith("#EXT-X-KEY"):
+                continue
+            kodiutils.log("Key line: %s" % s[:200])
+            fmt = re.search(r'KEYFORMAT="([^"]*)"', s)
+            uri = re.search(r'URI="([^"]+)"', s)
+            if not uri or not uri.group(1).startswith("data:"):
+                continue
+            if fmt and fmt.group(1) != WV:
+                continue
+            _, this_kid = pssh_and_kid(uri.group(1))
+            if not this_kid or this_kid.startswith("0" * 16):
+                kodiutils.log("Key %s: prefetch placeholder, skipped" % this_kid)
+                continue
+            target_list = real if fmt else untyped
+            if this_kid not in [k for k, _ in real + untyped]:
+                target_list.append((this_kid, uri.group(1)))
+        keys = real or untyped
+        kodiutils.log("Song keys: %s (%s)" % ([k for k, _ in keys], "Widevine-typed" if real else "untyped"))
+        method = self._scheme_method(lines, target)
         out, kid, emitted, dropped = [], None, set(), 0
         for line in lines:
             s = line.strip()
             if s.startswith("#EXT-X-KEY") or s.startswith("#EXT-X-SESSION-KEY"):
                 dropped += 1
-                if not kid and real:
-                    kid = real[0][0]
-                elif 'KEYFORMAT="%s"' % WV in s:
-                    this_kid = pssh_and_kid(re.search(r'URI="([^"]+)"', s).group(1))[1]
-                    if this_kid in emitted or not any(k == this_kid for k, _, _ in real):
-                        continue
+                uri = re.search(r'URI="([^"]+)"', s)
+                this_kid = None
+                if uri and uri.group(1).startswith("data:"):
+                    try:
+                        this_kid = pssh_and_kid(uri.group(1))[1]
+                    except Exception:
+                        this_kid = None
+                if not emitted and keys:
+                    kid = keys[0][0]
+                elif this_kid and this_kid not in emitted and any(k == this_kid for k, _ in keys):
                     kid = this_kid
                 else:
                     continue
                 if kid in emitted:
                     continue
                 emitted.add(kid)
-                key_uri, key_line = next((u, l) for k, u, l in real if k == kid)
+                key_uri = next(u for k, u in keys if k == kid)
                 with _LOCK:
                     _KEYS[kid] = key_uri
                 pssh = pssh_and_kid(key_uri)[0]
-                new_uri = "data:text/plain;base64," + base64.b64encode(pssh).decode()
-                fixed = re.sub(r'URI="[^"]+"', 'URI="%s"' % new_uri, key_line)
-                if "KEYID=" not in fixed:
-                    fixed += ",KEYID=0x" + kid
+                fixed = ('#EXT-X-KEY:METHOD=%s,URI="data:text/plain;base64,%s",KEYFORMAT="%s",'
+                         'KEYFORMATVERSIONS="1",KEYID=0x%s'
+                         % (method, base64.b64encode(pssh).decode(), WV, kid))
+                kodiutils.log("Key line for ISA: METHOD=%s KEYID=0x%s" % (method, kid))
                 out.append(fixed)
                 continue
             if s.startswith("#EXT-X-MAP"):
@@ -194,6 +213,33 @@ class Handler(BaseHTTPRequestHandler):
         kodiutils.log("Song playlist rewritten: Widevine key(s) %s, %d original key line(s) replaced"
                       % (sorted(emitted), dropped))
         self._reply(200, "\n".join(out).encode() + b"\n", "application/vnd.apple.mpegurl")
+
+    def _scheme_method(self, lines, target):
+        """The HLS METHOD matching the init segment's protection scheme:
+        cenc (AES-CTR) -> SAMPLE-AES-CTR, cbcs (AES-CBC) -> SAMPLE-AES, the
+        two ISA maps to its crypto modes. Read from the schm box rather than
+        assumed; falls back to SAMPLE-AES-CTR (gamdl treats ctrp as cenc)."""
+        for line in lines:
+            if not line.startswith("#EXT-X-MAP"):
+                continue
+            m = re.search(r'URI="([^"]+)"', line)
+            br = re.search(r'BYTERANGE="(\d+)@(\d+)"', line)
+            headers = {"User-Agent": UA}
+            if br:
+                start = int(br.group(2))
+                headers["Range"] = "bytes=%d-%d" % (start, start + int(br.group(1)) - 1)
+            try:
+                data = requests.get(urljoin(target, m.group(1)), headers=headers, timeout=30).content
+                i = data.find(b"schm")
+                scheme = data[i + 8:i + 12].decode("ascii", "replace") if i >= 0 else None
+            except Exception as exc:
+                kodiutils.log_error("Init scheme read failed: %s" % exc)
+                scheme = None
+            kodiutils.log("Init segment protection scheme: %s" % scheme)
+            if scheme in ("cbcs", "cbc1"):
+                return "SAMPLE-AES"
+            return "SAMPLE-AES-CTR"
+        return "SAMPLE-AES-CTR"
 
     def _init(self, target, kid):
         headers = {"User-Agent": UA}
