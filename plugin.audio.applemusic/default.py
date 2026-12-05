@@ -24,7 +24,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "105"
+BUILD = "107"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -536,6 +536,11 @@ def library(api, kind=None):
         folder("Music Videos", action="library", kind="music-videos")
         folder("Recently Added", action="library", kind="recently-added")
         folder("Search Your Library", action="libsearch")
+        for label, act in (("Add to Kodi's music library", "kodisync"),
+                           ("Remove from Kodi's music library", "kodiunsync")):
+            li = xbmcgui.ListItem(label)
+            li.setProperty("IsPlayable", "false")
+            xbmcplugin.addDirectoryItem(HANDLE, url(action=act), li, False)
         return end()
     if kind == "recently-added":
         add_any(api.recently_added())
@@ -856,13 +861,108 @@ def queue_autoplay(api, catalog_id):
         kodiutils.log_error("Autoplay failed: %s" % exc)
 
 
-# Kodi's music library: this addon no longer adds songs to it. Builds 82-94
-# did, through Kodi's music scanner reading this addon's folders, and Kodi
-# keeps rescanning the folders it learnt then at every library update. Any
-# folder read during a music scan is therefore answered with nothing to
-# import or open: Kodi drops the songs it had from it, nothing is crawled,
-# and Clean library then forgets the paths.
-SCAN_SAFE = ("play", "station", "live", "video", "iptv_channels", "iptv_epg", "noop")
+# Builds 82-94 added songs to Kodi's music library through Kodi's music
+# scanner reading this addon's folders, and Kodi keeps rescanning folders it
+# learnt then at every library update. Any folder read during a music scan
+# is therefore answered with nothing to import or open: nothing is crawled.
+# Songs now go straight into Kodi's database (lib/kodilibrary.py).
+SCAN_SAFE = ("play", "station", "live", "video", "iptv_channels", "iptv_epg", "noop",
+             "kodisync", "kodiunsync")
+
+
+def _library_artist_art(api):
+    """Artist name -> picture. A library artist has none of its own; the
+    web player asks for its catalogue artist's (include=catalog)."""
+    out = {}
+    try:
+        for res in api.get_all_parallel("/v1/me/library/artists", {
+                "limit": 100, "include": "catalog", "fields[artists]": "artwork,name"}, user=True, pages=50):
+            name = (res.get("attributes") or {}).get("name")
+            cat = (((res.get("relationships") or {}).get("catalog") or {}).get("data") or [{}])[0]
+            thumb = art(cat.get("attributes") or {}) or art(res.get("attributes") or {})
+            if name and thumb:
+                out[name] = thumb
+    except Exception as exc:
+        kodiutils.log_error("Artist pictures for Kodi's library failed: %s" % exc)
+    return out
+
+
+def kodi_library_add(api):
+    from lib import kodilibrary
+    if kodilibrary.shared_database():
+        return xbmcgui.Dialog().ok("Apple Music", "Kodi's music library is on a MySQL server, "
+                                   "which this add-on can't add to.")
+    if not xbmcgui.Dialog().yesno("Apple Music", "Add your Apple Music library songs to Kodi's music library?\n\n"
+                                  "Run it again later to pick up changes. A backup of Kodi's music "
+                                  "database is kept in this add-on's profile folder."):
+        return
+    progress = xbmcgui.DialogProgress()
+    progress.create("Apple Music", "Reading your Apple Music library...")
+    try:
+        found = api.library("songs")
+        progress.update(30, "Reading artist pictures...")
+        artist_art = _library_artist_art(api)
+        songs = []
+        for res in found:
+            a = res.get("attributes") or {}
+            pp = a.get("playParams") or {}
+            lib = is_library(res)
+            cid = pp.get("catalogId") or ("" if lib else pp.get("id") or res.get("id", ""))
+            date = a.get("releaseDate") or ""
+            songs.append({
+                "id": res.get("id", ""), "file": kodilibrary_song_file(res, cid),
+                "title": a.get("name") or "?", "artist": a.get("artistName") or "",
+                "album": a.get("albumName") or "",
+                "album_artist": a.get("albumArtistName") or a.get("artistName") or "",
+                "genres": [g for g in (a.get("genreNames") or []) if g != "Music"] or list(a.get("genreNames") or []),
+                "track": int(a.get("trackNumber") or 0), "disc": int(a.get("discNumber") or 0),
+                "duration": int((a.get("durationInMillis") or 0) / 1000),
+                "date": date[:10] if date[:4].isdigit() else "",
+                "added": kodilibrary._kodi_date(a.get("dateAdded")), "thumb": art(a)})
+
+        def step(n, total):
+            progress.update(40 + int(55 * n / max(total, 1)), "Adding songs: %d of %d" % (n, total))
+            return progress.iscanceled()
+        progress.update(40, "Adding songs to Kodi's library...")
+        added, removed, total = kodilibrary.sync(songs, artist_art, step)
+    except Exception as exc:
+        progress.close()
+        kodiutils.log_error("Adding to Kodi's library failed: %r" % exc)
+        return xbmcgui.Dialog().ok("Apple Music", "Could not add to Kodi's music library:\n%s" % exc)
+    progress.close()
+    _kodi_library_refresh()
+    xbmcgui.Dialog().ok("Apple Music", "Kodi's music library: %d song(s) added, %d removed, %d from Apple Music in all."
+                        % (added, removed, total))
+
+
+def kodilibrary_song_file(res, cid):
+    from lib import kodilibrary
+    return kodilibrary.song_file(res, cid, is_library(res) and not cid)
+
+
+def kodi_library_remove():
+    from lib import kodilibrary
+    if not xbmcgui.Dialog().yesno("Apple Music", "Remove your Apple Music songs from Kodi's music library?\n\n"
+                                  "Your other music stays."):
+        return
+    try:
+        count = kodilibrary.remove()
+    except Exception as exc:
+        kodiutils.log_error("Removing from Kodi's library failed: %r" % exc)
+        return xbmcgui.Dialog().ok("Apple Music", "Could not remove from Kodi's music library:\n%s" % exc)
+    # No scan here: scanning the removed path would put it back (empty).
+    xbmc.executebuiltin("Container.Refresh")
+    xbmcgui.Dialog().ok("Apple Music", "Removed %d song(s) from Kodi's music library." % count)
+
+
+def _kodi_library_refresh():
+    """Kodi notices library changes (its Music menu, widgets) when a scan
+    finishes: scan just this addon's path, which Kodi skips at once (see
+    lib/kodilibrary.py), so nothing of yours is rescanned."""
+    from lib import kodilibrary
+    res = xbmc.executeJSONRPC(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "AudioLibrary.Scan",
+                                          "params": {"directory": kodilibrary.LIB_PATH, "showdialogs": False}}))
+    kodiutils.log("Kodi library: refresh scan of the addon's path: %s" % res)
 
 
 def favourite(api, p):
@@ -1639,7 +1739,11 @@ def router(paramstring):
     action = p.get("action")
     api = Api()
     try:
-        if (HANDLE >= 0 and action not in SCAN_SAFE
+        if not action and sys.argv[0].rstrip("/").endswith("/kodilib"):
+            # Kodi's scanner checking the path the library songs are filed
+            # under: always empty, so it skips them (lib/kodilibrary.py).
+            xbmcplugin.endOfDirectory(HANDLE)
+        elif (HANDLE >= 0 and action not in SCAN_SAFE
                 and xbmc.getCondVisibility("Library.IsScanningMusic")):
             kodiutils.log("%s read during a music scan: nothing to import or open"
                           % (action or sys.argv[0]))
@@ -1751,6 +1855,10 @@ def router(paramstring):
             playlist_edit(api, p)
         elif action == "noop":
             pass
+        elif action == "kodisync":
+            kodi_library_add(api)
+        elif action == "kodiunsync":
+            kodi_library_remove()
         elif action == "plmove":
             playlist_move(api, p)
         elif action == "pickup":
