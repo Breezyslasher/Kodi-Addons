@@ -11,10 +11,18 @@ For the item playing, in order:
 2. The lyrics on the item's music info tag (MusicPlayer.Lyrics): embedded
    lyrics of local files, or LRC an add-on attached.
 3. A .lrc file next to a local or network file (song.mp3 -> song.lrc).
+4. For a song from PlexKodiConnect: the lyrics Plex has for the track
+   (a .lrc or .txt next to the music on the server, or LyricFind's). Plex
+   lists them as the track's streams with streamType 4 and serves each at
+   its key, /library/streams/<id>.
 """
 
+import json
 import os
+import sqlite3
 import sys
+from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.request import Request, urlopen
 
 import xbmc
 import xbmcaddon
@@ -57,12 +65,129 @@ def sidecar(path):
         f.close()
 
 
+PKC = "plugin.video.plexkodiconnect"
+
+
+def _plex_track(kodi_id):
+    """The Plex id of a song PlexKodiConnect added to Kodi's library: its
+    own database (special://database/plex.db, table track) maps Kodi's song
+    id to Plex's."""
+    path = xbmcvfs.translatePath("special://database/plex.db")
+    if not kodi_id or not os.path.exists(path):
+        return None
+    conn = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=5)
+    try:
+        row = conn.execute("SELECT plex_id FROM track WHERE kodi_id = ?", (int(kodi_id),)).fetchone()
+    finally:
+        conn.close()
+    return row[0] if row else None
+
+
+def _plex_server(playing):
+    """(server address, token): from the playing address when it is the
+    Plex server's own (PlexKodiConnect's add-on paths), else from
+    PlexKodiConnect's settings."""
+    u = urlparse(playing or "")
+    token = (parse_qs(u.query).get("X-Plex-Token") or [""])[0]
+    if u.scheme in ("http", "https") and "/library/parts/" in u.path and token:
+        return "%s://%s" % (u.scheme, u.netloc), token
+    try:
+        pkc = xbmcaddon.Addon(PKC)
+    except RuntimeError:
+        return None, None
+    host, port = pkc.getSetting("ipaddress"), pkc.getSetting("port")
+    if not host or not port:
+        return None, None
+    scheme = "https" if pkc.getSetting("https") == "true" else "http"
+    return "%s://%s:%s" % (scheme, host, port), pkc.getSetting("accessToken")
+
+
+def _plex_get(server, path, token, json_=False):
+    sep = "&" if "?" in path else "?"
+    req = Request(server + path + sep + urlencode({"X-Plex-Token": token}) if token else server + path,
+                  headers={"Accept": "application/json" if json_ else "*/*"})
+    with urlopen(req, timeout=10) as resp:
+        body = resp.read().decode("utf-8", "replace")
+    return json.loads(body) if json_ else body
+
+
+def plex_lyrics():
+    """The lyrics Plex has for the playing PlexKodiConnect song, or ""."""
+    plex_id = _plex_track(xbmc.getInfoLabel("MusicPlayer.DBID"))
+    if not plex_id:
+        return ""
+    server, token = _plex_server(xbmc.getInfoLabel("Player.FilenameAndPath"))
+    if not server:
+        log("Plex track %s, but no Plex server address" % plex_id)
+        return ""
+    meta = _plex_get(server, "/library/metadata/%s" % plex_id, token, json_=True)
+    streams = []
+    for item in (meta.get("MediaContainer") or {}).get("Metadata") or []:
+        for media in item.get("Media") or []:
+            for part in media.get("Part") or []:
+                streams += [st for st in part.get("Stream") or [] if st.get("streamType") == 4 and st.get("key")]
+    if not streams:
+        log("Plex has no lyrics for track %s" % plex_id)
+        return ""
+    # Your own file next to the music first, then timed before untimed.
+    streams.sort(key=lambda st: ("localmedia" not in (st.get("provider") or ""), not st.get("timed")))
+    for st in streams:
+        # Routes as VitaPlex fetches them (its plex_client.cpp fetchLyrics):
+        # /library/streams/<id> alone answers 200 with an empty body for
+        # lyrics. <key>.<codec> serves a file next to the music (.lrc or
+        # .txt); <key>?format=xml is Plex's own lyrics document, for
+        # LyricFind's lyrics.
+        routes = ([st["key"] + "." + st["codec"]] if st.get("codec") else []) + [st["key"] + "?format=xml"]
+        for route in routes:
+            try:
+                body = _plex_get(server, route, token)
+            except Exception as exc:
+                log("Plex lyrics %s: %s" % (route.split("/")[-1].split("?")[0], type(exc).__name__))
+                continue
+            text = _plex_xml_to_lrc(body) if "<Line" in body else body
+            if text.strip():
+                log("Plex lyrics for track %s: %s from %s (%s)" % (
+                    plex_id, "timed" if st.get("timed") else "untimed",
+                    route.rsplit("/", 1)[-1], st.get("provider") or "?"))
+                return text
+    log("Plex lyrics for track %s: every route came back empty" % plex_id)
+    return ""
+
+
+def _plex_xml_to_lrc(body):
+    """Plex's lyrics document as LRC: <Line startOffset="ms"> holding
+    <Span text="..."/> (LyricFind's shape) or <Span>text</Span>."""
+    import re
+    from xml.sax.saxutils import unescape
+    out = []
+    for m in re.finditer(r"<Line\b([^>]*)>(.*?)</Line>", body, re.S):
+        at = re.search(r'start(?:Time)?Offset="(\d+)"', m.group(1))
+        words = re.findall(r'<Span\b[^>]*\btext="([^"]*)"', m.group(2)) or [
+            t for t in re.findall(r">([^<]+)<", m.group(2)) if t.strip()]
+        text = " ".join(unescape(w, {"&quot;": '"', "&apos;": "'", "&#34;": '"', "&#39;": "'"}).strip()
+                        for w in words).strip()
+        if at:
+            ms = int(at.group(1))
+            out.append("[%02d:%05.2f]%s" % (ms // 60000, (ms % 60000) / 1000.0, text))
+        elif text:
+            out.append(text)
+    return "\n".join(out)
+
+
 def current_lines():
     text = xbmc.getInfoLabel("MusicPlayer.Lyrics")
     source = "the song's info tag"
     if not text.strip():
         text = sidecar(xbmc.getInfoLabel("Player.FilenameAndPath"))
         source = "a .lrc file"
+    if not text.strip():
+        try:
+            text = plex_lyrics()
+        except Exception as exc:
+            # Never the address: it carries the Plex token.
+            log("Plex lyrics failed: %s" % type(exc).__name__)
+            text = ""
+        source = "Plex"
     lines = parse_lrc(text) if text.strip() else []
     log("Lyrics from %s: %d line(s)" % (source, len(lines)) if lines else "No lyrics for this item")
     return lines
