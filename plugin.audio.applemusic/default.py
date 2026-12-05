@@ -24,7 +24,7 @@ HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "110"
+BUILD = "111"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1327,8 +1327,54 @@ def attach_song_info(api, li, item_id, catalog_id):
         tag.setYear(int(a["releaseDate"][:4]))
     li.setLabel(a.get("name") or li.getLabel())
     thumb = art(a)
-    if thumb:
-        li.setArt({"thumb": thumb, "icon": thumb})
+    arts = {"thumb": thumb, "icon": thumb} if thumb else {}
+    # The player's background: the artist's picture, not the album cover
+    # again (song lists set the cover as fanart).
+    fanart = artist_background(api, res)
+    if fanart:
+        arts["fanart"] = fanart
+    if arts:
+        li.setArt(arts)
+
+
+def _sized(entry, width=1920):
+    """An Apple artwork entry ({url, width, height}) as an image address at
+    the given width, keeping its shape."""
+    tmpl = (entry or {}).get("url") or ""
+    if not tmpl:
+        return ""
+    w, h = entry.get("width") or width, entry.get("height") or width
+    height = int(round(width * float(h) / float(w))) if w else width
+    return tmpl.replace("{w}", str(width)).replace("{h}", str(height)).replace("{c}", "bb").replace("{f}", "jpg")
+
+
+def artist_background(api, song):
+    """The song's artist's wide picture, as Apple's web player shows behind
+    an artist (its wideArtwork: editorialArtwork.centeredFullscreenBackground,
+    asked for with extend=editorialArtwork), else the artist's banner
+    (bannerUber), else the artist's photo. "" if Apple has none."""
+    try:
+        if song.get("type") == "library-songs":
+            return ""
+        artist_id = None
+        rel = (((song.get("relationships") or {}).get("artists") or {}).get("data") or [])
+        if rel:
+            artist_id = rel[0].get("id")
+        else:
+            d = api.get(api.cat("/songs/%s/artists" % song.get("id")))
+            artist_id = ((d.get("data") or [{}])[0]).get("id")
+        if not artist_id:
+            return ""
+        a = (api.get(api.cat("/artists/%s" % artist_id), {"extend": "editorialArtwork"})["data"][0]
+             .get("attributes") or {})
+        ed = a.get("editorialArtwork") or {}
+        for key in ("centeredFullscreenBackground", "bannerUber"):
+            if ed.get(key, {}).get("url"):
+                return _sized(ed[key])
+        return art(a, 1080)
+    except Exception as exc:
+        kodiutils.log("Artist background failed: %s" % exc)
+        return ""
 
 
 def attach_lyrics(api, li, catalog_id):
