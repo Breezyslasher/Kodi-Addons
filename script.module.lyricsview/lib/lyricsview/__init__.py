@@ -165,7 +165,11 @@ REST_COLOR = "80FFFFFF"
 # Characters of the large font (font37) that fit the 730-wide column: a
 # 48-character line just fitted in Estuary; a little under, since letters
 # vary in width.
-ROW_CHARS = 44
+# Rows are split to fit the line being sung, which is drawn larger
+# (font37) than the others (font27) in the 730-wide list: 44 characters fit
+# font27, but a 44-character row was cut off once it became the sung line
+# ("...where I harv..."). 44 * 27 / 37 is about 32.
+ROW_CHARS = 32
 
 
 def current_index(lines, now):
