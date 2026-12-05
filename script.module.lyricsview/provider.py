@@ -195,6 +195,8 @@ def current_lines():
 
 def main():
     if not xbmc.Player().isPlaying():
+        if "auto" in sys.argv[1:]:
+            return
         return xbmcgui.Dialog().notification("Lyrics", "Nothing is playing", xbmcgui.NOTIFICATION_INFO, 3000)
     other = handler()
     if other:
@@ -202,6 +204,8 @@ def main():
         return xbmc.executebuiltin("RunScript(%s)" % other)
     lines = current_lines()
     if not lines:
+        if "auto" in sys.argv[1:]:
+            return      # opened by the service: no notice when there are none
         s = xbmcaddon.Addon(MODULE_ID).getLocalizedString
         return xbmcgui.Dialog().notification("Lyrics", s(30000), xbmcgui.NOTIFICATION_INFO, 3000)
     show(lines, loader=current_lines)

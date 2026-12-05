@@ -24,3 +24,15 @@ msgstr ""
 msgctxt "#30003"
 msgid "Lyrics"
 msgstr ""
+
+msgctxt "#30010"
+msgid "General"
+msgstr ""
+
+msgctxt "#30011"
+msgid "Display lyrics automatically"
+msgstr ""
+
+msgctxt "#30012"
+msgid "While the full-screen music player is showing, open the lyrics for each song that has them, as CU LRC Lyrics does. Closed lyrics come back with the next song."
+msgstr ""
