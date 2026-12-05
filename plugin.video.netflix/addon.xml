@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.netflix" name="Netflix" version="2026.12.3" provider-name="libdev, jojo, asciidisco, caphm, castagnait">
+<addon id="plugin.video.netflix" name="Netflix" version="2026.12.5" provider-name="libdev, jojo, asciidisco, caphm, castagnait">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
     <import addon="script.module.addon.signals" version="0.0.6+matrix.1"/>
@@ -87,7 +87,8 @@
     <email></email>
     <forum>https://forum.kodi.tv/showthread.php?tid=329767</forum>
     <source>https://github.com/CastagnaIT/plugin.video.netflix</source>
-    <news>v2026.12.1.1 (2026-12-01)
+    <news>v2026.12.5 (2026-12-05)
+- The log is no longer flooded by the notifications of other add-ons (one warning per song added to a playlist): only the player events of a Netflix playback are logged, at debug level
 - New menu: Rated titles (the titles this profile rated)
 - Viewing history: "Hide from viewing history" (a show with all its episodes) and "Hide all viewing history"
 - Shows: "New episodes reminder" (the website reminder of new episodes and seasons)
