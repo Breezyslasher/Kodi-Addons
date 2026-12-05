@@ -233,18 +233,32 @@ def sync(songs, artist_art, progress=None):
 def _tidy(cur, record):
     """Drop this addon's albums with no songs left, and the artists and
     genres it created that nothing uses any more."""
+    # Each delete also checks the row still has the recorded name, in case
+    # Kodi deleted ours and gave its id to something of yours since.
     for key, idalbum in list(record["albums"].items()):
+        row = cur.execute("SELECT strAlbum FROM album WHERE idAlbum = ?", (idalbum,)).fetchone()
+        if not row or (row[0] or "").lower() != key.split("\n")[0] and key.split("\n")[0]:
+            del record["albums"][key]       # not ours any more: leave it alone
+            continue
         if not cur.execute("SELECT 1 FROM song WHERE idAlbum = ? LIMIT 1", (idalbum,)).fetchone():
             cur.execute("DELETE FROM album WHERE idAlbum = ?", (idalbum,))
             del record["albums"][key]
     for key, (idartist, created) in list(record["artists"].items()):
         if not created:
             continue
+        row = cur.execute("SELECT strArtist FROM artist WHERE idArtist = ?", (idartist,)).fetchone()
+        if not row or (row[0] or "").lower() != key:
+            del record["artists"][key]
+            continue
         if not (cur.execute("SELECT 1 FROM song_artist WHERE idArtist = ? LIMIT 1", (idartist,)).fetchone()
                 or cur.execute("SELECT 1 FROM album_artist WHERE idArtist = ? LIMIT 1", (idartist,)).fetchone()):
             cur.execute("DELETE FROM artist WHERE idArtist = ?", (idartist,))
             del record["artists"][key]
     for key, (idgenre, created) in list(record["genres"].items()):
+        row = cur.execute("SELECT strGenre FROM genre WHERE idGenre = ?", (idgenre,)).fetchone()
+        if not row or (row[0] or "").lower() != key:
+            del record["genres"][key]
+            continue
         if created and not cur.execute("SELECT 1 FROM song_genre WHERE idGenre = ? LIMIT 1", (idgenre,)).fetchone():
             cur.execute("DELETE FROM genre WHERE idGenre = ?", (idgenre,))
             del record["genres"][key]
