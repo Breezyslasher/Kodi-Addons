@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.audio.applemusic" name="Apple Music" version="2026.12.5.1" provider-name="Breezyslasher">
+<addon id="plugin.audio.applemusic" name="Apple Music" version="2026.12.5" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -25,9 +25,7 @@ EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses t
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.5.1 - Fanart in 16:9 (1920x1080) like the other add-ons, so it fills the home-screen tile.
-
-2026.12.5 - Add your Apple Music library to Kodi's music library (Library menu), with artwork; Kodi's library updates keep the songs, and Remove takes out only what was added. Security and reliability fixes.
+		<news>2026.12.5 - Add your Apple Music library to Kodi's music library (Library menu), with artwork; Kodi's library updates keep the songs, and Remove takes out only what was added. Security and reliability fixes.
 
 2026.12.4 - First release: catalogue browsing, library, previews, full-track Widevine playback; Recently Played; Radio (live stations, your station, recent stations, stations by genre, and a station from any song); a Library folder (playlists, albums, artists, songs, music videos); artist pages (top songs, albums, music videos); music videos; context menu: add to / remove from library (also on songs found outside the library), add to playlist (or a new one), remove from playlist; Listen Now, Browse, heavy rotation, recently added, Replay, playlist folders, library search, search suggestions, full artist and album pages, curators; love / dislike; rename, describe and reorder playlists; plays reported to Apple Music; the song on air shown for live radio; its own Apple ID sign-in (no Apple TV addon needed); experimental Dolby Atmos; lyrics (synced where available); autoplay when the queue ends; artist stations; song credits and Go to artist; live station schedules; Friends (profiles, following, followers, requests, shared playlists); search paging; libraries beyond 500 items; automatic token renewal; synced lyrics over Kodi's player with Apple's word-by-word timing, available from the player's Lyrics button; Apple's live radio stations in Kodi's Radio section and TV guide through IPTV Manager; broadcast radio stations with the song on air and its lyrics; favourites and pins; pick up and drop to reorder playlists; Suggested songs for your playlists.</news>
 	</extension>
