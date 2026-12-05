@@ -66,7 +66,17 @@ def current():
         note = json.loads(_home().getProperty(PROP) or "{}")
     except ValueError:
         return None
-    if not note or not _same_file(note.get("file", ""), xbmc.getInfoLabel("Player.FilenameAndPath")):
+    if not note:
+        return None
+    # The address the player reads, as the Apple Music service noted it
+    # (Player.getPlayingFile). Not Player.FilenameAndPath: for an add-on's
+    # item that is the plugin:// address Kodi opened, which never matches.
+    try:
+        playing = xbmc.Player().getPlayingFile()
+    except Exception:
+        playing = ""
+    if not _same_file(note.get("file", ""), playing):
+        log("its note is for another stream; not using it")
         return None
     return note
 
