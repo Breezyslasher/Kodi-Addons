@@ -1,17 +1,16 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.audio.applemusic" name="Apple Music" version="2026.12.5" provider-name="Breezyslasher">
+<addon id="plugin.audio.applemusic" name="Apple Music" version="2026.12.6" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
 		<import addon="inputstream.adaptive" version="21.0.0"/>
 		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
-		<import addon="script.module.lyricsview" version="2026.12.4"/>
+		<import addon="script.module.lyricsview" version="2026.12.5"/>
 	</requires>
 	<extension point="xbmc.python.pluginsource" library="default.py">
 		<provides>audio</provides>
 	</extension>
 	<extension point="xbmc.service" library="service.py"/>
-	<extension point="xbmc.python.lyrics" library="default.py"/>
 	<extension point="xbmc.addon.metadata">
 		<summary lang="en_GB">Apple Music client for Kodi (experimental test build)</summary>
 		<description lang="en_GB">Browse the Apple Music catalogue (search, charts, albums, playlists, artists) and your library, and play songs through InputStream Adaptive with Widevine.
