@@ -15,16 +15,16 @@ import xbmcplugin
 from lib import kodiutils, lyrics, proxy
 from lib.api import Api, AppleMusicError, media_user_token
 
-# As a plugin Kodi passes (plugin://..., handle, ?query). As the skin's lyrics
-# script (the player's Lyrics button runs RunScript on the addon registered as
-# xbmc.python.lyrics) there is no handle.
+# As a plugin Kodi passes (plugin://..., handle, ?query). Run as a script
+# (RunScript, by Lyrics View for this addon's songs: the xbmc.python.library
+# extension) there is no handle.
 AS_SCRIPT = len(sys.argv) < 2 or not str(sys.argv[1]).lstrip("-").isdigit()
 BASE = "plugin://plugin.audio.applemusic/" if AS_SCRIPT else sys.argv[0]
 HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "107"
+BUILD = "110"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.
@@ -1292,6 +1292,45 @@ def resolve_song(api, item_id, catalog_id, lib, preview):
     return li
 
 
+def attach_song_info(api, li, item_id, catalog_id):
+    """The song's title, artist, album and cover on the item handed to Kodi.
+    Kodi replaces the playing item's details with this item's music tag, so
+    without them the player (and the Lyrics button, and anything reading
+    MusicPlayer.Artist) had only the lyrics and the label."""
+    try:
+        if catalog_id:
+            res = api.song(catalog_id)
+        elif item_id:
+            res = api.get("/v1/me/library/songs/%s" % item_id, user=True)["data"][0]
+        else:
+            return
+    except Exception as exc:
+        kodiutils.log("Song details for the player failed: %s" % exc)
+        return
+    a = res.get("attributes") or {}
+    tag = li.getMusicInfoTag()
+    tag.setMediaType("song")
+    tag.setTitle(a.get("name") or "")
+    tag.setArtist(a.get("artistName") or "")
+    tag.setAlbum(a.get("albumName") or "")
+    if a.get("albumArtistName"):
+        tag.setAlbumArtist(a["albumArtistName"])
+    if a.get("trackNumber"):
+        tag.setTrack(int(a["trackNumber"]))
+    if a.get("discNumber"):
+        tag.setDisc(int(a["discNumber"]))
+    if a.get("durationInMillis"):
+        tag.setDuration(int(a["durationInMillis"] / 1000))
+    if a.get("genreNames"):
+        tag.setGenres([g for g in a["genreNames"] if g != "Music"] or a["genreNames"])
+    if (a.get("releaseDate") or "")[:4].isdigit():
+        tag.setYear(int(a["releaseDate"][:4]))
+    li.setLabel(a.get("name") or li.getLabel())
+    thumb = art(a)
+    if thumb:
+        li.setArt({"thumb": thumb, "icon": thumb})
+
+
 def attach_lyrics(api, li, catalog_id):
     """Put the song's lyrics on its info tag (MusicPlayer.Lyrics): LRC when
     Apple's TTML is line-synced, else plain text."""
@@ -1558,6 +1597,7 @@ def play(api, p):
     if li is None:
         kodiutils.notify("Could not play this song")
         return xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+    attach_song_info(api, li, p.get("id", ""), p.get("cid", ""))
     attach_lyrics(api, li, p.get("cid", ""))
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
     queue_autoplay(api, p.get("cid", ""))
