@@ -165,7 +165,13 @@ REST_COLOR = "80FFFFFF"
 # Characters of the large font (font37) that fit the 730-wide column: a
 # 48-character line just fitted in Estuary; a little under, since letters
 # vary in width.
+# A line is one row (up to ROW_CHARS characters, what fits the normal lyric
+# font, font27, in the 730-wide list) while it isn't being sung. The line
+# being sung is drawn larger (font37), where only about 44 * 27 / 37 = 32
+# characters fit, so that line alone is split at SUNG_ROW_CHARS (a 44
+# character row was cut off once it became the sung line).
 ROW_CHARS = 44
+SUNG_ROW_CHARS = 32
 
 
 def current_index(lines, now):
@@ -178,20 +184,21 @@ def current_index(lines, now):
     return idx
 
 
-def rows(lines, per_row=ROW_CHARS):
+def rows(lines, per_row=ROW_CHARS, sung=-1, sung_per_row=SUNG_ROW_CHARS):
     """Each line split into rows of at most per_row characters (greedy
-    word wrap): [{line, start, end}] with the line's index and the row's
-    character span in its text."""
+    word wrap), the sung line (index sung) at sung_per_row: [{line, start,
+    end}] with the line's index and the row's character span in its text."""
     out = []
     for i, line in enumerate(lines):
         text = line["text"]
+        width = sung_per_row if i == sung else per_row
         a = 0
         while a < len(text):
-            if len(text) - a <= per_row:
+            if len(text) - a <= width:
                 b = len(text)
             else:
-                cut = text.rfind(" ", a, a + per_row + 1)
-                b = cut if cut > a else a + per_row
+                cut = text.rfind(" ", a, a + width + 1)
+                b = cut if cut > a else a + width
             out.append({"line": i, "start": a, "end": b})
             a = b + 1 if b < len(text) and text[b] == " " else b
     return out
@@ -292,14 +299,7 @@ if xbmcgui is not None:
         def _fill(self, lines):
             self.lines = list(lines or [])
             self.synced = bool(self.lines) and all(l["start"] is not None for l in self.lines)
-            self.rows = rows(self.lines)
-            self.first_row = {}
-            items = []
-            for n, row in enumerate(self.rows):
-                self.first_row.setdefault(row["line"], n)
-                items.append(xbmcgui.ListItem(self.lines[row["line"]]["text"][row["start"]:row["end"]]))
-            self.list.reset()
-            self.list.addItems(items or [xbmcgui.ListItem(self.text["none"])])
+            self._layout(-1)
             words = any(l["words"] for l in self.lines)
             self.status.setLabel(self.text["words"] if words else self.text["synced"] if self.synced
                                  else self.text["plain"] if self.lines else "")
@@ -307,6 +307,27 @@ if xbmcgui is not None:
             self.shown_text = {}
             self.selected = None
             self.last_user = 0.0          # a new item starts by following
+
+        def _layout(self, sung):
+            """(Re)build the list's rows, the sung line split to fit its
+            larger font. Kodi's list can't insert rows, so it is refilled;
+            a refill keeps the scroll position (CGUIBaseContainer::Reset
+            leaves the offset), but its next move is a jump, not a scroll,
+            so this is done only when the sung line's rows differ."""
+            self.rows = rows(self.lines, sung=sung)
+            self.first_row = {}
+            items = []
+            for n, row in enumerate(self.rows):
+                self.first_row.setdefault(row["line"], n)
+                item = xbmcgui.ListItem(self.lines[row["line"]]["text"][row["start"]:row["end"]])
+                if row["line"] == sung:
+                    item.setProperty("current", "1")
+                items.append(item)
+            self.list.reset()
+            self.list.addItems(items or [xbmcgui.ListItem(self.text["none"])])
+
+        def _needs_split(self, idx):
+            return 0 <= idx < len(self.lines) and len(self.lines[idx]["text"]) > SUNG_ROW_CHARS
 
         def _load(self):
             """The loader's lines; a (lines, title, subtitle, art) tuple
@@ -351,7 +372,19 @@ if xbmcgui is not None:
                         self._fill([])
                 if self.synced:
                     idx = max(0, current_index(self.lines, now))
-                    if idx != self.shown:
+                    if idx != self.shown and (self._needs_split(idx) or self._needs_split(self.shown)):
+                        # The sung line's rows change: refill, then select
+                        # again (by the line, as the row numbers moved).
+                        was_line = self.rows[self.selected]["line"] if (
+                            self.selected is not None and 0 <= self.selected < len(self.rows)) else idx
+                        self._layout(idx)
+                        self.shown = idx
+                        self.shown_text = {}
+                        self.selected = None
+                        if time.time() - self.last_user <= self.IDLE:
+                            # Scrolled by hand: stay on the line they were on.
+                            self._select(self.first_row.get(was_line, 0))
+                    elif idx != self.shown:
                         # The old line's rows back to plain text and small,
                         # the new line's rows large.
                         if 0 <= self.shown < len(self.lines):
