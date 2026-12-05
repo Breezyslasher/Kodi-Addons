@@ -15,16 +15,16 @@ import xbmcplugin
 from lib import kodiutils, lyrics, proxy
 from lib.api import Api, AppleMusicError, media_user_token
 
-# As a plugin Kodi passes (plugin://..., handle, ?query). As the skin's lyrics
-# script (the player's Lyrics button runs RunScript on the addon registered as
-# xbmc.python.lyrics) there is no handle.
+# As a plugin Kodi passes (plugin://..., handle, ?query). Run as a script
+# (RunScript, by Lyrics View for this addon's songs: the xbmc.python.library
+# extension) there is no handle.
 AS_SCRIPT = len(sys.argv) < 2 or not str(sys.argv[1]).lstrip("-").isdigit()
 BASE = "plugin://plugin.audio.applemusic/" if AS_SCRIPT else sys.argv[0]
 HANDLE = -1 if AS_SCRIPT else int(sys.argv[1])
 FLAVOR = "28:ctrp256"   # AAC 256 CENC, gamdl's "aac-web"
 # Test builds all carry the same addon.xml version, so the log says which
 # build is installed.
-BUILD = "107"
+BUILD = "108"
 
 # Played by Kodi's music player in place of an Apple stream it would fail on;
 # the service then jumps to the song so Kodi opens it in the video player.

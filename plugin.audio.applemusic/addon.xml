@@ -11,7 +11,12 @@
 		<provides>audio</provides>
 	</extension>
 	<extension point="xbmc.service" library="service.py"/>
-	<extension point="xbmc.python.lyrics" library="default.py"/>
+	<!-- Run as a script by Lyrics View (RunScript) for this add-on's own
+	     songs, and by the settings' "use Lyrics View for the player's Lyrics
+	     button". xbmc.python.library rather than xbmc.python.lyrics, so it is
+	     not offered as a lyrics add-on: Lyrics View is the one to choose, and
+	     it hands Apple Music songs here. RunScript accepts this type. -->
+	<extension point="xbmc.python.library" library="default.py"/>
 	<extension point="xbmc.addon.metadata">
 		<summary lang="en_GB">Apple Music client for Kodi (experimental test build)</summary>
 		<description lang="en_GB">Browse the Apple Music catalogue (search, charts, albums, playlists, artists) and your library, and play songs through InputStream Adaptive with Widevine.
