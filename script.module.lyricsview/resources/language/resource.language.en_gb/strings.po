@@ -50,27 +50,27 @@ msgid "For songs without lyrics of their own (local files, Plex, anything Kodi p
 msgstr ""
 
 msgctxt "#30023"
-msgid "Sources"
+msgid "Order"
 msgstr ""
 
 msgctxt "#30024"
-msgid "Which online sources to use, and in what order. Apple Music has word-by-word timing for many songs and needs the Apple Music add-on signed in (or the Apple TV add-on's sign-in). LRCLIB is a free lyrics database with line-by-line timing."
+msgid "The order the sources switched on below are tried in. The first one with lyrics for the song is used."
 msgstr ""
 
 msgctxt "#30025"
-msgid "Apple Music, then LRCLIB"
+msgid "Apple Music, LRCLIB, NetEase"
 msgstr ""
 
 msgctxt "#30026"
-msgid "LRCLIB, then Apple Music"
+msgid "LRCLIB, NetEase, Apple Music"
 msgstr ""
 
 msgctxt "#30027"
-msgid "Apple Music only"
+msgid "LRCLIB, Apple Music, NetEase"
 msgstr ""
 
 msgctxt "#30028"
-msgid "LRCLIB only"
+msgid "NetEase, LRCLIB, Apple Music"
 msgstr ""
 
 msgctxt "#30029"
@@ -79,4 +79,28 @@ msgstr ""
 
 msgctxt "#30030"
 msgid "Look online first, and use the song's own lyrics (tags, .lrc file, Plex) only when nothing is found online. Useful when your own lyrics are plain text and online ones are timed."
+msgstr ""
+
+msgctxt "#30031"
+msgid "Apple Music"
+msgstr ""
+
+msgctxt "#30032"
+msgid "Word-by-word timing for many songs. Needs the Apple Music add-on signed in (or the Apple TV add-on's sign-in)."
+msgstr ""
+
+msgctxt "#30033"
+msgid "LRCLIB"
+msgstr ""
+
+msgctxt "#30034"
+msgid "lrclib.net, a free lyrics database. Line-by-line timing."
+msgstr ""
+
+msgctxt "#30035"
+msgid "NetEase Cloud Music"
+msgstr ""
+
+msgctxt "#30036"
+msgid "music.163.com, a large catalogue including Western music. Line-by-line timing."
 msgstr ""

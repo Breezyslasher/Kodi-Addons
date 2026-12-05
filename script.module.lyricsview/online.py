@@ -8,6 +8,10 @@ Sources, in the order the settings choose:
 - LRCLIB (lrclib.net): a free lyrics database, no account. /api/get
   matches title, artist, album and length (within 2 seconds); /api/search
   is the fallback, taking a result within 3 seconds. Line-timed LRC.
+- NetEase Cloud Music (music.163.com): its public search and lyrics API,
+  as CU LRC Lyrics' music163 scraper uses it; the same title, artist and
+  3-second length match. Line-timed LRC; its Chinese credit lines
+  (lyricist, composer...) are dropped and instrumentals count as none.
 
 What a song was found as (or that nothing was) is remembered for the
 session in a home window property, so each song is looked up once.
@@ -15,6 +19,7 @@ session in a home window property, so each song is looked up once.
 
 import hashlib
 import json
+import re
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -27,7 +32,11 @@ import applemusic
 MODULE_ID = "script.module.lyricsview"
 LRCLIB = "https://lrclib.net"
 UA = "Lyrics View (Kodi add-on script.module.lyricsview)"
-ORDERS = {0: ("apple", "lrclib"), 1: ("lrclib", "apple"), 2: ("apple",), 3: ("lrclib",)}
+ORDERS = {0: ("apple", "lrclib", "netease"), 1: ("lrclib", "netease", "apple"),
+          2: ("lrclib", "apple", "netease"), 3: ("netease", "lrclib", "apple")}
+NETEASE = "https://music.163.com"
+NETEASE_UA = "Mozilla/5.0 (Windows NT 10.0; WOW64; rv:51.0) Gecko/20100101 Firefox/51.0"
+NAMES = {"apple": "Apple Music", "lrclib": "LRCLIB", "netease": "NetEase"}
 
 
 def log(msg):
@@ -94,6 +103,47 @@ def lrclib_text(title, artist, album, duration):
     return hit.get("syncedLyrics") or hit.get("plainLyrics") or "", hit.get("id")
 
 
+def _norm(t):
+    return re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
+
+
+def _netease(path, params):
+    req = Request(NETEASE + path + "?" + urlencode(params), headers={"User-Agent": NETEASE_UA})
+    with urlopen(req, timeout=10) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+# NetEase puts credits first as "作词 : ..." (lyricist), "作曲 : ..."
+# (composer) and the like: a short Chinese label, then a colon.
+_CREDIT = re.compile(r"^(\[[^\]]*\])+\s*[\u4e00-\u9fff]{1,8}\s*[:：]")
+_INSTRUMENTAL = "纯音乐"   # "instrumental, please enjoy"
+
+
+def netease_text(title, artist, duration):
+    """NetEase's lyrics: (text, id) or ("", None)."""
+    found = (_netease("/api/search/get", {"s": "%s %s" % (artist, title), "type": 1, "limit": 10})
+             .get("result") or {}).get("songs") or []
+    first = _norm(artist).split(" ")[0]
+    for song in found:
+        names = " ".join(a.get("name", "") for a in song.get("artists") or [])
+        if _norm(song.get("name")) != _norm(title) or not first or first not in _norm(names):
+            continue
+        if duration and song.get("duration") and abs(song["duration"] / 1000.0 - duration) > 3:
+            continue
+        lrc = ((_netease("/api/song/lyric", {"id": song["id"], "lv": -1, "kv": -1, "tv": -1})
+                .get("lrc") or {}).get("lyric") or "")
+        if not lrc.strip() or _INSTRUMENTAL in lrc[:200]:
+            continue
+        return "\n".join(l for l in lrc.splitlines() if not _CREDIT.match(l)), song["id"]
+    return "", None
+
+
+def _sources():
+    """The sources switched on, in the chosen order."""
+    order = ORDERS.get(_setting(int, "online_order", 0), ORDERS[0])
+    return tuple(src for src in order if _setting(bool, "online_" + src, True))
+
+
 def _remembered(key):
     return xbmcgui.Window(10000).getProperty("lyricsview.online." + key)
 
@@ -125,10 +175,15 @@ def lines(parse_lrc, parse_ttml):
                 got = parse_lrc(hit.get("syncedLyrics") or hit.get("plainLyrics") or "")
                 if got:
                     return got, "LRCLIB"
+            elif source == "netease":
+                lrc = ((_netease("/api/song/lyric", {"id": int(ident), "lv": -1, "kv": -1, "tv": -1})
+                        .get("lrc") or {}).get("lyric") or "")
+                got = parse_lrc("\n".join(l for l in lrc.splitlines() if not _CREDIT.match(l)))
+                if got:
+                    return got, "NetEase"
         except Exception as exc:
             log("%s %s again: %s" % (source, ident, type(exc).__name__))
-    order = ORDERS.get(_setting(int, "online_order", 0), ORDERS[0])
-    for source in order:
+    for source in _sources():
         try:
             if source == "apple":
                 got, sid = applemusic.find_song_lines(title, artist, duration, parse_ttml)
@@ -143,6 +198,13 @@ def lines(parse_lrc, parse_ttml):
                     log("LRCLIB %s, for %s - %s" % (lid, artist, title))
                     _remember(key, "lrclib:%s" % lid)
                     return got, "LRCLIB"
+            elif source == "netease":
+                text, nid = netease_text(title, artist, duration)
+                got = parse_lrc(text) if text else []
+                if got:
+                    log("NetEase %s, for %s - %s" % (nid, artist, title))
+                    _remember(key, "netease:%s" % nid)
+                    return got, "NetEase"
         except LookupError as exc:     # Apple Music not signed in
             log("Apple Music skipped: %s" % exc)
         except Exception as exc:

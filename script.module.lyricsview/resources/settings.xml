@@ -33,6 +33,30 @@
 					</dependencies>
 					<control type="spinner" format="string"/>
 				</setting>
+				<setting id="online_apple" type="boolean" label="30031" help="30032">
+					<level>0</level>
+					<default>true</default>
+					<dependencies>
+						<dependency type="enable" setting="online_enabled">true</dependency>
+					</dependencies>
+					<control type="toggle"/>
+				</setting>
+				<setting id="online_lrclib" type="boolean" label="30033" help="30034">
+					<level>0</level>
+					<default>true</default>
+					<dependencies>
+						<dependency type="enable" setting="online_enabled">true</dependency>
+					</dependencies>
+					<control type="toggle"/>
+				</setting>
+				<setting id="online_netease" type="boolean" label="30035" help="30036">
+					<level>0</level>
+					<default>true</default>
+					<dependencies>
+						<dependency type="enable" setting="online_enabled">true</dependency>
+					</dependencies>
+					<control type="toggle"/>
+				</setting>
 				<setting id="online_prefer" type="boolean" label="30029" help="30030">
 					<level>0</level>
 					<default>false</default>
