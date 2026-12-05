@@ -12,7 +12,7 @@
         <setting id="preview_fallback" type="bool" label="30012" default="true" />
         <setting id="report_plays" type="bool" label="30013" default="true" />
         <setting id="lyrics" type="bool" label="30020" default="true" />
-        <setting id="lyrics_button" type="action" label="30022" action="RunScript(plugin.audio.applemusic,lyricsbutton)" />
+        <setting id="lyrics_button" type="action" label="30022" action="Skin.SetString(LyricScript_Path,script.module.lyricsview)" />
         <setting id="autoplay" type="bool" label="30021" default="true" />
     </category>
     <category label="30023">

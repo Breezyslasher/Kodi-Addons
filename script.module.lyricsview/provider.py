@@ -5,9 +5,10 @@ xbmc.python.lyrics add-ons when that is empty).
 
 For the item playing, in order:
 
-1. An add-on that has better lyrics for it: one that put its id in the
-   home window property "lyricsview.handler" while its item plays (Apple
-   Music does, for its word-timed lyrics) is run instead.
+1. For the Apple Music add-on's songs and live radio: Apple's lyrics,
+   word-timed when Apple has them, fetched here with the tokens that add-on
+   saved (applemusic.py). An add-on that puts its id in the home window
+   property "lyricsview.handler" while its item plays is run instead.
 2. The lyrics on the item's music info tag (MusicPlayer.Lyrics): embedded
    lyrics of local files, or LRC an add-on attached.
 3. A .lrc file next to a local or network file (song.mp3 -> song.lrc).
@@ -30,7 +31,8 @@ import xbmcgui
 import xbmcvfs
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-from lyricsview import MODULE_ID, parse_lrc, show  # noqa: E402
+from lyricsview import MODULE_ID, parse_lrc, parse_ttml, show  # noqa: E402
+import applemusic  # noqa: E402
 
 HANDLER = "lyricsview.handler"
 
@@ -175,6 +177,18 @@ def _plex_xml_to_lrc(body):
 
 
 def current_lines():
+    apple = applemusic.current()
+    if apple and apple.get("id"):
+        # Before the song's info tag: the Apple Music add-on puts line-timed
+        # lyrics there; Apple's word-timed ones are better.
+        try:
+            lines = applemusic.song_lines(apple["id"], parse_ttml)
+        except Exception as exc:
+            log("Apple Music lyrics failed: %s" % type(exc).__name__)
+            lines = []
+        if lines:
+            log("Lyrics from Apple Music: %d line(s)" % len(lines))
+            return lines
     text = xbmc.getInfoLabel("MusicPlayer.Lyrics")
     source = "the song's info tag"
     if not text.strip():
@@ -198,6 +212,15 @@ def main():
         if "auto" in sys.argv[1:]:
             return
         return xbmcgui.Dialog().notification("Lyrics", "Nothing is playing", xbmcgui.NOTIFICATION_INFO, 3000)
+    apple = applemusic.current()
+    if apple and apple.get("live"):
+        # Live radio: the song on air's lyrics, switching when it changes
+        # (the stream's address never does, hence watch=).
+        lines, title, subtitle, art = applemusic.live_lyrics(parse_ttml)
+        if not lines and "auto" in sys.argv[1:]:
+            return
+        return show(lines, loader=lambda: applemusic.live_lyrics(parse_ttml), title=title,
+                    subtitle=subtitle, art=art, watch=applemusic.on_air)
     other = handler()
     if other:
         log("Handing the lyrics to %s" % other)

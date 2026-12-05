@@ -125,18 +125,22 @@ def broadcast_tick(player):
             artist, fields["text"], "" if track in ("", "0") else " (Apple id %s)" % track))
 
 
-LYRICS_HANDLER = "lyricsview.handler"
+LYRICS_NOTE = "lyricsview.applemusic"
 
 
-def claim_lyrics(ours):
-    """Tell Lyrics View (script.module.lyricsview, the player's Lyrics
-    button) to hand this addon its own songs, which have Apple's word
-    timing; any other item it shows itself."""
+def note_for_lyrics(playing, item, live):
+    """Tell Lyrics View (script.module.lyricsview) what this addon is
+    playing, so it fetches the lyrics itself with this addon's saved tokens:
+    {"file", "id"} for a catalogue song, {"file", "live": true} for live
+    radio (the song on air is in applemusic.live). Anything else clears it:
+    library-only uploads and music videos have no Apple lyrics."""
     home = xbmcgui.Window(10000)
-    if ours:
-        home.setProperty(LYRICS_HANDLER, "plugin.audio.applemusic")
-    elif home.getProperty(LYRICS_HANDLER) == "plugin.audio.applemusic":
-        home.clearProperty(LYRICS_HANDLER)
+    if live:
+        home.setProperty(LYRICS_NOTE, json.dumps({"file": playing, "live": True}))
+    elif item and not item["video"] and not item["lib"]:
+        home.setProperty(LYRICS_NOTE, json.dumps({"file": playing, "id": item["id"]}))
+    else:
+        home.clearProperty(LYRICS_NOTE)
 
 
 class Reporter(xbmc.Player):
@@ -199,9 +203,11 @@ class Reporter(xbmc.Player):
         if handover():
             return    # Kodi is between players now; the song's own start follows
         item = self._ours()
-        # Library-only songs (uploads: no catalogue id) have no Apple
-        # lyrics; Lyrics View shows their own.
-        claim_lyrics((item and not item["video"] and not item["lib"]) or self._live())
+        try:
+            playing = self.getPlayingFile()
+        except Exception:
+            playing = ""
+        note_for_lyrics(playing, item, self._live())
         if self.cur:
             self.end()
         if not self._enabled():
@@ -224,7 +230,7 @@ class Reporter(xbmc.Player):
         self.end(NATURAL_END)
 
     def onPlayBackStopped(self):
-        claim_lyrics(False)
+        xbmcgui.Window(10000).clearProperty(LYRICS_NOTE)
         # A stop between the silent clip and the jump leaves the note; it
         # must not move a later, unrelated playlist.
         home = xbmcgui.Window(10000)
