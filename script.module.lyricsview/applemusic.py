@@ -164,9 +164,11 @@ def song_lines(song_id, parse_ttml):
     return lines
 
 
-def _match_song(title, artist):
+def _match_song(title, artist, duration=0):
     """The catalogue song for a title and artist (the Apple Music add-on's
-    rule): the first search result with the same name and artist."""
+    rule): the first search result with the same name and artist. With a
+    duration (seconds), only a song within 3 seconds of it, so a live or
+    alternate version isn't taken for the one playing."""
     norm = lambda t: re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
     base = lambda t: norm(re.sub(r"\s*[\(\[].*?[\)\]]", "", t or ""))
     res = _get("/v1/catalog/%s/search" % storefront(),
@@ -177,6 +179,8 @@ def _match_song(title, artist):
         for song in songs:
             a = song.get("attributes") or {}
             same = norm(a.get("name")) == norm(title) if strict else base(a.get("name")) == base(title)
+            if duration and a.get("durationInMillis") and abs(a["durationInMillis"] / 1000.0 - duration) > 3:
+                continue
             if same and first and first in norm(a.get("artistName")):
                 return song.get("id")
     return None
@@ -223,3 +227,12 @@ def live_lyrics(parse_ttml):
         except Exception as exc:
             log("live lyrics failed: %s" % type(exc).__name__)
     return lines, title or "Live radio", subtitle, art
+
+
+def find_song_lines(title, artist, duration, parse_ttml):
+    """Lyrics for any song (a local file, Plex) from Apple Music, found by
+    title, artist and length: (lines, Apple song id) or ([], None)."""
+    sid = _match_song(title, artist, duration)
+    if not sid:
+        return [], None
+    return song_lines(sid, parse_ttml), sid
