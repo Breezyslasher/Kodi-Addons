@@ -25,7 +25,7 @@ EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses t
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.5.1 - Larger note in the fanart.
+		<news>2026.12.5.1 - Fanart in 16:9 (1920x1080) like the other add-ons, so it fills the home-screen tile.
 
 2026.12.5 - Add your Apple Music library to Kodi's music library (Library menu), with artwork; Kodi's library updates keep the songs, and Remove takes out only what was added. Security and reliability fixes.
 
