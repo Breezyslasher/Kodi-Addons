@@ -1387,3 +1387,55 @@ msgstr ""
 msgctxt "#30773"
 msgid "Add it to \"Remind me\"?"
 msgstr ""
+
+msgctxt "#30774"
+msgid "Rated titles"
+msgstr ""
+
+msgctxt "#30775"
+msgid "The titles this profile rated, the newest first"
+msgstr ""
+
+msgctxt "#30776"
+msgid "Hide from viewing history"
+msgstr ""
+
+msgctxt "#30777"
+msgid "Hide all viewing history"
+msgstr ""
+
+msgctxt "#30778"
+msgid "New episodes reminder"
+msgstr ""
+
+msgctxt "#30779"
+msgid "Hide \"{}\" from the viewing history of this profile? Netflix can take up to 24 hours to remove it everywhere"
+msgstr ""
+
+msgctxt "#30780"
+msgid "Hide ALL the viewing history of this profile? Netflix can take up to 24 hours, it cannot be undone"
+msgstr ""
+
+msgctxt "#30781"
+msgid "Remind me when new episodes of \"{}\" arrive?"
+msgstr ""
+
+msgctxt "#30782"
+msgid "Stop the reminder of new episodes of \"{}\"?"
+msgstr ""
+
+msgctxt "#30783"
+msgid "Netflix offers no reminder of new episodes for this title"
+msgstr ""
+
+msgctxt "#30784"
+msgid "Hidden from the viewing history"
+msgstr ""
+
+msgctxt "#30785"
+msgid "Reminder of new episodes added"
+msgstr ""
+
+msgctxt "#30786"
+msgid "Reminder of new episodes removed"
+msgstr ""
