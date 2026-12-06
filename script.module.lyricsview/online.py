@@ -13,6 +13,10 @@ Sources, in the order the settings choose:
   Musixmatch refuses token requests made too often ("captcha"), and then
   it is skipped for 10 minutes. Word-timed ("richsync") when Musixmatch
   has it, else line-timed. Unofficial: Musixmatch can stop it any time.
+  Its answers are checked: nothing marked restricted or instrumental,
+  nothing for a version of another length, and the words must be at
+  least half the same as LRCLIB's when LRCLIB has the song (Musixmatch has
+  handed out wrong or scrambled lyrics that nothing in its answer marks).
 - NetEase Cloud Music (music.163.com): its public search and lyrics API,
   as CU LRC Lyrics' music163 scraper uses it; the same title, artist and
   3-second length match. Line-timed LRC; its Chinese credit lines
@@ -22,6 +26,7 @@ What a song was found as (or that nothing was) is remembered for the
 session in a home window property, so each song is looked up once.
 """
 
+import difflib
 import hashlib
 import json
 import os
@@ -229,20 +234,65 @@ def musixmatch_lines(title, artist, duration, parse_lrc, track_id=None):
             return [], None
         if duration and track.get("track_length") and abs(track["track_length"] - duration) > 3:
             return [], None
+        if track.get("restricted") or track.get("instrumental"):
+            log("Musixmatch: %s - %s is %s" % (artist, title, "restricted" if track.get("restricted") else "instrumental"))
+            return [], None
         track_id = track.get("track_id")
         if not track.get("has_richsync"):
             subs = ((calls.get("track.subtitles.get") or {}).get("message") or {}).get("body")
             lst = subs.get("subtitle_list") if isinstance(subs, dict) else []
-            lrc = lst[0]["subtitle"]["subtitle_body"] if lst else ""
+            sub = lst[0]["subtitle"] if lst else {}
+            lrc = sub.get("subtitle_body") or "" if _usable(sub, "subtitle_length", duration) else ""
             return (parse_lrc(lrc) if lrc else []), (track_id if lrc else None)
     msg = _mxm("track.richsync.get", {"track_id": track_id, "usertoken": token})
     body = msg.get("body") if isinstance(msg.get("body"), dict) else {}
-    if body.get("richsync"):
-        return _richsync_lines(body["richsync"]["richsync_body"]), track_id
+    rich = body.get("richsync") or {}
+    if rich.get("richsync_body") and _usable(rich, "richsync_length", duration):
+        return _richsync_lines(rich["richsync_body"]), track_id
     msg = _mxm("track.subtitle.get", {"track_id": track_id, "subtitle_format": "lrc", "usertoken": token})
     body = msg.get("body") if isinstance(msg.get("body"), dict) else {}
-    lrc = (body.get("subtitle") or {}).get("subtitle_body") or ""
+    sub = body.get("subtitle") or {}
+    lrc = sub.get("subtitle_body") or "" if _usable(sub, "subtitle_length", duration) else ""
     return (parse_lrc(lrc) if lrc else []), (track_id if lrc else None)
+
+
+def _usable(item, length_key, duration):
+    """Musixmatch's own flags on a lyrics item: not restricted, and its
+    length (when given) within 3 seconds of the song playing."""
+    if not item:
+        return False
+    if item.get("restricted"):
+        log("Musixmatch: lyrics marked restricted; not used")
+        return False
+    length = item.get(length_key)
+    if duration and length and abs(float(length) - duration) > 3:
+        log("Musixmatch: lyrics are for a %ss version, the song is %ss; not used" % (length, duration))
+        return False
+    return True
+
+
+def _words(lines):
+    return " ".join(_norm(l["text"]) for l in lines).split()
+
+
+def agrees_with_lrclib(lines, title, artist, album, duration, parse_lrc):
+    """Whether Musixmatch's words agree with LRCLIB's for the same song
+    (at least half the same, in order). Musixmatch has handed out wrong or
+    scrambled lyrics; nothing in its answer marks them. True when LRCLIB
+    doesn't have the song (nothing to compare with)."""
+    try:
+        text, _ = lrclib_text(title, artist, album, duration)
+    except Exception:
+        return True
+    other = parse_lrc(text) if text else []
+    if not other:
+        return True
+    same = difflib.SequenceMatcher(None, _words(lines), _words(other), autojunk=False).ratio()
+    if same < 0.5:
+        log("Musixmatch's lyrics for %s - %s are only %d%% the same as LRCLIB's; not used"
+            % (artist, title, same * 100))
+        return False
+    return True
 
 
 def _sources():
@@ -311,6 +361,8 @@ def lines(parse_lrc, parse_ttml):
                     return got, "LRCLIB"
             elif source == "musixmatch":
                 got, mid = musixmatch_lines(title, artist, duration, parse_lrc)
+                if got and not agrees_with_lrclib(got, title, artist, album, duration, parse_lrc):
+                    got = []
                 if got:
                     log("Musixmatch %s (%s), for %s - %s" % (
                         mid, "word-timed" if any(l["words"] for l in got) else "line-timed", artist, title))
