@@ -12,7 +12,9 @@ For the item playing, in order:
 2. The lyrics on the item's music info tag (MusicPlayer.Lyrics): embedded
    lyrics of local files, or LRC an add-on attached.
 3. A .lrc file next to a local or network file (song.mp3 -> song.lrc).
-4. For a song from PlexKodiConnect: the lyrics Plex has for the track
+4. Online (online.py): Apple Music, then LRCLIB, by default, for songs
+   with no lyrics of their own (or first, with "Prefer online lyrics").
+5. For a song from PlexKodiConnect: the lyrics Plex has for the track
    (a .lrc or .txt next to the music on the server, or LyricFind's). Plex
    lists them as the track's streams with streamType 4 and serves each at
    its key, /library/streams/<id>.
@@ -33,6 +35,7 @@ import xbmcvfs
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 from lyricsview import MODULE_ID, parse_lrc, parse_ttml, show  # noqa: E402
 import applemusic  # noqa: E402
+import online  # noqa: E402
 
 HANDLER = "lyricsview.handler"
 
@@ -203,6 +206,17 @@ def current_lines():
             text = ""
         source = "Plex"
     lines = parse_lrc(text) if text.strip() else []
+    # Online sources (Apple Music, LRCLIB): when the song has no lyrics of
+    # its own, or first when "Prefer online lyrics" is on. Not for the Apple
+    # Music add-on's own items, handled above.
+    if online.enabled() and not apple and (not lines or online.prefer_online()):
+        try:
+            found, name = online.lines(parse_lrc, parse_ttml)
+        except Exception as exc:
+            log("Online lyrics failed: %s" % type(exc).__name__)
+            found, name = [], None
+        if found:
+            lines, source = found, name
     log("Lyrics from %s: %d line(s)" % (source, len(lines)) if lines else "No lyrics for this item")
     return lines
 
