@@ -22,6 +22,8 @@
   {"name": "Shout! Factory TV", "spec": "", "script": "plugin.video.shoutfactorytv/tools/smoke_test.py", "issue_label": "shoutfactorytv-endpoint",
    "secrets": ["SHOUT_EMAIL", "SHOUT_PASSWORD"],
    "paths": ["plugin.video.shoutfactorytv/"]},
+  {"name": "TED Talks", "spec": "", "script": "plugin.video.ted.talks/tools/smoke_test.py", "issue_label": "tedtalks-endpoint",
+   "paths": ["plugin.video.ted.talks/"]},
   {"name": "Tubi (auth)", "spec": "plugin.video.tubitv/tools/endpoints.json", "script": "", "issue_label": "tubi-endpoint",
    "paths": ["plugin.video.tubitv/", "script.module.skipbuttons/lib/"]},
   {"name": "Tubi", "spec": "", "script": "plugin.video.tubitv/tools/check_endpoints.py", "issue_label": "tubi-endpoint",
