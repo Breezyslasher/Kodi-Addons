@@ -2557,7 +2557,7 @@ v1.0.0
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.audio.applemusic" name="Apple Music" version="2026.12.6" provider-name="Breezyslasher">
+<addon id="plugin.audio.applemusic" name="Apple Music" version="2026.12.7" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -2585,6 +2585,33 @@ EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses t
 		<news>2026.12.5 - Add your Apple Music library to Kodi's music library (Library menu), with artwork; Kodi's library updates keep the songs, and Remove takes out only what was added. Security and reliability fixes.
 
 2026.12.4 - First release: catalogue browsing, library, previews, full-track Widevine playback; Recently Played; Radio (live stations, your station, recent stations, stations by genre, and a station from any song); a Library folder (playlists, albums, artists, songs, music videos); artist pages (top songs, albums, music videos); music videos; context menu: add to / remove from library (also on songs found outside the library), add to playlist (or a new one), remove from playlist; Listen Now, Browse, heavy rotation, recently added, Replay, playlist folders, library search, search suggestions, full artist and album pages, curators; love / dislike; rename, describe and reorder playlists; plays reported to Apple Music; the song on air shown for live radio; its own Apple ID sign-in (no Apple TV addon needed); experimental Dolby Atmos; lyrics (synced where available); autoplay when the queue ends; artist stations; song credits and Go to artist; live station schedules; Friends (profiles, following, followers, requests, shared playlists); search paging; libraries beyond 500 items; automatic token renewal; synced lyrics over Kodi's player with Apple's word-by-word timing, available from the player's Lyrics button; Apple's live radio stations in Kodi's Radio section and TV guide through IPTV Manager; broadcast radio stations with the song on air and its lyrics; favourites and pins; pick up and drop to reorder playlists; Suggested songs for your playlists.</news>
+	</extension>
+</addon>
+<addon id="plugin.audio.applemusic" name="Apple Music" version="2026.12.6" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="21.0.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+		<import addon="script.module.lyricsview" version="2026.12.5"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>audio</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Apple Music client for Kodi (experimental test build)</summary>
+		<description lang="en_GB">Browse the Apple Music catalogue (search, charts, albums, playlists, artists) and your library, and play songs through InputStream Adaptive with Widevine.
+
+EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses the music.apple.com web player's endpoints. Full tracks need an Apple Music subscription: sign in with your Apple ID in the addon (or it uses the Apple TV addon's sign-in). Without one, songs play as Apple's 30-second previews. Over Widevine the quality is AAC 256 kbps.</description>
+		<disclaimer lang="en_GB">Not affiliated with or endorsed by Apple Inc. Apple and Apple Music are trademarks of Apple Inc. Use with your own account only.</disclaimer>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.audio.applemusic" name="Apple Music" version="2026.12.5" provider-name="Breezyslasher">
