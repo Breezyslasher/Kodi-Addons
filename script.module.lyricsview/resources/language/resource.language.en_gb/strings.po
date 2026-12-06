@@ -58,19 +58,19 @@ msgid "The order the sources switched on below are tried in. The first one with 
 msgstr ""
 
 msgctxt "#30025"
-msgid "Apple Music, LRCLIB, NetEase"
+msgid "Apple Music, Musixmatch, LRCLIB, NetEase"
 msgstr ""
 
 msgctxt "#30026"
-msgid "LRCLIB, NetEase, Apple Music"
+msgid "LRCLIB, NetEase, Musixmatch, Apple Music"
 msgstr ""
 
 msgctxt "#30027"
-msgid "LRCLIB, Apple Music, NetEase"
+msgid "Musixmatch, Apple Music, LRCLIB, NetEase"
 msgstr ""
 
 msgctxt "#30028"
-msgid "NetEase, LRCLIB, Apple Music"
+msgid "NetEase, LRCLIB, Musixmatch, Apple Music"
 msgstr ""
 
 msgctxt "#30029"
@@ -103,4 +103,12 @@ msgstr ""
 
 msgctxt "#30036"
 msgid "music.163.com, a large catalogue including Western music. Line-by-line timing."
+msgstr ""
+
+msgctxt "#30037"
+msgid "Musixmatch"
+msgstr ""
+
+msgctxt "#30038"
+msgid "The largest lyrics catalogue, word-by-word for many songs. Uses the API of Musixmatch's own app without an account; Musixmatch may block it at any time."
 msgstr ""

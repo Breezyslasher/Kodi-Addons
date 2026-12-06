@@ -8,6 +8,11 @@ Sources, in the order the settings choose:
 - LRCLIB (lrclib.net): a free lyrics database, no account. /api/get
   matches title, artist, album and length (within 2 seconds); /api/search
   is the fallback, taking a result within 3 seconds. Line-timed LRC.
+- Musixmatch: the API Musixmatch's own iPhone app uses (as CU LRC Lyrics'
+  musixmatchlrc scraper does), with an anonymous app token kept for a day;
+  Musixmatch refuses token requests made too often ("captcha"), and then
+  it is skipped for 10 minutes. Word-timed ("richsync") when Musixmatch
+  has it, else line-timed. Unofficial: Musixmatch can stop it any time.
 - NetEase Cloud Music (music.163.com): its public search and lyrics API,
   as CU LRC Lyrics' music163 scraper uses it; the same title, artist and
   3-second length match. Line-timed LRC; its Chinese credit lines
@@ -19,24 +24,31 @@ session in a home window property, so each song is looked up once.
 
 import hashlib
 import json
+import os
 import re
+import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import xbmc
 import xbmcaddon
 import xbmcgui
+import xbmcvfs
 
 import applemusic
 
 MODULE_ID = "script.module.lyricsview"
 LRCLIB = "https://lrclib.net"
 UA = "Lyrics View (Kodi add-on script.module.lyricsview)"
-ORDERS = {0: ("apple", "lrclib", "netease"), 1: ("lrclib", "netease", "apple"),
-          2: ("lrclib", "apple", "netease"), 3: ("netease", "lrclib", "apple")}
+ORDERS = {0: ("apple", "musixmatch", "lrclib", "netease"), 1: ("lrclib", "netease", "musixmatch", "apple"),
+          2: ("musixmatch", "apple", "lrclib", "netease"), 3: ("netease", "lrclib", "musixmatch", "apple")}
+MXM = "https://apic-appmobile.musixmatch.com/ws/1.1/"
+MXM_HEADERS = {"x-mxm-app-version": "10.1.1", "X-Cookie": "x-mxm-token-guid=",
+               "User-Agent": "Musixmatch/2025120901 CFNetwork/3860.300.31 Darwin/25.2.0",
+               "Accept": "application/json"}
 NETEASE = "https://music.163.com"
 NETEASE_UA = "Mozilla/5.0 (Windows NT 10.0; WOW64; rv:51.0) Gecko/20100101 Firefox/51.0"
-NAMES = {"apple": "Apple Music", "lrclib": "LRCLIB", "netease": "NetEase"}
+NAMES = {"apple": "Apple Music", "musixmatch": "Musixmatch", "lrclib": "LRCLIB", "netease": "NetEase"}
 
 
 def log(msg):
@@ -138,6 +150,101 @@ def netease_text(title, artist, duration):
     return "", None
 
 
+def _mxm(method, params):
+    req = Request(MXM + method + "?" + urlencode(dict(params, format="json", app_id="mac-ios-v2.0")),
+                  headers=MXM_HEADERS)
+    with urlopen(req, timeout=10) as resp:
+        return json.loads(resp.read().decode("utf-8"))["message"]
+
+
+def _mxm_token():
+    """Musixmatch's app token, kept a day in the profile folder; None while
+    Musixmatch is refusing token requests (it asks for a captcha)."""
+    path = os.path.join(xbmcvfs.translatePath("special://profile/addon_data/%s/" % MODULE_ID),
+                        "musixmatch_token.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            saved = json.load(handle)
+    except (OSError, ValueError):
+        saved = {}
+    now = time.time()
+    if saved.get("token") and saved.get("until", 0) > now:
+        return saved["token"]
+    if saved.get("blocked_until", 0) > now:
+        return None
+    msg = _mxm("token.get", {})
+    body = msg.get("body") if isinstance(msg.get("body"), dict) else {}
+    token = body.get("user_token")
+    saved = ({"token": token, "until": now + 86400} if token
+             else {"blocked_until": now + 600})
+    if not token:
+        log("Musixmatch refused a token (%s); skipping it for 10 minutes"
+            % (msg.get("header") or {}).get("hint", (msg.get("header") or {}).get("status_code")))
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(saved, handle)
+    except OSError:
+        pass
+    return token
+
+
+def _richsync_lines(body):
+    """Musixmatch's word timing as Lyrics View lines: each line has ts/te
+    (seconds) and its pieces l: [{c: text, o: offset from ts}]; a space is
+    a piece of its own, joined to the word before it."""
+    lines = []
+    for row in json.loads(body):
+        start, end = float(row.get("ts", 0)), float(row.get("te", 0)) or None
+        words = []
+        for piece in row.get("l") or []:
+            text, at = piece.get("c", ""), start + float(piece.get("o", 0))
+            if words and not text.strip():
+                s, e, t = words[-1]
+                words[-1] = (s, e, t + text)
+            else:
+                words.append((at, None, text))
+        words = [(s, (words[i + 1][0] if i + 1 < len(words) else end), t) for i, (s, e, t) in enumerate(words)]
+        text = (row.get("x") or "".join(t for _, _, t in words)).strip()
+        if text:
+            lines.append({"start": start, "end": end, "text": text, "words": words})
+    return lines
+
+
+def musixmatch_lines(title, artist, duration, parse_lrc, track_id=None):
+    """Musixmatch's lyrics: (lines, track id) or ([], None)."""
+    token = _mxm_token()
+    if not token:
+        return [], None
+    if not track_id:
+        calls = _mxm("macro.subtitles.get", {
+            "namespace": "lyrics_richsynched", "subtitle_format": "lrc", "q_artist": artist,
+            "q_artists": artist, "q_track": title, "usertoken": token})["body"]["macro_calls"]
+        track = ((calls.get("matcher.track.get") or {}).get("message") or {}).get("body") or {}
+        track = track.get("track") if isinstance(track, dict) else None
+        if not track or _norm(track.get("track_name")) != _norm(title):
+            return [], None
+        first = _norm(artist).split(" ")[0]
+        if not first or first not in _norm(track.get("artist_name")):
+            return [], None
+        if duration and track.get("track_length") and abs(track["track_length"] - duration) > 3:
+            return [], None
+        track_id = track.get("track_id")
+        if not track.get("has_richsync"):
+            subs = ((calls.get("track.subtitles.get") or {}).get("message") or {}).get("body")
+            lst = subs.get("subtitle_list") if isinstance(subs, dict) else []
+            lrc = lst[0]["subtitle"]["subtitle_body"] if lst else ""
+            return (parse_lrc(lrc) if lrc else []), (track_id if lrc else None)
+    msg = _mxm("track.richsync.get", {"track_id": track_id, "usertoken": token})
+    body = msg.get("body") if isinstance(msg.get("body"), dict) else {}
+    if body.get("richsync"):
+        return _richsync_lines(body["richsync"]["richsync_body"]), track_id
+    msg = _mxm("track.subtitle.get", {"track_id": track_id, "subtitle_format": "lrc", "usertoken": token})
+    body = msg.get("body") if isinstance(msg.get("body"), dict) else {}
+    lrc = (body.get("subtitle") or {}).get("subtitle_body") or ""
+    return (parse_lrc(lrc) if lrc else []), (track_id if lrc else None)
+
+
 def _sources():
     """The sources switched on, in the chosen order."""
     order = ORDERS.get(_setting(int, "online_order", 0), ORDERS[0])
@@ -175,6 +282,10 @@ def lines(parse_lrc, parse_ttml):
                 got = parse_lrc(hit.get("syncedLyrics") or hit.get("plainLyrics") or "")
                 if got:
                     return got, "LRCLIB"
+            elif source == "musixmatch":
+                got, _ = musixmatch_lines("", "", 0, parse_lrc, track_id=int(ident))
+                if got:
+                    return got, "Musixmatch"
             elif source == "netease":
                 lrc = ((_netease("/api/song/lyric", {"id": int(ident), "lv": -1, "kv": -1, "tv": -1})
                         .get("lrc") or {}).get("lyric") or "")
@@ -198,6 +309,13 @@ def lines(parse_lrc, parse_ttml):
                     log("LRCLIB %s, for %s - %s" % (lid, artist, title))
                     _remember(key, "lrclib:%s" % lid)
                     return got, "LRCLIB"
+            elif source == "musixmatch":
+                got, mid = musixmatch_lines(title, artist, duration, parse_lrc)
+                if got:
+                    log("Musixmatch %s (%s), for %s - %s" % (
+                        mid, "word-timed" if any(l["words"] for l in got) else "line-timed", artist, title))
+                    _remember(key, "musixmatch:%s" % mid)
+                    return got, "Musixmatch"
             elif source == "netease":
                 text, nid = netease_text(title, artist, duration)
                 got = parse_lrc(text) if text else []

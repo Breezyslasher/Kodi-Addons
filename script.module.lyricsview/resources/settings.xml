@@ -41,6 +41,14 @@
 					</dependencies>
 					<control type="toggle"/>
 				</setting>
+				<setting id="online_musixmatch" type="boolean" label="30037" help="30038">
+					<level>0</level>
+					<default>true</default>
+					<dependencies>
+						<dependency type="enable" setting="online_enabled">true</dependency>
+					</dependencies>
+					<control type="toggle"/>
+				</setting>
 				<setting id="online_lrclib" type="boolean" label="30033" help="30034">
 					<level>0</level>
 					<default>true</default>
