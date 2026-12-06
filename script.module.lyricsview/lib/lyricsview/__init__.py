@@ -254,6 +254,8 @@ def show(lines, loader=None, title=None, subtitle=None, follow=True, art=None, w
 if xbmcgui is not None:
     # Back, previous menu and stop close; transport keys go to the player.
     CLOSE = (9, 10, 92)
+    MOUSE_LEFT_CLICK = 100        # also what a tap on a touch screen sends
+    PANEL_LEFT = 1080.0 / 1920    # where the lyrics panel starts, of the width
     PASS = {12: "PlayerControl(Play)", 14: "PlayerControl(Next)", 15: "PlayerControl(Previous)",
             13: "PlayerControl(Stop)", 77: "PlayerControl(Forward)", 78: "PlayerControl(Rewind)"}
 
@@ -431,6 +433,18 @@ if xbmcgui is not None:
                 self.last_user = time.time()
                 self.selected = pos
 
+        def _outside(self, action):
+            """A click or tap left of the lyrics panel (which starts at 1080
+            of the skin's 1920). Kodi itself closes a dialog only on a right
+            click outside its controls (CGUIWindow::OnMouseEvent), which a
+            touch screen can't make; mouse actions reach onAction with the
+            screen position in getAmount1/2 (WindowXML::OnAction)."""
+            try:
+                width = xbmcgui.getScreenWidth()
+            except Exception:
+                return False
+            return bool(width) and action.getAmount1() < width * PANEL_LEFT
+
         def onClick(self, control_id):
             """Click (or select) on a line plays from it."""
             if control_id != self.LIST or not self.synced or not self.rows:
@@ -444,7 +458,7 @@ if xbmcgui is not None:
 
         def onAction(self, action):
             aid = action.getId()
-            if aid in CLOSE:
+            if aid in CLOSE or (aid == MOUSE_LEFT_CLICK and self._outside(action)):
                 self.running = False
                 self.close()
             elif aid in PASS:
