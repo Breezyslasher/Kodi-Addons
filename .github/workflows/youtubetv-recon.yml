@@ -30,6 +30,7 @@ on:
       - 'plugin.video.youtubetv/tools/api_survey.py'
       - 'plugin.video.youtubetv/tools/api_endpoints.py'
       - 'plugin.video.youtubetv/tools/api_autoplay.py'
+      - 'plugin.video.youtubetv/tools/api_menus.py'
 
 concurrency:
   group: youtubetv-recon-${{ github.ref }}
@@ -86,4 +87,12 @@ jobs:
           sed -i '/::add-mask::/d' autoplay.txt
           { echo '### Autoplay and Resume watching'; echo '```'
             cat autoplay.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-
+      - name: Follow buttons and tile menus (research; never fails the job)
+        env:
+          YOUTUBETV_OAUTH: ${{ secrets.YOUTUBETV_OAUTH }}
+        run: |
+          python3 plugin.video.youtubetv/tools/api_menus.py \
+            | tee menus.txt || true
+          sed -i '/::add-mask::/d' menus.txt
+          { echo '### YouTube TV follow buttons and tile menus'; echo '```'
+            cat menus.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
