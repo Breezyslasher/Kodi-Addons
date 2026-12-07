@@ -32,6 +32,11 @@
 					<default>true</default>
 					<control type="toggle"/>
 				</setting>
+				<setting id="audio_tracks" type="boolean" label="30095" help="30096">
+					<level>0</level>
+					<default>true</default>
+					<control type="toggle"/>
+				</setting>
 				<setting id="max_height" type="integer" label="30011" help="30012">
 					<level>0</level>
 					<default>0</default>

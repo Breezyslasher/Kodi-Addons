@@ -3919,3 +3919,25 @@ had nothing else. Now (2026.12.7.82):
 
 Secondary tracks are not offered: each would add a fetch at start.
 `tools/checks/test_multiview.py` covers it against a fake endpoint.
+
+### Every title, and the switch that stalled (2026.12.7.83)
+
+The same machinery now serves any title with more than one `audioTrack.id`
+in its formats, not only mosaics. Measured across 31 titles: every live
+channel sampled carried `Primary` (default, AC-3 included) and `Secondary`,
+two also `Tertiary`, told apart by xtags `acont=primary|secondary|tertiary`;
+one film carried dubs with the language in the id (`en.4`, `es-419.3`) and a
+`displayName` such as `Spanish (Latin America)`, xtags with `lang=`. Each
+track is offered under its `displayName`, with `lang` on its AdaptationSet
+when the id starts with a language code. The `audio_tracks` setting turns it
+off; multiviews are always offered.
+
+The first switch on a box stalled. After choosing ESPN2, ISA asked for its
+audio at segment 118065; the session had video to 118068, so the request
+carried the session's position and the server sent ESPN2's audio from 118066
+on. 118065 never came, ISA timed out at 20 s twice and the picture starved.
+A request for another track's audio now sets `client_abr_state` field 28 to
+the start of that sequence -- live tracks share numbering, so the start time
+any track recorded for it -- for that one exchange; the session's position
+then follows the new track from there.
+

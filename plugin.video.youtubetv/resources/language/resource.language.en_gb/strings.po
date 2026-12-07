@@ -277,3 +277,11 @@ msgstr ""
 msgctxt "#30094"
 msgid "Fetch a title's captions from YouTube TV and offer them to Kodi as subtitles, one per language. Whether they show is up to Kodi's own subtitle setting; YouTube TV starts with them off."
 msgstr ""
+
+msgctxt "#30095"
+msgid "Offer every audio track"
+msgstr ""
+
+msgctxt "#30096"
+msgid "List a title's other audio tracks in Kodi's audio menu: a live channel's second audio, a film's dubs. Each is fetched once when playback starts, which adds a moment to starting a channel. Multiview channels are always offered."
+msgstr ""

@@ -144,8 +144,12 @@ class Session(object):
         self.track_entries = []
         self.track = 0
         self.track_labels = {}
+        self.track_languages = {}
         self._audio_itags = set()
         self._exchange_track = 0
+        # Where the next exchange asks the server to send from, when that
+        # is not the session's own position: see _segment.
+        self._seek = None
         self.post = post
         self.info = sabr.client_info(client_id, client_version)
         self.client_name = client_name
@@ -291,7 +295,7 @@ class Session(object):
                 entry, seen[first], covered, first, last))
         return claims
 
-    def fetch(self, ready=None):
+    def fetch(self, ready=None, seek=None):
         """One exchange, one at a time. Returns the sequences that completed.
 
         ``ready`` is asked again once the lock is held. A request that queued
@@ -302,6 +306,7 @@ class Session(object):
         with self._lock:
             if ready is not None and ready():
                 return []
+            self._seek = seek
             return self._fetch()
 
     def _fetch(self):
@@ -309,9 +314,11 @@ class Session(object):
 
     def _exchange(self):
         self._exchange_track = self.track
+        position = self.position if self._seek is None else self._seek
+        self._seek = None
         body = sabr.build_request(
             self.config, audio=self.audio, video=self.video,
-            player_time_ms=self.position,
+            player_time_ms=position,
             max_height=self.wanted_height,
             target_height=self.target_height,
             buffered=self._buffered(),
@@ -533,14 +540,23 @@ class Session(object):
                 # ISA asks for the track Kodi's audio menu is on. A request
                 # for another track's audio is the switch.
                 self.select_track(number)
-            if held and sequence < min(held):
+            if held and sequence < min(held) and number is None:
                 # Older than anything the session has seen. The window moved
                 # on and this cannot be served; saying so beats an empty body
                 # that ISA would read as a broken segment.
                 raise SabrError("segment %d of %d is behind the session"
                                 % (sequence, itag))
+            # Another track's audio starts where ISA asks for it, not where
+            # the session has got to. Switching on a box: ISA resumed ESPN2
+            # at 118065, the video was already fetched to 118068, the server
+            # sent ESPN2 from the session's position -- 118066 on -- and
+            # 118065 never came; ISA waited 20 s twice and the picture
+            # starved. Live tracks share their numbering, so the start time
+            # of the same sequence in any track held is where to ask from.
+            seek = self._start_of(sequence) if number is not None else None
             got = self.fetch(
-                ready=lambda: sequence in (self.segments.get(itag) or {}))
+                ready=lambda: sequence in (self.segments.get(itag) or {}),
+                seek=seek)
             if sequence in (self.segments.get(itag) or {}):
                 return self.segments[itag][sequence]
             if not got and attempt:
@@ -578,6 +594,13 @@ class Session(object):
         kodiutils.log("sabr session: primed %d times, holding %s"
                       % (PUMP_LIMIT, counts or "nothing"))
         return bool(self.segments)
+
+    def _start_of(self, sequence):
+        """When segment ``sequence`` starts, from whichever track holds it."""
+        for seen in self.held.values():
+            if sequence in seen:
+                return seen[sequence]
+        return None
 
     def prime_tracks(self):
         """Fetch until every audio track has arrived once, then go back to

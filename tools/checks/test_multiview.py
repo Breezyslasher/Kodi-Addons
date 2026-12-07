@@ -60,9 +60,37 @@ RESPONSE = {"playerConfig": {"compositeVideoConfig": {
 sabr_bridge._channel_names = lambda ids: {"vidA": "CNN", "vidB": "ESPN"}
 tracks = sabr_bridge.audio_tracks(RESPONSE)
 check("one Primary track per channel, the default first",
-      tracks, [[".5.2", "ESPN"], [".5.0", "CNN"], [".5.4", "Channel 3"]])
-check("a title that is not a mosaic has none",
-      sabr_bridge.audio_tracks({"playerConfig": {}}), [])
+      tracks, [[".5.2", "ESPN", ""], [".5.0", "CNN", ""], [".5.4", "Channel 3", ""]])
+check("a title with one audio track has none",
+      sabr_bridge.audio_tracks({"playerConfig": {}, "streamingData": {"adaptiveFormats": [
+          {"itag": 149, "mimeType": "audio/mp4"}, {"itag": 150, "mimeType": "audio/mp4"}]}}), [])
+
+
+# Every live channel sampled: Primary (default), Secondary, sometimes Tertiary.
+def track(itag, tid, name, default):
+    return {"itag": itag, "mimeType": "audio/mp4", "audioTrack":
+            {"id": tid, "displayName": name, "audioIsDefault": default}}
+
+
+LIVE = {"streamingData": {"adaptiveFormats": [
+    track(149, ".6", "Secondary", False), track(149, ".5", "Primary", True),
+    track(381, ".5", "Primary", True), track(149, ".8", "Tertiary", False)]}}
+check("a live channel's audio tracks, YouTube's names, default first",
+      sabr_bridge.audio_tracks(LIVE),
+      [[".5", "Primary", ""], [".6", "Secondary", ""], [".8", "Tertiary", ""]])
+# A film with dubs: the language is in the track id.
+FILM = {"streamingData": {"adaptiveFormats": [
+    track(149, "es-419.3", "Spanish (Latin America)", False),
+    track(149, "pt-BR.3", "Portuguese (BR)", False),
+    track(149, "en.4", "English original", True)]}}
+check("a film's dubs, with their languages",
+      sabr_bridge.audio_tracks(FILM),
+      [["en.4", "English original", "en"], ["es-419.3", "Spanish (Latin America)", "es-419"],
+       ["pt-BR.3", "Portuguese (BR)", "pt-BR"]])
+kodiutils.get_setting_bool = lambda key, default=False: False if key == "audio_tracks" else default
+check("the setting turns them off for ordinary titles", sabr_bridge.audio_tracks(LIVE), [])
+check("but not for a multiview", len(sabr_bridge.audio_tracks(RESPONSE)), 3)
+kodiutils.get_setting_bool = lambda key, default=False: default
 
 # -- a fake endpoint: whatever audio it is offered, it sends ---------------
 offers = []
@@ -80,16 +108,35 @@ def header(hid, itag, seq):
             + sabr._v(11, seq * 5000))
 
 
+positions = []
+sent = {}
+
+
 def post(url, body):
     offered = [dict((n, val) for n, _w, val in sabr.fields(value))
                for number, _w, value in sabr.fields(body) if number == 16]
     xtags = [o.get(3, b"").decode() for o in offered]
     offers.append(xtags)
-    counter[0] += 1
-    seq = counter[0]
+    state = next(value for number, _w, value in sabr.fields(body) if number == 1)
+    position = dict((n, v) for n, _w, v in sabr.fields(state)).get(28, sabr.LIVE_EDGE)
+    positions.append(position)
+    # Like the live edge: from the position asked for (the next segment when
+    # asked for the edge), each format gets the first segment it has not
+    # already been sent.
+    start = position // 5000 if position < sabr.LIVE_EDGE else counter[0] + 1
+    seqs = []
+    for key in ("audio:" + xtags[0], "video"):
+        seq = start
+        while seq in sent.setdefault(key, set()):
+            seq += 1
+        sent[key].add(seq)
+        seqs.append(seq)
+    counter[0] = max([counter[0]] + seqs)
     out = b""
-    for hid, itag, data in ((1, 149, ("audio:%s:%d" % (xtags[0], seq)).encode()),
-                            (2, 146, ("video:%d" % seq).encode())):
+    for (hid, itag, data), seq in zip(
+            ((1, 149, "audio:%s:%d" % (xtags[0], seqs[0])),
+             (2, 146, "video:%d" % seqs[1])), seqs):
+        data = data.encode()
         out += ump(20, header(hid, itag, seq))
         out += ump(21, bytes([hid]) + data)
         out += ump(22, bytes([hid]))
@@ -97,14 +144,14 @@ def post(url, body):
 
 
 track_entries = []
-for tid, _label in tracks:
+for tid, _label, _lang in tracks:
     track_entries.append([sabr_bridge._entry(f) for f in sorted(
         (f for f in AUDIO if f["audioTrack"]["id"] == tid),
         key=sabr_bridge._preference, reverse=True)])
 session = sabr_session.Session("https://example/videoplayback", "", track_entries[0],
                                [sabr_bridge._entry(VIDEO)], "TVHTML5_UNPLUGGED", 7, "1.0",
                                post, live=True)
-session.set_tracks(track_entries, 0, {n: label for n, (_id, label) in enumerate(tracks)})
+session.set_tracks(track_entries, 0, {n: label for n, (_id, label, _l) in enumerate(tracks)})
 
 check("track 0 asked for its own audio",
       session.segment(1149, 101), b"audio:X2:101")
@@ -118,6 +165,29 @@ check("track 0's old audio is still there for its own requests",
 check("track 0 is no longer claimed as buffered",
       (session._active(1149), session._active(2149), session._active(146)),
       (False, True, True))
+
+# -- the box's case: video fetched ahead, then a switch to an older segment --
+session.select_track(0)
+for n in range(counter[0] + 1, counter[0] + 4):
+    session.segment(146, n)            # ISA's video thread runs ahead
+# Where ISA resumes the new track: older than where the session has got
+# to, as on the box (resumed at 118065, session past it).
+behind = session.position // 5000 - 2
+import time as _time
+started = _time.time()
+try:
+    got = session.segment(3149, behind)
+except sabr_session.SabrError as exc:
+    got = "error: %s" % exc
+check("a switched track is fetched from the segment ISA asks for",
+      (got, round(_time.time() - started) < 2),
+      (("audio:X4:%d" % behind).encode(), True))
+check("by asking the server from that segment's start",
+      positions[-1], behind * 5000)
+started = _time.time()
+check("and the switched track carries on from there",
+      (session.segment(3149, behind + 1), round(_time.time() - started) < 2),
+      (("audio:X4:%d" % (behind + 1)).encode(), True))
 
 session.select_track(0)
 session.prime_tracks()

@@ -17,6 +17,7 @@ Nothing here decrypts anything: the media is Widevine-encrypted and ISA
 does that with the licence proxy.
 """
 
+import re
 import threading
 import time
 
@@ -351,18 +352,22 @@ def lookup(key):
         max_height=max_height)
     tracks = stored.get("audio_tracks") or []
     if len(tracks) > 1:
-        track_entries, labels = [], {}
-        for number, (track_id, label) in enumerate(tracks):
+        track_entries, labels, languages = [], {}, {}
+        for number, track in enumerate(tracks):
+            track_id, label = track[0], track[1]
+            language = track[2] if len(track) > 2 else ""
             mine = sorted((f for f in every_audio
                            if (f.get("audioTrack") or {}).get("id") == track_id),
                           key=_preference, reverse=True)
             if not mine:
                 continue
             labels[len(track_entries)] = label
+            languages[len(track_entries)] = language
             track_entries.append([_entry(f) for f in mine])
         if len(track_entries) > 1:
             session.set_tracks(track_entries, 0, labels)
-            kodiutils.log("sabr bridge: %d audio tracks, one per channel -- %s; "
+            session.track_languages = languages
+            kodiutils.log("sabr bridge: %d audio tracks -- %s; "
                           "playing %s first"
                           % (len(track_entries),
                              ", ".join(labels[n] for n in sorted(labels)),
@@ -820,6 +825,9 @@ def manifest(key, base):
         mime = (fmt.get("mimeType") or "").split(";")[0]
         number = session.track_of(itag)
         extra = ""
+        language = (getattr(session, "track_languages", {}) or {}).get(number)
+        if language:
+            mime += '" lang="%s' % _xml(language)
         if number is not None:
             label = session.track_labels.get(number) or "Channel %d" % (number + 1)
             extra = ('<Role schemeIdUri="urn:mpeg:dash:role:2011" value="%s"/>'
@@ -1116,37 +1124,70 @@ def playable_url(player_response, max_height=1080):
 
 
 def audio_tracks(player_response):
-    """A multiview's audio, one track per channel: [[id, label]], the
-    default first. [] for anything that is not a mosaic.
+    """A title's switchable audio: [[id, label, language]], the default
+    first, or [] when there is only one.
 
-    playerConfig.compositeVideoConfig.sourceConfigs[] has one entry per
-    channel -- its videoId and its audio tracks, a Primary (the default for
-    that source) and a Secondary -- and defaultAudioTrackId says which
-    track the mosaic starts on. Each channel's Primary is offered; the
-    Secondary would cost another fetch per channel when playback starts.
+    Two shapes, measured signed in across 31 titles and 4 multiviews
+    (2026-12-07, tools/api_survey.py):
+
+    - **A multiview**: playerConfig.compositeVideoConfig.sourceConfigs[] has
+      one entry per channel -- its videoId and its audio tracks, a Primary
+      (the default for that source) and a Secondary -- and
+      defaultAudioTrackId says which the mosaic starts on. Each channel's
+      Primary is offered, named after the channel from the guide.
+    - **Anything else with more than one track**: every live channel sampled
+      (8 of 8) carries `Primary` (default) and `Secondary`, two of them
+      `Tertiary` too -- broadcast second-audio tracks; one film carried
+      dubs, `English original`, `Spanish (Latin America)` and
+      `Portuguese (BR)`, with the language in the track id (`es-419.3`).
+      Each is offered under YouTube's own name.
     """
     composite = ((player_response.get("playerConfig") or {})
                  .get("compositeVideoConfig") or {})
     sources = composite.get("sourceConfigs") or []
-    if len(sources) < 2:
+    if len(sources) >= 2:
+        names = _channel_names([s.get("videoId") for s in sources])
+        tracks = []
+        for number, source in enumerate(sources):
+            primary = [a for a in source.get("audioTracks") or []
+                       if a.get("isDefaultForSource")] or (
+                           source.get("audioTracks") or [])[:1]
+            for track in primary:
+                if track.get("id"):
+                    tracks.append([track["id"],
+                                   names.get(source.get("videoId"))
+                                   or "Channel %d" % (number + 1), ""])
+        default = composite.get("defaultAudioTrackId")
+        tracks.sort(key=lambda entry: entry[0] != default)
+        if len(tracks) > 1:
+            kodiutils.log("multiview: %d channels -- %s"
+                          % (len(tracks), ", ".join(e[1] for e in tracks)))
+        return tracks if len(tracks) > 1 else []
+
+    if not kodiutils.get_setting_bool("audio_tracks", True):
         return []
-    names = _channel_names([s.get("videoId") for s in sources])
+    formats = (player_response.get("streamingData") or {}).get(
+        "adaptiveFormats") or []
+    seen = {}
+    for fmt in formats:
+        track = fmt.get("audioTrack") or {}
+        if "audio/" in (fmt.get("mimeType") or "") and track.get("id"):
+            seen.setdefault(track["id"], track)
+    if len(seen) < 2:
+        return []
     tracks = []
-    for number, source in enumerate(sources):
-        primary = [a for a in source.get("audioTracks") or []
-                   if a.get("isDefaultForSource")] or (
-                       source.get("audioTracks") or [])[:1]
-        for track in primary:
-            if track.get("id"):
-                tracks.append([track["id"],
-                               names.get(source.get("videoId"))
-                               or "Channel %d" % (number + 1)])
-    default = composite.get("defaultAudioTrackId")
-    tracks.sort(key=lambda pair: pair[0] != default)
-    if len(tracks) > 1:
-        kodiutils.log("multiview: %d channels -- %s"
-                      % (len(tracks), ", ".join(label for _id, label in tracks)))
-    return tracks if len(tracks) > 1 else []
+    for track_id, track in seen.items():
+        language = track_id.split(".", 1)[0]
+        language = language if re.match(r"^[a-z]{2,3}(-[A-Za-z0-9]+)?$",
+                                        language) else ""
+        tracks.append([track_id, track.get("displayName") or track_id,
+                       language, bool(track.get("audioIsDefault"))])
+    tracks.sort(key=lambda entry: not entry[3])
+    kodiutils.log("audio: %d tracks -- %s"
+                  % (len(tracks), ", ".join("%s%s" % (e[1], " (default)"
+                                                      if e[3] else "")
+                                            for e in tracks)))
+    return [entry[:3] for entry in tracks]
 
 
 def _channel_names(video_ids):
