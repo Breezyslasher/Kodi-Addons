@@ -4307,15 +4307,24 @@ TV's answers (tools/api_menus.py, 2026-12-07):
   settings send them; settings buttons, each behind a confirmation.
 - **Reminders**: none. YouTube TV's app has no reminder call.
 
-## Remove from Resume watching: not yet
+## Remove from Resume watching: not on a TV
 
-The request is known: the TV app's own code posts `{"feedbackTokens":
-[token]}` to `/youtubei/v1/feedback`. The token is not. Walking Home's pages
-and every page the survey asks for, the only `feedbackEndpoint`s in this
-client's answers sit inside ads on player pages; a Resume watching tile
-carries none. In the official app the remove option is in the tile's side
-sheet, fetched by `unpluggedGetSidesheetCommand` through an endpoint the TV
-client's answers do not name (no `apiUrl`) and the public app bundle does
-not contain. Not guessed: it needs one capture of the web app removing a
-title from Resume watching.
+The request is known: regular YouTube posts `{"feedbackTokens": [token]}`
+to `/youtubei/v1/feedback`. The token is not there, and on a TV it never
+is:
 
+- A Resume watching tile (2026-12-07, tools/api_menus.py, keys only) is an
+  `unpluggedGridVideoRenderer` with a thumbnail, a `watchEndpoint`,
+  duration, a badge, its texts, start and end times and
+  `watchedPercentageForDisplay` -- no menu, no side-sheet command, no
+  feedback token. Every other `feedbackEndpoint` in this client's answers
+  sits inside an ad on a player page.
+- YouTube TV's own living-room app (ytvlr, fetched whole) has no code for
+  it either: no resume or continue-watching removal, no feedback for it --
+  its `dismissalEndpoint`s belong to a survey.
+
+So the TV app cannot do it, and neither can this add-on. The web app at
+tv.youtube.com can, as WEB_UNPLUGGED, which refuses a device-code token
+(HTTP 400, see the client survey). What a TV can do is YouTube TV's own
+Settings > Privacy > Clear watch history, which empties the row: the
+add-on has that from 2026.12.7.97.

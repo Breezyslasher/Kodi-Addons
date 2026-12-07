@@ -429,7 +429,8 @@ def main():
     from smoke_test import epg
     smoke_test.sign_in(blob)
     client = smoke_test.STATE["client"]
-    for section in (resume_section,):
+    for section in (follow_section, sidesheet_section,
+                    composite_section, resume_section):
         try:
             section(client, epg)
         except Exception as exc:  # noqa: BLE001
