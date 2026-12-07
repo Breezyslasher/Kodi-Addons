@@ -68,8 +68,16 @@ _SECRET = None
 # it does not know is live, which ours is not marked as; after
 # SHORT_ANSWERS short answers the next ask waits as long as it takes, so
 # that limit is never reached on account of this.
-SHORT_WAIT_S = 1.5
-SHORT_ANSWERS = 3
+#
+# Half a second, four times: a hold of 1.5 s still cost a switch on
+# 2026-12-07 up to two seconds per worker -- the old audio's "Waiting for
+# audio thread to exit" came 1.1 and 1.3 s after the switch began, each
+# time just as a hold ended. At 0.5 s a worker stops within a second. The
+# first ask comes about 4.8 s before the segment, so four short answers
+# (with ISA's 500 ms between) cover four seconds, and the fifth ask waits
+# out the rest -- one of the six attempts still to spare.
+SHORT_WAIT_S = 0.5
+SHORT_ANSWERS = 4
 _JOBS = {}
 _JOBS_LOCK = threading.Lock()
 

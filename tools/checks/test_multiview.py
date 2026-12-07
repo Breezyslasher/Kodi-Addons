@@ -289,6 +289,39 @@ orphan.post = switch_meanwhile
 check("an ask for the old track that outlives a switch gives up",
       (orphan.segment(1149, 900), orphan.track, len(calls)), (b"", 1, 1))
 
+# -- a switch is not held up by an exchange waiting at the live edge -------
+# 2026-12-07 on a box: each switch was served the instant a background ask
+# for the next video segment ("385 for 7967 ... after 2 not yet") came back
+# -- 0.8, 1.5 and 3.5 seconds late -- because choosing the track waited for
+# the exchange lock, though the stand-in it served needed no exchange.
+import threading as _threading
+gate = _threading.Event()
+
+
+def at_the_edge(url, body):
+    gate.wait(5)                       # the next segment, not made yet
+    return b""
+
+
+busy = sabr_session.Session("https://example/videoplayback", "", track_entries[0],
+                            [sabr_bridge._entry(VIDEO)], "TVHTML5_UNPLUGGED", 7, "1.0",
+                            at_the_edge, live=True)
+busy.set_tracks(track_entries, 0, {0: "FOX", 1: "CNN", 2: "MS NOW"})
+busy.composite = True
+busy.held[146] = {n: n * 5000 for n in range(700, 706)}
+busy.segments[146] = {n: b"video" for n in range(700, 706)}
+busy._heard[(149, 702)] = ("FOX", b"fox 702")
+pump = _threading.Thread(target=busy.fetch)
+pump.start()
+_time.sleep(0.2)
+started = _time.time()
+got = busy.segment(2149, 702)
+took = _time.time() - started
+gate.set()
+pump.join()
+check("a switch's stand-in is served while an exchange waits at the edge",
+      (got, took < 0.5, busy.track), (b"fox 702", True, 1))
+
 # What ISA was given beats whichever track happens to hold the sequence: on
 # a box one switch played FOX, then MS NOW, then BBC for its stand-ins.
 probe = sabr_session.Session("https://example/videoplayback", "", track_entries[0],

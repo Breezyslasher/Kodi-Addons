@@ -75,7 +75,7 @@ seen = []
 for _ in range(license_proxy.SHORT_ANSWERS + 1):
     status, body, short = license_proxy.segment_answer("k3", s, 385, 11)
     seen.append(status)
-check("three 'not yet', then an ask that waits for the segment",
+check("four 'not yet', then an ask that waits for the segment",
       seen, [503] * license_proxy.SHORT_ANSWERS + [200])
 check("so ISA's six attempts are never spent on the live edge",
       len(seen) <= 5, True)

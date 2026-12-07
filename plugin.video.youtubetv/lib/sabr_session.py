@@ -238,6 +238,14 @@ class Session(object):
         # assembled from two responses or lost entirely -- which is what
         # "gave up waiting for 3 of 150" looked like from the outside.
         self._lock = threading.Lock()
+        # Which track the next exchange offers. Not the exchange lock: that
+        # one is held for as long as an exchange waits at the live edge --
+        # five seconds for the next video segment -- and a switch whose
+        # first segment is a stand-in needs no exchange at all. Taking the
+        # exchange lock to switch made it wait anyway: on 2026-12-07 every
+        # switch was answered the moment a "385 ... after 2 not yet" ended,
+        # 0.8, 1.5 and 3.5 seconds after it was asked.
+        self._track_lock = threading.Lock()
 
     # -- audio tracks ----------------------------------------------------
     #
@@ -280,7 +288,7 @@ class Session(object):
 
     def select_track(self, number):
         """Offer this track's audio from the next exchange on."""
-        with self._lock:
+        with self._track_lock:
             if number == self.track or not (
                     0 <= number < len(self.track_entries)):
                 return
@@ -289,11 +297,15 @@ class Session(object):
             self.track = number
             self.audio = list(self.track_entries[number])
 
-    def _active(self, itag):
+    def _active(self, itag, track=None):
         """False for another track's audio: it is not what is being played,
-        so it is neither claimed as buffered nor counted for position."""
+        so it is neither claimed as buffered nor counted for position.
+
+        An exchange passes the track it offered, which a switch on another
+        thread may have moved on from by the time the answer is read."""
         number = self.track_of(itag)
-        return number is None or number == self.track
+        return number is None or number == (
+            self.track if track is None else track)
 
     # -- the conversation ------------------------------------------------
 
@@ -320,7 +332,7 @@ class Session(object):
         claims = []
         for itag, seen in sorted(self.held.items()):
             entry = self.entries.get(itag)
-            if not entry or not self._active(itag):
+            if not entry or not self._active(itag, self._exchange_track):
                 continue
             if itag in self._audio_itags and self.track_entries:
                 continue    # a real audio itag never holds anything here
@@ -348,11 +360,15 @@ class Session(object):
         return self._exchange()
 
     def _exchange(self):
-        self._exchange_track = self.track
+        with self._track_lock:
+            # Track and audio together: a switch between reading one and
+            # the other would offer one track's audio and file what came
+            # back under another.
+            self._exchange_track, audio = self.track, list(self.audio)
         position = self.position if self._seek is None else self._seek
         self._seek = None
         body = sabr.build_request(
-            self.config, audio=self.audio, video=self.video,
+            self.config, audio=audio, video=self.video,
             player_time_ms=position,
             max_height=self.wanted_height,
             target_height=self.target_height,
@@ -390,7 +406,7 @@ class Session(object):
         # up nine seconds in. The captured requests move it: field 28 reads
         # 16239642500, then 16286357588, across one session.
         newest = [max(seen.values()) for itag, seen in self.held.items()
-                  if seen and self._active(itag)]
+                  if seen and self._active(itag, self._exchange_track)]
         if newest:
             self.position = min(newest)
         return done
@@ -649,8 +665,10 @@ class Session(object):
             return
         real = itag % self.TRACK_BASE
         self._heard[(real, sequence)] = (label, data)
-        for key in [k for k in self._heard if k[1] < sequence - 40]:
-            del self._heard[key]
+        # list() first: requests answered from the cache do this outside the
+        # exchange lock, on more than one thread.
+        for key in [k for k in list(self._heard) if k[1] < sequence - 40]:
+            self._heard.pop(key, None)
 
     def _below_floor(self, sequence):
         """Whether a mosaic's server will refuse this audio sequence.

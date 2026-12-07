@@ -889,7 +889,15 @@ class Api(object):
         record the identity the wrong one answered as. There is one
         credential now, so there is nothing to pick.
         """
-        self.bearer = bearer if isinstance(bearer, str) and bearer else auth.bearer()
+        # A bearer handed in is used as given. Otherwise the stored token is
+        # read on every call rather than once here: the service keeps one
+        # of these for the heartbeat and one for position reports, for as
+        # long as Kodi runs, and a token taken at construction expires an
+        # hour later -- every heartbeat of a long multiview then came back
+        # 401 until playback ended (2026-12-07, 15:08 to 15:13).
+        self._given_bearer = bearer if isinstance(bearer, str) and bearer else ""
+        if not self._given_bearer:
+            auth.bearer()   # not signed in fails here, as it always has
         # A device-code token is minted for a limited-input client and
         # YouTube TV treats it that way: asked as WEB_UNPLUGGED it answers
         # HTTP 400 INVALID_ARGUMENT, and asked as TVHTML5_UNPLUGGED the same
@@ -908,6 +916,11 @@ class Api(object):
             refresh_bootstrap(self.session)
         except Exception as exc:
             kodiutils.log("bootstrap refresh skipped: %s" % exc)
+
+    @property
+    def bearer(self):
+        """The access token for this call, refreshed when it has gone stale."""
+        return self._given_bearer or auth.bearer()
 
     def _headers(self, client_name=None):
         name = client_name or self.client_name

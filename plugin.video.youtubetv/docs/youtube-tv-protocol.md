@@ -4115,6 +4115,35 @@ The other way out, a dynamic manifest with an availabilityStartTime that
 keeps ISA from asking before a segment exists, was not taken: it changes how
 every live channel starts and seeks, for a delay the short holds remove.
 
+### What .90 left: 2.4 to 5.7 seconds, and the exchange lock
+
+A multiview on .92 (2026-12-07, 15:15) switched three times and took 2.4,
+3.0 and 5.7 seconds from Kodi's "Closing stream player 1" to the new audio
+playing. Two waits remained:
+
+- Each worker stop still waited out a 1.5 s hold: "Waiting for audio thread
+  to exit" came 1.1 and 1.3 s after the switch began, both times as a 503
+  went out. From .94 a hold is 0.5 s, four times (`SHORT_WAIT_S`,
+  `SHORT_ANSWERS`); four short answers and their 500 ms retries cover the
+  ~4.8 s between ISA's first ask and the segment, and the fifth ask waits.
+- The new track's first segment was a stand-in, which needs no exchange,
+  and was still served late: at 18.233, 38.308 and 58.210, each to the
+  millisecond when a background ask for the next video segment came back
+  "after 2 not yet". `select_track` took the session's exchange lock, which
+  an exchange holds for as long as it waits at the live edge. From .94 the
+  track has a lock of its own; an exchange reads track and audio together
+  under it, and judges what is active by the track it offered.
+
+## A kept client and an expired token
+
+The service builds one `api.Api` for the heartbeat and one for position
+reports and keeps them. Each took the access token when it was built, so
+playback that outlived the token's hour got HTTP 401 on every heartbeat
+(15:08 to 15:13 on 2026-12-07, every 16 s) until it ended and something
+else refreshed the token. From .94 an `Api` reads the stored token, which
+`oauth.access_token` refreshes a minute before expiry, on every call; a
+token handed to it is still used as given.
+
 ## Autoplay of the next episode
 
 Asked signed in (2026-12-07, tools/api_autoplay.py): `next` carries a

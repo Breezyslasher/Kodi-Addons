@@ -70,5 +70,22 @@ setup()
 oauth.GOOGLE_TV_CLIENT = ("tv-client", "")
 check("half of it is skipped, not sent", oauth.credentials(), ("", ""))
 
+# -- a client kept for hours still sends a live token -----------------------
+# The service keeps one Api for the heartbeat and one for position reports.
+# Each took the token once, so an hour into a multiview every heartbeat
+# came back 401 until playback ended (2026-12-07, 15:08 to 15:13).
+from lib import api, auth
+stored = ["first token"]
+auth.bearer = lambda: stored[0]
+api.refresh_bootstrap = lambda session: None
+kept = api.Api()
+first = kept._headers()["Authorization"]
+stored[0] = "refreshed token"
+check("a kept client sends the token stored now",
+      (first, kept._headers()["Authorization"]),
+      ("Bearer first token", "Bearer refreshed token"))
+check("a token handed in is used as given",
+      api.Api(bearer="given")._headers()["Authorization"], "Bearer given")
+
 print("failures:", fails)
 sys.exit(1 if fails else 0)
