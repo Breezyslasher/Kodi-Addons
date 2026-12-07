@@ -120,10 +120,12 @@ def post(url, body):
     state = next(value for number, _w, value in sabr.fields(body) if number == 1)
     position = dict((n, v) for n, _w, v in sabr.fields(state)).get(28, sabr.LIVE_EDGE)
     positions.append(position)
-    # Like the live edge: from the position asked for (the next segment when
-    # asked for the edge), each format gets the first segment it has not
-    # already been sent.
-    start = position // 5000 if position < sabr.LIVE_EDGE else counter[0] + 1
+    # Like the real endpoint: a player time is read as "playing the segment
+    # this falls in", so what comes back starts at the segment *after* it --
+    # on a box, asked from the start of 2170 it sent 2171, 2172, 2173 and
+    # never 2170. Each format then gets the first segment it has not been
+    # sent already.
+    start = position // 5000 + 1 if position < sabr.LIVE_EDGE else counter[0] + 1
     seqs = []
     for key in ("audio:" + xtags[0], "video"):
         seq = start
@@ -182,8 +184,8 @@ except sabr_session.SabrError as exc:
 check("a switched track is fetched from the segment ISA asks for",
       (got, round(_time.time() - started) < 2),
       (("audio:X4:%d" % behind).encode(), True))
-check("by asking the server from that segment's start",
-      positions[-1], behind * 5000)
+check("by asking the server from inside the segment before it",
+      (behind - 1) * 5000 <= positions[-1] < behind * 5000, True)
 started = _time.time()
 check("and the switched track carries on from there",
       (session.segment(3149, behind + 1), round(_time.time() - started) < 2),

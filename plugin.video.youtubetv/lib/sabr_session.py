@@ -554,6 +554,9 @@ class Session(object):
             # starved. Live tracks share their numbering, so the start time
             # of the same sequence in any track held is where to ask from.
             seek = self._start_of(sequence) if number is not None else None
+            if seek is not None and not attempt:
+                kodiutils.log("sabr session: track %d needs %d; asking from %d ms"
+                              % (number, sequence, seek))
             got = self.fetch(
                 ready=lambda: sequence in (self.segments.get(itag) or {}),
                 seek=seek)
@@ -596,10 +599,25 @@ class Session(object):
         return bool(self.segments)
 
     def _start_of(self, sequence):
-        """When segment ``sequence`` starts, from whichever track holds it."""
+        """A player time that makes the server send segment ``sequence``.
+
+        Not the segment's own start: the server reads a player time as
+        "playing the segment this falls in" and sends from the one after.
+        On a box, asked from the start of 2170 it sent 2171, 2172, 2173 and
+        never 2170, and ISA waited on 2170 until it gave up. So: the middle
+        of the segment before, from whichever track holds both (live tracks
+        share their numbering); half a segment early when only this one is
+        known. None when no track has seen it."""
+        middles, starts = [], []
         for seen in self.held.values():
             if sequence in seen:
-                return seen[sequence]
+                starts.append(seen[sequence])
+                if sequence - 1 in seen and seen[sequence - 1] < seen[sequence]:
+                    middles.append((seen[sequence - 1] + seen[sequence]) // 2)
+        if middles:
+            return min(middles)
+        if starts:
+            return max(0, min(starts) - 2500)
         return None
 
     def prime_tracks(self):

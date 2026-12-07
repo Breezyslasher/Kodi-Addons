@@ -3936,8 +3936,16 @@ The first switch on a box stalled. After choosing ESPN2, ISA asked for its
 audio at segment 118065; the session had video to 118068, so the request
 carried the session's position and the server sent ESPN2's audio from 118066
 on. 118065 never came, ISA timed out at 20 s twice and the picture starved.
-A request for another track's audio now sets `client_abr_state` field 28 to
-the start of that sequence -- live tracks share numbering, so the start time
-any track recorded for it -- for that one exchange; the session's position
-then follows the new track from there.
+A request for another track's audio now sets `client_abr_state` field 28 for
+that one exchange; the session's position then follows the new track.
 
+What time to send took two goes. 2026.12.7.83 sent the start of the wanted
+segment, and the next box log showed it does not work: ISA resumed CNN at
+2170, the request carried 2170's start, and the server answered 2171, then
+2172 and 2173, never 2170 -- though nothing claimed 2170 as buffered. The
+server reads a player time as "playing the segment this falls in" and sends
+from the one after; it is also how ordinary live play moves forward, the
+session's position being the start of the newest segment it holds. So
+2026.12.7.84 sends the middle of the segment *before* the one wanted (live
+tracks share their numbering, so any track holding both gives the times),
+or half a segment early when only the wanted one is known.
