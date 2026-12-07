@@ -3,6 +3,7 @@ class ListItem(object):
     def setArt(self, art=None, **k): self.art = dict(art or {})
     def setProperty(self,k,v): self._p[k]=v
     def addContextMenuItems(self,items): self.menu=list(items)
+    def setSubtitles(self, paths): self.subtitles = list(paths)
     def getVideoInfoTag(self):
         # Records what was set rather than swallowing it. A listing whose
         # readers are all correct can still put nothing on screen, and that

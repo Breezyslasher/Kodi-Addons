@@ -296,6 +296,16 @@ def build_item(player_response, label=None, art=None):
     item.setProperty("inputstream.adaptive.stream_headers", headers)
     item.setProperty("inputstream.adaptive.manifest_headers", headers)
 
+    # Caption tracks as WebVTT files, if the title has any. Never in the way
+    # of playback: whatever goes wrong here, the title still plays.
+    try:
+        from . import subtitles
+        paths = subtitles.fetch(player_response)
+        if paths:
+            item.setSubtitles(paths)
+    except Exception as exc:  # noqa: BLE001
+        kodiutils.log_error("subtitles: not attached: %s" % exc)
+
     return item
 
 

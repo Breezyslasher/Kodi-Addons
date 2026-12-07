@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.7.80" provider-name="Breezyslasher">
+<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.7.81" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -35,6 +35,13 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 			<fanart>resources/fanart.png</fanart>
 		</assets>
 		<news>
+2026.12.7.81 - Subtitles
+- Films and episodes now come with YouTube TV's captions as subtitles,
+  one per language (English on every title checked, Spanish on some).
+  Kodi's subtitle button turns them on; like YouTube TV, they start off.
+  Settings > Playback > Load subtitles turns the whole thing off.
+- Live channels offer no captions through YouTube TV's player.
+
 2026.12.7.80 - A live channel no longer freezes ten seconds in
 - A diagnostic that describes the first few fragments of a stream searched
   the whole fragment for one of its boxes, media included. Bytes in the

@@ -3822,9 +3822,40 @@ not playable items. An episode reached from a show's page is the same kind of
 item and had none. If YouTube TV starts sending markers, the survey's marker
 hunt is what will show it.
 
-**Captions, on the other hand, exist for films**: `player` for the film
+**Captions, on the other hand, exist** -- for films, and (checked
+across more titles, below) for episodes too: `player` for the film
 carried `captions.playerCaptionsTracklistRenderer` with two `captionTracks`
 (`languageCode: en`, `trackName: CC1`, a `baseUrl` each) and
 `captionsInitialState: CAPTIONS_INITIAL_STATE_OFF_RECOMMENDED`. The live
 channel and the episode carried no `captions` key. The add-on reads none of
 this yet.
+
+## Subtitles
+
+Measured 2026-12-07 with `tools/api_survey.py`, signed in, across eight films
+from Home's films rows and eight episodes from shows reached through the
+guide and Home's series rows (four of the episodes, and the three live
+channels sampled, were refused from GitHub's runners with NotPlayable, as
+the smoke test warns can happen there):
+
+- **Every playable title carried caption tracks**: 8 of 8 films, 4 of 4
+  episodes. Usually the same English captions twice, `CC1` and `DTVCC1` --
+  the two broadcast standards, 608 and 708. Some add a second language on
+  `CC3`/`DTVCC3`: Spanish twice, and once a track YouTube labels `rm`. One
+  film had a single unnamed English track. All arrive with
+  `captionsInitialState: CAPTIONS_INITIAL_STATE_OFF_RECOMMENDED`, and
+  `defaultCaptionTrackIndex: 0`.
+- **The caption service answers every format from the track's `baseUrl`**
+  with the same cue count: as-is (`text/xml`), `fmt=vtt` (`text/vtt`,
+  starting `WEBVTT`), `srv3`, `json3` and `ttml`. 2,283 to 3,693 cues a film.
+  The signed-in headers change nothing, so they are not sent.
+- Live channels carried no `captions` key, here or in the earlier survey.
+
+`lib/subtitles.py` takes one track per language -- the first listed, the
+one `defaultCaptionTrackIndex` points at -- fetches it with `fmt=vtt`, and
+writes it as `<video>.<language>.vtt` in the profile, which is how Kodi
+names the language of an external subtitle. They are attached with
+`setSubtitles`; whether they show is Kodi's own subtitle setting, as YouTube
+starts them off. Kodi reads WebVTT from version 20, and the add-on needs 21.
+`tools/checks/test_subtitles.py` covers the choice, the url, a track that
+fails and a body that is not WebVTT.

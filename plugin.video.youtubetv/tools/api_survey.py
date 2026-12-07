@@ -282,6 +282,15 @@ def caption_survey(client, stations):
             continue
         tracks = _caption_line(label, response)
         totals[(label.split()[0], bool(tracks))] += 1
+        if tracks and label.split()[-1] in ("1", "2"):
+            # The add-on's own path, on real data: files written, languages,
+            # and how many cues each holds. Not the text.
+            from lib import subtitles
+            paths = subtitles.fetch(response)
+            print("      add-on fetch: %s" % (", ".join(
+                "%s (%d cues)" % (os.path.basename(p).split(".", 1)[1],
+                                  open(p, "rb").read().count(b"-->"))
+                for p in paths) or "nothing attached"))
         if tracks and fetched < 4:
             fetched += 1
             _fetch_formats(client, tracks[0])
