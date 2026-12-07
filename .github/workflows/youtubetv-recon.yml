@@ -2,6 +2,13 @@ name: YouTube TV recon
 
 # plugin.video.youtubetv development helper.
 #
+#   endpoints -- every InnerTube endpoint the TV app's own code names and
+#             every one a signed-in TV's pages point at, against the ones
+#             the add-on calls; the unused ones are probed with a bare call
+#             only when their name says they only read
+#             (tools/api_endpoints.py). Never calls anything that could
+#             change the account.
+#
 #   survey -- signs in with the owner's account (the YOUTUBETV_OAUTH secret,
 #             given to this job only), asks for every page the add-on asks
 #             for plus `next` and `suggest`, and lists the renderers,
@@ -21,6 +28,7 @@ on:
     paths:
       - '.github/workflows/youtubetv-recon.yml'
       - 'plugin.video.youtubetv/tools/api_survey.py'
+      - 'plugin.video.youtubetv/tools/api_endpoints.py'
 
 concurrency:
   group: youtubetv-recon-${{ github.ref }}
@@ -47,3 +55,25 @@ jobs:
           sed -i '/::add-mask::/d' survey.txt
           { echo '### YouTube TV API survey'; echo '```'
             cat survey.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  endpoints:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Install requests
+        run: python3 -m pip install --quiet requests
+      - name: Endpoints (research; never fails the job)
+        env:
+          YOUTUBETV_OAUTH: ${{ secrets.YOUTUBETV_OAUTH }}
+        run: |
+          python3 plugin.video.youtubetv/tools/api_endpoints.py \
+            | tee endpoints.txt || true
+          sed -i '/::add-mask::/d' endpoints.txt
+          { echo '### YouTube TV endpoints'; echo '```'
+            cat endpoints.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
