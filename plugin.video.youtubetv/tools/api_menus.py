@@ -301,6 +301,52 @@ def sidesheet_section(client, epg):
         print("   no tile with a side sheet on the rows asked for")
 
 
+def composite_section(client, epg):
+    print("\n== which play links carry watchEndpointCompositeConfig")
+    pages = [client.home()]
+    token = epg.page_continuation(pages[0])
+    for _ in range(2):
+        if not token:
+            break
+        pages.append(client.continuation(token))
+        token = epg.page_continuation(pages[-1])
+    pages.append(client.epg(hours=2))
+    counts = collections.Counter()
+    inner = collections.Counter()
+    fixed = ("watch in multiview", "resume watching", "top picks for you",
+             "news", "sports", "shows", "movies")
+
+    def visit(node, shelf):
+        if isinstance(node, dict):
+            for key in ("primaryText", "title", "headerText"):
+                if key in node and isinstance(node.get(key), dict) and (
+                        "contents" in node or "items" in node
+                        or "content" in node):
+                    shelf = _text(node[key]).strip() or shelf
+                    break
+            watch = node.get("watchEndpoint")
+            if isinstance(watch, dict):
+                config = watch.get("watchEndpointCompositeConfig")
+                name = shelf if shelf.lower() in fixed else (
+                    "(a titled row)" if shelf else "(no row)")
+                counts[(name, bool(config))] += 1
+                if isinstance(config, dict):
+                    inner[", ".join(sorted(config))] += 1
+            for value in node.values():
+                visit(value, shelf)
+        elif isinstance(node, list):
+            for value in node:
+                visit(value, shelf)
+
+    for page in pages:
+        visit(page, "")
+    for (name, has), count in sorted(counts.items()):
+        print("   %-22s composite config %-3s x%d"
+              % (name, "yes" if has else "no", count))
+    for keys, count in inner.most_common(5):
+        print("   inside it: %s (x%d)" % (keys, count))
+
+
 def main():
     blob = os.environ.get("YOUTUBETV_OAUTH", "")
     if not blob:
@@ -310,7 +356,8 @@ def main():
     from smoke_test import epg
     smoke_test.sign_in(blob)
     client = smoke_test.STATE["client"]
-    for section in (follow_section, sidesheet_section):
+    for section in (follow_section, sidesheet_section,
+                    composite_section):
         try:
             section(client, epg)
         except Exception as exc:  # noqa: BLE001
