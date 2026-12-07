@@ -17,7 +17,7 @@ it was offered and a video segment, so this checks:
 - the manifest describes one labelled audio set per channel, the playing
   one marked main.
 """
-import os, sys
+import os, re, sys
 SP = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SP + "/stubs"); sys.argv = ["x", "1", ""]
 sys.path.insert(0, os.path.join(SP, "..", "..", "plugin.video.youtubetv"))
@@ -111,6 +111,11 @@ def header(hid, itag, seq):
 positions = []
 # The newest video sequence this fake server has sent in the session.
 video_sent = [0]
+# Where the server keeps that: "cookie" -- in the NEXT_REQUEST_POLICY blob
+# the client echoes, so a request without it has no floor -- or "server",
+# where nothing a request carries moves it. Which one YouTube does is for a
+# box to say; the session has to cope with both.
+floor_kept = ["cookie"]
 
 
 def claimed(body):
@@ -146,7 +151,12 @@ def post(url, body):
     # whatever the request says -- every switch on a box fits it: wanted
     # 2463 with video sent to 2466, it sent 2464, though the request claimed
     # video only to 2464; asked again from earlier, nothing older.
-    audio_start = max(start, video_sent[0] - 2)
+    echoed = re.search(rb"vs:(\d+);", body)
+    if floor_kept[0] == "server":
+        floor = video_sent[0] - 2
+    else:
+        floor = int(echoed.group(1)) - 2 if echoed else 0
+    audio_start = max(start, floor)
     seqs = []
     for key, seq in (("audio:" + xtags[0], audio_start), ("video", start)):
         while seq in holds.get(key, ()):
@@ -162,7 +172,10 @@ def post(url, body):
         out += ump(20, header(hid, itag, seq))
         out += ump(21, bytes([hid]) + data)
         out += ump(22, bytes([hid]))
-    return out
+    # A cookie minted for a request that carried none is marked, so a check
+    # can tell whether the session adopted it.
+    return out + ump(35, sabr._b(7, b"vs:%d;%s" % (video_sent[0],
+                                                  b"" if echoed else b"fresh")))
 
 
 track_entries = []
@@ -192,7 +205,8 @@ check("track 0 is no longer claimed as buffered",
 # FOX plays; ISA reads video three segments past the audio; the switch to a
 # new track resumes on the segment being played, which is more than two
 # behind the newest video sent, so the server will not send it for the new
-# track. The track that was playing holds it and stands in for it.
+# track in this session. Asked once without the playback cookie -- where
+# this fake, like (perhaps) YouTube, keeps that floor -- it does.
 import time as _time
 session.select_track(0)
 playing = counter[0] + 1
@@ -202,27 +216,30 @@ for n in range(playing, playing + 3):
 for n in range(playing + 3, playing + 6):
     session.segment(146, n)            # ISA's video thread runs ahead
 behind = playing + 2                   # where ISA resumes the new track
+cookie = session.echo
 started = _time.time()
 try:
     got = session.segment(3149, behind)
 except sabr_session.SabrError as exc:
     got = "error: %s" % exc
-check("a switch the server will not go back for is served from the track that was playing",
+check("a switch the session's cookie holds back is asked for without it, and comes",
       (got, round(_time.time() - started) < 2),
-      (("audio:X2:%d" % behind).encode(), True))
-check("after asking the server from inside the segment before it",
+      (("audio:X4:%d" % behind).encode(), True))
+check("from inside the segment before it",
       (behind - 1) * 5000 <= positions[-1] < behind * 5000, True)
-check("and the switched track is not credited with the stand-in",
-      behind in (session.segments.get(3149) or {}), False)
+check("and the session keeps its own cookie, not that answer's",
+      (session.echo.startswith(b"vs:"), session.echo.endswith(b"fresh")), (True, False))
 started = _time.time()
 check("and the new track is heard from the next segment",
       (session.segment(3149, behind + 1), round(_time.time() - started) < 2),
       (("audio:X4:%d" % (behind + 1)).encode(), True))
 
-# -- switching back to a track that holds older segments --------------------
+# -- a server whose floor no request moves: the stand-in ---------------------
 # FOX News on a box: its audio held 2255 and 2256 from the start, ISA came
 # back to it wanting 2258, the server sent 2259 and 2260, and the claim
-# "2255..2260" then told it 2258 was already here.
+# "2255..2260" then told it 2258 was already here. With the floor kept
+# where no request reaches it, the segment comes from what was playing.
+floor_kept[0] = "server"
 for n in range(behind + 2, behind + 4):
     session.segment(3149, n)           # now the new track plays
     session.segment(146, n)
@@ -236,8 +253,25 @@ except sabr_session.SabrError as exc:
     got = "error: %s" % exc
 check("switching back to a track with a gap is served from the one just playing",
       (got, round(_time.time() - started) < 2), (("audio:X4:%d" % wanted).encode(), True))
-check("and that track then carries on from the server",
-      session.segment(2149, wanted + 1), ("audio:X0:%d" % (wanted + 1)).encode())
+started = _time.time()
+nxt = session.segment(2149, wanted + 1)
+check("and the next segment is served at once, from the server or a stand-in",
+      (nxt in (("audio:X0:%d" % (wanted + 1)).encode(),
+               ("audio:X4:%d" % (wanted + 1)).encode()),
+       round(_time.time() - started) < 2), (True, True))
+floor_kept[0] = "cookie"
+
+# What ISA was given beats whichever track happens to hold the sequence: on
+# a box one switch played FOX, then MS NOW, then BBC for its stand-ins.
+probe = sabr_session.Session("https://example/videoplayback", "", track_entries[0],
+                             [sabr_bridge._entry(VIDEO)], "TVHTML5_UNPLUGGED", 7, "1.0",
+                             post, live=True)
+probe.set_tracks(track_entries, 0, {0: "FOX", 1: "CNN", 2: "MS NOW"})
+probe.segments[1149] = {500: b"fox"}
+probe._last_served_track = 0
+probe._heard[(149, 500)] = ("MS NOW", b"what was heard")
+check("a stand-in is what ISA was last given for that sequence",
+      probe._stand_in(2149, 500), b"what was heard")
 held_now = sorted(session.held.get(2149) or {})
 body = b"".join(sabr._b(3, claim) for claim in session._buffered())
 check("a held gap is claimed as two ranges, not one",

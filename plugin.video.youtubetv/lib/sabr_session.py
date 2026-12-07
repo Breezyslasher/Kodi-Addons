@@ -179,6 +179,13 @@ class Session(object):
         # Where the next exchange asks the server to send from, when that
         # is not the session's own position: see _segment.
         self._seek = None
+        self._fresh = False
+        # What ISA was last given for each audio sequence, whichever track
+        # it came from: (real itag, sequence) -> (label, bytes). See
+        # _stand_in.
+        self._heard = {}
+        # Sequences already asked for without the playback cookie.
+        self._fresh_tried = set()
         self.post = post
         self.info = sabr.client_info(client_id, client_version)
         self.client_name = client_name
@@ -324,7 +331,7 @@ class Session(object):
                     + _spacing(seen), first, last))
         return claims
 
-    def fetch(self, ready=None, seek=None):
+    def fetch(self, ready=None, seek=None, fresh=False):
         """One exchange, one at a time. Returns the sequences that completed.
 
         ``ready`` is asked again once the lock is held. A request that queued
@@ -336,6 +343,7 @@ class Session(object):
             if ready is not None and ready():
                 return []
             self._seek = seek
+            self._fresh = fresh
             return self._fetch()
 
     def _fetch(self):
@@ -344,7 +352,7 @@ class Session(object):
     def _exchange(self):
         self._exchange_track = self.track
         position = self.position if self._seek is None else self._seek
-        self._seek = None
+        fresh, self._seek, self._fresh = self._fresh, None, False
         body = sabr.build_request(
             self.config, audio=self.audio, video=self.video,
             player_time_ms=position,
@@ -353,14 +361,14 @@ class Session(object):
             buffered=self._buffered(),
             context=sabr.streamer_context(info=self.info,
                                           po_token=self.po_token,
-                                          echo=self.echo),
+                                          echo=b"" if fresh else self.echo),
             elapsed_ms=int((time.time() - self.started) * 1000))
         data = self.post(self.url, body)
         if not data:
             return []
-        return self._absorb(data)
+        return self._absorb(data, keep_echo=fresh)
 
-    def _absorb(self, data):
+    def _absorb(self, data, keep_echo=False):
         done = []
         for part_type, payload in sabr.parse_ump(data):
             if part_type == 44:
@@ -375,7 +383,8 @@ class Session(object):
                     done.append(finished)
             elif part_type == 35:
                 for number, _wire, value in sabr.fields(payload):
-                    if number == 7 and isinstance(value, bytes):
+                    if (number == 7 and isinstance(value, bytes)
+                            and not keep_echo):
                         self.echo = value
         # Where the player has got to. It was set once, from the first
         # response, and never moved -- so every later request asked the
@@ -564,14 +573,20 @@ class Session(object):
         for attempt in range(PUMP_LIMIT):
             held = self.segments.get(itag) or {}
             if sequence in held:
-                return self._served(number, held[sequence])
+                return self._served(number, held[sequence], sequence, itag)
             if number is not None:
                 # ISA asks for the track Kodi's audio menu is on. A request
                 # for another track's audio is the switch.
                 self.select_track(number)
                 if any(s > sequence for s in held):
                     # The server has moved this track past the segment, and
-                    # will not go back for it (see _stand_in).
+                    # will not go back for it in this session (see
+                    # _stand_in) -- unless asked as a session that has sent
+                    # nothing yet, which is how a switch at the start of a
+                    # play always got its segment.
+                    fresh = self._fresh_ask(itag, sequence)
+                    if fresh is not None:
+                        return self._served(number, fresh, sequence, itag)
                     stand_in = self._stand_in(itag, sequence)
                     if stand_in is not None:
                         return stand_in
@@ -602,7 +617,7 @@ class Session(object):
                                   % (sequence, itag, came))
             held = self.segments.get(itag) or {}
             if sequence in held:
-                return self._served(number, held[sequence])
+                return self._served(number, held[sequence], sequence, itag)
             if not got and attempt:
                 # Nothing came back: the live edge has not produced it yet.
                 time.sleep(1)
@@ -617,9 +632,57 @@ class Session(object):
                          _describe(self.segments.get(itag) or {})))
         return b""
 
-    def _served(self, number, data):
+    def _served(self, number, data, sequence=None, itag=None):
         if number is not None:
             self._last_served_track = number
+            if sequence is not None:
+                self._remember(itag, sequence, data,
+                               self.track_labels.get(number, "track %d" % number))
+        return data
+
+    def _remember(self, itag, sequence, data, label):
+        """Note what ISA was given for an audio sequence."""
+        if itag is None or self.track_of(itag) is None:
+            return
+        real = itag % self.TRACK_BASE
+        self._heard[(real, sequence)] = (label, data)
+        for key in [k for k in self._heard if k[1] < sequence - 40]:
+            del self._heard[key]
+
+    def _fresh_ask(self, itag, sequence):
+        """One ask for this sequence without the playback cookie.
+
+        The floor (see _stand_in) follows what the server has sent in this
+        session, and the server keeps no session of its own: what it has
+        sent travels in the NEXT_REQUEST_POLICY blob echoed back on every
+        request. A switch at the very start of a play -- before any video
+        had run ahead -- always got its segment. So the segment is asked for
+        once as a request with no echo, and the cookie that answer brings is
+        not kept: the session's own carries on as it was. Whether the server
+        honours it is for a box to say; if it does not, the stand-in covers
+        the segment as before."""
+        if sequence in self._fresh_tried:
+            return None
+        self._fresh_tried.add(sequence)
+        for old in [s for s in self._fresh_tried if s < sequence - 40]:
+            self._fresh_tried.discard(old)
+        seek = self._start_of(sequence)
+        if seek is None:
+            return None
+        try:
+            got = self.fetch(
+                ready=lambda: sequence in (self.segments.get(itag) or {}),
+                seek=seek, fresh=True)
+        except SabrError as exc:
+            kodiutils.log("sabr session: asked for %d of %d without the "
+                          "cookie: refused (%s)" % (sequence, itag, exc))
+            return None
+        data = (self.segments.get(itag) or {}).get(sequence)
+        kodiutils.log("sabr session: asked for %d of %d without the cookie: "
+                      "%s" % (sequence, itag, "got it" if data is not None
+                              else "got %s" % (sorted(
+                                  s for i, s in got or () if i == itag)
+                                  or "nothing for this track")))
         return data
 
     def _stand_in(self, itag, sequence):
@@ -640,8 +703,21 @@ class Session(object):
         timeline -- the same sequence starts at the same time in each -- so
         the track that was playing, which holds that segment, can stand in
         for it. The switch is heard one segment later; the picture never
-        stops."""
+        stops.
+
+        What ISA was last given for that sequence comes first, whichever
+        track it came from: that is what was being heard. Taking any track
+        that held it made one switch on a box play FOX, then MS NOW, then
+        BBC for the segments it covered."""
         real = itag % self.TRACK_BASE
+        heard = self._heard.get((real, sequence))
+        if heard is not None:
+            label, data = heard
+            kodiutils.log("sabr session: the server will not go back for %d "
+                          "of %d; serving what was playing (%s) for that "
+                          "segment" % (sequence, itag, label))
+            self._remember(itag, sequence, data, label)
+            return data
         candidates = [self.virtual(n, real)
                       for n in range(len(self.track_entries))]
         last = getattr(self, "_last_served_track", None)
@@ -653,12 +729,12 @@ class Session(object):
                 continue
             data = (self.segments.get(candidate) or {}).get(sequence)
             if data is not None:
+                label = self.track_labels.get(self.track_of(candidate),
+                                              "another track")
                 kodiutils.log("sabr session: the server will not go back for "
-                              "%d of %d; serving %s's (%d) for that one "
-                              "segment -- the switch is heard from %d"
-                              % (sequence, itag, self.track_labels.get(
-                                  self.track_of(candidate), "another track"),
-                                 candidate, sequence + 1))
+                              "%d of %d; serving %s's (%d) for that segment"
+                              % (sequence, itag, label, candidate))
+                self._remember(itag, sequence, data, label)
                 return data
         return None
 

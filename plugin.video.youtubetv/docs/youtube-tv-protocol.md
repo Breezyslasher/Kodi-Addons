@@ -4020,3 +4020,27 @@ seconds. The first ask still carries a player time inside the segment
 before the one wanted, which is what gets it at the start of a play, before
 video has run ahead; the run-by-run claims stay because they are right.
 
+**Ten switches on .87 (2026-12-07).** No freeze, every switch heard. Two
+things to improve, and one clue:
+
+- When the new track had not played recently, the stand-in covered every
+  segment ISA had buffered -- 5903..5907 in one switch, five segments,
+  about 25 seconds of the old channel -- because the floor sits above all of
+  them.
+- One switch's stand-ins came from FOX, then MS NOW, then BBC: any track
+  holding the sequence was taken, and the previous track's copy of some of
+  them had itself been a stand-in, never stored.
+- The clue: switching back to a track that had played recently came straight
+  from the server (MS NOW wanted 5911, held 5903..5910, got 5911). The floor
+  applies only to a track with nothing buffered at the player time.
+
+The server keeps no session of its own: what it has sent travels in the
+NEXT_REQUEST_POLICY blob the client echoes. So from 2026.12.7.88 a segment
+the server has moved past is asked for **once without the echo** -- as a
+session that has sent nothing yet, which is how a switch at the very start
+of a play always got its segment -- and the blob that answer brings is not
+kept. If the server does not honour that, the stand-in follows, and it is
+now **what ISA was last given for that sequence**, whichever track it came
+from, so what is heard does not hop between channels. The box log will say
+which: "asked for N of I without the cookie: got it", or what came instead.
+
