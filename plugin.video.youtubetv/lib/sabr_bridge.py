@@ -68,7 +68,8 @@ def forget(key):
 
 def set_context(url, config, audio, video, client_name, drm_params="",
                 candidates=None, max_height=1080, video_id="",
-                is_live=True, audio_url="", authorized=None):
+                is_live=True, audio_url="", authorized=None,
+                audio_tracks=None):
     """Leave everything the service needs to open the session itself.
 
     The url must already have its n solved: the plugin has the player JS and
@@ -110,6 +111,9 @@ def set_context(url, config, audio, video, client_name, drm_params="",
         # them, so if what SABR delivers is identical then nothing the
         # bridge does to the media is the reason audio will not decrypt.
         "audio_url": audio_url,
+        # Multiview: one audio track per channel, default first, each
+        # [audioTrack id, label]. Empty for everything else.
+        "audio_tracks": audio_tracks or [],
     })
     return key
 
@@ -345,6 +349,24 @@ def lookup(key):
         name, spec["id"], api.effective_version(name), _post,
         live=bool(stored.get("live", True)), po_token=po_token(),
         max_height=max_height)
+    tracks = stored.get("audio_tracks") or []
+    if len(tracks) > 1:
+        track_entries, labels = [], {}
+        for number, (track_id, label) in enumerate(tracks):
+            mine = sorted((f for f in every_audio
+                           if (f.get("audioTrack") or {}).get("id") == track_id),
+                          key=_preference, reverse=True)
+            if not mine:
+                continue
+            labels[len(track_entries)] = label
+            track_entries.append([_entry(f) for f in mine])
+        if len(track_entries) > 1:
+            session.set_tracks(track_entries, 0, labels)
+            kodiutils.log("sabr bridge: %d audio tracks, one per channel -- %s; "
+                          "playing %s first"
+                          % (len(track_entries),
+                             ", ".join(labels[n] for n in sorted(labels)),
+                             labels.get(0)))
     if avc and len(avc) != len(offerable):
         kodiutils.log("sabr bridge: offering %d H.264 rendition(s) and "
                       "holding %d other(s) back: %s"
@@ -624,6 +646,14 @@ def manifest(key, base):
                 session.entries = {entry[0]: entry
                                    for entry in session.audio + session.video}
 
+    if len(session.track_entries) > 1 and not formats.get("tracks_primed"):
+        formats["tracks_primed"] = True
+        try:
+            session.prime_tracks()
+        except sabr_session.SabrError as exc:
+            kodiutils.log("sabr bridge: not every audio track could be "
+                          "fetched: %s" % str(exc).strip())
+
     if not formats.get("compared"):
         formats["compared"] = True
         stored = kodiutils.read_json(CONTEXT_FILE, default={}) or {}
@@ -724,6 +754,12 @@ def manifest(key, base):
 
     # What the server actually served, rather than what was asked for.
     by_itag = {f.get("itag"): f for f in (formats.get("candidates") or [])}
+    # A track's virtual itag describes as the rendition it stands for.
+    by_entry = {_entry(f): f for f in (formats.get("candidates") or [])}
+    for number, entries in enumerate(session.track_entries):
+        for entry in entries:
+            if entry in by_entry:
+                by_itag[session.virtual(number, entry[0])] = by_entry[entry]
     served = []
     for itag in sorted(session.segments):
         fmt = by_itag.get(itag)
@@ -732,7 +768,7 @@ def manifest(key, base):
                           "response, so it cannot be described" % itag)
             continue
         kind = "audio" if "audio/" in (fmt.get("mimeType") or "") else "video"
-        served.append((kind, fmt))
+        served.append((kind, fmt, itag))
     if not served:
         kodiutils.log("sabr bridge: the session holds nothing to describe")
         stored = kodiutils.read_json(CONTEXT_FILE, default={}) or {}
@@ -743,48 +779,57 @@ def manifest(key, base):
     # key id is not a decode error, it is ISA removing the audio track
     # outright, and the manifest is where that is visible.
     kodiutils.log("sabr bridge: key ids %s"
-                  % {fmt.get("itag"): (mp4.default_kid(
-                      session.initialisation.get(fmt["itag"])
-                      or (session.segments.get(fmt["itag"]) or {}).get(
-                          min(session.segments.get(fmt["itag"]) or {0}), b""))
-                      or "none")[:16] for _kind, fmt in served})
+                  % {itag: (mp4.default_kid(
+                      session.initialisation.get(itag)
+                      or (session.segments.get(itag) or {}).get(
+                          min(session.segments.get(itag) or {0}), b""))
+                      or "none")[:16] for _kind, _fmt, itag in served})
     kodiutils.log("sabr bridge: initialisation held for %s"
                   % (sorted(session.initialisation) or "nothing -- ISA will "
                      "read a moov out of the first fragment"))
-    lengths = {fmt.get("itag"): segment_ms(session, fmt["itag"])
-               for _kind, fmt in served}
-    guessed = [itag for itag, _kind in
-               ((f.get("itag"), k) for k, f in served)
+    lengths = {itag: segment_ms(session, itag) for _kind, _fmt, itag in served}
+    guessed = [itag for _kind, _fmt, itag in served
                if len(session.held.get(itag) or {}) < 2]
     kodiutils.log("sabr bridge: fragment length %s%s"
                   % (lengths,
                      "  (unmeasured for %s -- the constant is a guess)"
                      % guessed if guessed else "  (measured)"))
     kodiutils.log("sabr bridge: the server chose %s"
-                  % ", ".join("%s %s" % (kind, fmt.get("itag"))
-                              for kind, fmt in served))
+                  % ", ".join("%s %s" % (kind, itag)
+                              for kind, _fmt, itag in served))
 
     if kodiutils.get_setting_bool("respell_audio_crypto", True):
-        for kind, fmt in served:
+        for kind, fmt, itag in served:
             if kind == "audio":
-                session.respell.add(fmt["itag"])
+                session.respell.add(itag)
                 kodiutils.log(
                     "sabr bridge: re-signalling audio itag %s as one explicit "
                     "subsample per sample -- the ciphertext is untouched, "
-                    "only how it is described" % fmt.get("itag"))
+                    "only how it is described" % itag)
 
 
     sets = []
-    for kind, fmt in served:
-        itag = fmt["itag"]
+    # The playing track first: ISA starts on the first audio set, and the
+    # Role says which one is the default.
+    served.sort(key=lambda pair: (pair[0] != "video",
+                                  session.track_of(pair[2]) or 0))
+    for kind, fmt, itag in served:
         start = session.first_sequence(itag)
         if not start:
             continue
         mime = (fmt.get("mimeType") or "").split(";")[0]
+        number = session.track_of(itag)
+        extra = ""
+        if number is not None:
+            label = session.track_labels.get(number) or "Channel %d" % (number + 1)
+            extra = ('<Role schemeIdUri="urn:mpeg:dash:role:2011" value="%s"/>'
+                     '<Label>%s</Label>'
+                     % ("main" if number == session.track else "alternate",
+                        _xml(label)))
         sets.append(
             '<AdaptationSet id="%d" contentType="%s" mimeType="%s" '
-            'segmentAlignment="true" startWithSAP="1">%s</AdaptationSet>'
-            % (len(sets), kind, mime,
+            'segmentAlignment="true" startWithSAP="1">%s%s</AdaptationSet>'
+            % (len(sets), kind, mime, extra,
                _representation(fmt, base, key, itag, start,
                                bool(session.initialisation.get(itag)),
                                segment_ms(session, itag),
@@ -809,6 +854,11 @@ def manifest(key, base):
         'mediaPresentationDuration="%s" minBufferTime="PT10S">'
         '<Period id="0">%s</Period></MPD>'
         % ("PT%.3fS" % (length / 1000.0) if length else "PT4H", "".join(sets)))
+
+
+def _xml(text):
+    return (text.replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;").replace('"', "&quot;"))
 
 
 _WRAP = "<BaseURL>%s</BaseURL>"
@@ -1013,6 +1063,14 @@ def playable_url(player_response, max_height=1080):
     formats = streaming.get("adaptiveFormats") or []
     audio = _pick(formats, "audio/")
     video = _pick(formats, "video/", max_height)
+    tracks = audio_tracks(player_response)
+    if tracks:
+        # The default track's own best rendition: all of them share itags,
+        # so _pick alone would take whichever track happened to come first.
+        mine = [f for f in formats if "audio/" in (f.get("mimeType") or "")
+                and (f.get("audioTrack") or {}).get("id") == tracks[0][0]]
+        if mine:
+            audio = max(mine, key=_preference)
     if not audio or not video:
         kodiutils.log_error("sabr bridge: no audio/video pair to ask for")
         _WHY[0] = ("This stream offers no audio and video pair this addon "
@@ -1049,11 +1107,70 @@ def playable_url(player_response, max_height=1080):
                       authorized=streaming.get(
                           "initialAuthorizedDrmTrackTypes") or [],
                       is_live=bool((player_response.get("videoDetails") or {}
-                                    ).get("isLive")))
+                                    ).get("isLive")),
+                      audio_tracks=tracks)
     kodiutils.log("sabr bridge: session %s, audio itag %s, video itag %s (%sp)"
                   % (key, audio.get("itag"), video.get("itag"),
                      video.get("height")))
     return license_proxy.sabr_manifest_url(key)
+
+
+def audio_tracks(player_response):
+    """A multiview's audio, one track per channel: [[id, label]], the
+    default first. [] for anything that is not a mosaic.
+
+    playerConfig.compositeVideoConfig.sourceConfigs[] has one entry per
+    channel -- its videoId and its audio tracks, a Primary (the default for
+    that source) and a Secondary -- and defaultAudioTrackId says which
+    track the mosaic starts on. Each channel's Primary is offered; the
+    Secondary would cost another fetch per channel when playback starts.
+    """
+    composite = ((player_response.get("playerConfig") or {})
+                 .get("compositeVideoConfig") or {})
+    sources = composite.get("sourceConfigs") or []
+    if len(sources) < 2:
+        return []
+    names = _channel_names([s.get("videoId") for s in sources])
+    tracks = []
+    for number, source in enumerate(sources):
+        primary = [a for a in source.get("audioTracks") or []
+                   if a.get("isDefaultForSource")] or (
+                       source.get("audioTracks") or [])[:1]
+        for track in primary:
+            if track.get("id"):
+                tracks.append([track["id"],
+                               names.get(source.get("videoId"))
+                               or "Channel %d" % (number + 1)])
+    default = composite.get("defaultAudioTrackId")
+    tracks.sort(key=lambda pair: pair[0] != default)
+    if len(tracks) > 1:
+        kodiutils.log("multiview: %d channels -- %s"
+                      % (len(tracks), ", ".join(label for _id, label in tracks)))
+    return tracks if len(tracks) > 1 else []
+
+
+def _channel_names(video_ids):
+    """Station names for the live video ids a mosaic is made of.
+
+    The guide lists every channel's live airing by the same videoId, so it
+    names them. Asked only for a multiview, and a failure just leaves the
+    tracks numbered.
+    """
+    wanted = {v for v in video_ids if v}
+    if not wanted:
+        return {}
+    try:
+        from . import epg as epg_mod
+        stations = epg_mod.parse_epg(api.Api().epg(hours=1))
+    except Exception as exc:  # noqa: BLE001
+        kodiutils.log("multiview: no channel names from the guide: %s" % exc)
+        return {}
+    names = {}
+    for station in stations:
+        for airing in station.airings:
+            if airing.video_id in wanted and station.name:
+                names.setdefault(airing.video_id, station.name)
+    return names
 
 
 def _client_name():

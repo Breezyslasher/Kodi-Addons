@@ -3876,3 +3876,46 @@ names the language of an external subtitle. They are attached with
 starts them off. Kodi reads WebVTT from version 20, and the add-on needs 21.
 `tools/checks/test_subtitles.py` covers the choice, the url, a track that
 fails and a body that is not WebVTT.
+
+## Multiview audio
+
+Measured 2026-12-07 with `tools/api_survey.py`, signed in, on the four titles
+in Home's "Watch in multiview" row. A mosaic is one composited stream -- one
+video, one licence -- with the audio of every channel in it:
+
+- **Four channels, eight audio tracks, sixteen renditions.** Every track
+  comes as itag 149 (`mp4a.40.2`) and 148 (`mp4a.40.5`), so itags repeat
+  eight times over. `audioTrack` tells them apart: ids `.5.0` to `.6.7`,
+  `displayName` `Primary` (`audioIsDefault: true`) or `Secondary`. Two-
+  channel mosaics carry four tracks. The xtags of each decode to a single
+  `atidx` (audio-track index) tag.
+- **`playerConfig.compositeVideoConfig`** has one `sourceConfigs[]` entry per
+  channel: its `videoId` -- the channel's live airing, the same id the
+  guide lists -- its two `audioTracks` (`id`, `idInSource`,
+  `isDefaultForSource`) and two `captionTracks`; plus
+  `defaultAudioTrackId`, `defaultActiveSourceVideoId` and
+  `compositeBroadcastType`. No channel names: those come from the guide, by
+  `videoId`.
+
+The bridge used to offer the server every audio rendition and let it choose,
+and it chose the default track -- one channel's sound, and Kodi's audio menu
+had nothing else. Now (2026.12.7.82):
+
+- each channel's Primary track gets a **virtual itag**,
+  `(track + 1) * 1000 + itag`, inside the bridge; the real `(itag,
+  lastModified, xtags)` is only used in requests;
+- the session offers the server **only the track being played**, and files
+  the audio that comes back under that track -- the server sends the audio
+  it is offered, so the offer, recorded per exchange, says whose it is;
+- a request from ISA for another track's audio **is the switch**: the next
+  exchange offers that track;
+- another track's audio is neither claimed as buffered nor counted for
+  the session's position, so a track not playing cannot drag the stream
+  back;
+- the manifest describes **one AdaptationSet per channel**, `<Label>` the
+  channel's name from the guide and `<Role value="main">` on the default;
+  every track is fetched once when the manifest is built, because each set
+  needs its own key id and first sequence up front.
+
+Secondary tracks are not offered: each would add a fetch at start.
+`tools/checks/test_multiview.py` covers it against a fake endpoint.

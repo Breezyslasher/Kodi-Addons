@@ -318,6 +318,15 @@ def multiview_survey(client):
                      _xtags(f.get("xtags")),
                      ", ".join("%s=%r" % (k, v) for k, v in sorted(track.items())
                                if not _PRIVATE_KEY.search(k) or k == "id")))
+        # What the add-on makes of it: the tracks Kodi's audio menu will
+        # list, named from the guide (public channel names), default first.
+        from lib import sabr_bridge
+        try:
+            print("      add-on's audio menu: %s" % (
+                "; ".join("%s = %s" % (label, track_id) for track_id, label in
+                          sabr_bridge.audio_tracks(response)) or "(not a mosaic)"))
+        except Exception as exc:  # noqa: BLE001
+            print("      add-on's audio menu: %s" % type(exc).__name__)
         composite = (response.get("playerConfig") or {}).get("compositeVideoConfig")
         if composite and number == 1:
             # Station names and labels are public; ids stay hidden.

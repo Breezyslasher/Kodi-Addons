@@ -139,6 +139,13 @@ class Session(object):
         # ciphertext is untouched. See mp4.explicit_subsamples.
         self.respell = set()
         self.respell_said = {}
+        # Multiview: several audio tracks -- one per channel in the mosaic --
+        # under the same itag, told apart only by xtags. See set_tracks.
+        self.track_entries = []
+        self.track = 0
+        self.track_labels = {}
+        self._audio_itags = set()
+        self._exchange_track = 0
         self.post = post
         self.info = sabr.client_info(client_id, client_version)
         self.client_name = client_name
@@ -193,6 +200,62 @@ class Session(object):
         # "gave up waiting for 3 of 150" looked like from the outside.
         self._lock = threading.Lock()
 
+    # -- audio tracks ----------------------------------------------------
+    #
+    # A multiview mosaic carries one audio track per channel, every one under
+    # the same itag (149, and 148), told apart only by xtags -- eight of them
+    # for four channels, a Primary and a Secondary each. Everything in the
+    # bridge is keyed by itag, so each track gets a virtual itag of its own:
+    # (track + 1) * 1000 + itag. The real (itag, lastModified, xtags) is only
+    # ever used to talk to the server; the manifest, the cache, the
+    # initialisation and the re-signalling all see the virtual one.
+    #
+    # The server sends the one audio track it is offered, so audio that
+    # arrives belongs to the track the request offered -- which is recorded
+    # per exchange, under the lock, rather than read off the response.
+
+    TRACK_BASE = 1000
+
+    def set_tracks(self, track_entries, current=0, labels=None):
+        """Audio tracks as lists of (itag, lastModified, xtags), one list
+        per track, best rendition first."""
+        self.track_entries = [list(entries) for entries in track_entries]
+        self.track_labels = dict(labels or {})
+        self._audio_itags = {entry[0] for entries in self.track_entries
+                             for entry in entries}
+        for number, entries in enumerate(self.track_entries):
+            for entry in entries:
+                self.entries[self.virtual(number, entry[0])] = entry
+        self.track = current
+        self.audio = list(self.track_entries[current])
+
+    def virtual(self, track, itag):
+        return (track + 1) * self.TRACK_BASE + itag
+
+    def track_of(self, itag):
+        """The track a virtual itag belongs to, or None for a real one."""
+        if not self.track_entries or itag < self.TRACK_BASE:
+            return None
+        number = itag // self.TRACK_BASE - 1
+        return number if 0 <= number < len(self.track_entries) else None
+
+    def select_track(self, number):
+        """Offer this track's audio from the next exchange on."""
+        with self._lock:
+            if number == self.track or not (
+                    0 <= number < len(self.track_entries)):
+                return
+            kodiutils.log("sabr session: audio switched to track %d (%s)"
+                          % (number, self.track_labels.get(number, "")))
+            self.track = number
+            self.audio = list(self.track_entries[number])
+
+    def _active(self, itag):
+        """False for another track's audio: it is not what is being played,
+        so it is neither claimed as buffered nor counted for position."""
+        number = self.track_of(itag)
+        return number is None or number == self.track
+
     # -- the conversation ------------------------------------------------
 
     def _buffered(self):
@@ -212,8 +275,10 @@ class Session(object):
         claims = []
         for itag, seen in sorted(self.held.items()):
             entry = self.entries.get(itag)
-            if not entry:
+            if not entry or not self._active(itag):
                 continue
+            if itag in self._audio_itags and self.track_entries:
+                continue    # a real audio itag never holds anything here
             first, last = min(seen), max(seen)
             starts = sorted(seen.values())
             if len(starts) > 1:
@@ -243,6 +308,7 @@ class Session(object):
         return self._exchange()
 
     def _exchange(self):
+        self._exchange_track = self.track
         body = sabr.build_request(
             self.config, audio=self.audio, video=self.video,
             player_time_ms=self.position,
@@ -281,7 +347,8 @@ class Session(object):
         # nothing more. ISA then took 404 after 404 for segment 3 and gave
         # up nine seconds in. The captured requests move it: field 28 reads
         # 16239642500, then 16286357588, across one session.
-        newest = [max(seen.values()) for seen in self.held.values() if seen]
+        newest = [max(seen.values()) for itag, seen in self.held.items()
+                  if seen and self._active(itag)]
         if newest:
             self.position = min(newest)
         return done
@@ -302,6 +369,10 @@ class Session(object):
         sequence, start = got.get(9), got.get(11)
         if itag is None:
             return
+        if self.track_entries and itag in self._audio_itags:
+            # Whichever track this exchange offered: it is the only audio
+            # the server was given to send.
+            itag = self.virtual(self._exchange_track, itag)
         if sequence is None:
             # Field 8 is 1 on these and field 9 absent, on both tracks of an
             # on-demand title:
@@ -423,9 +494,12 @@ class Session(object):
         carries the sidx, which the file counts as its index and the DASH
         path never puts in front of the media.
         """
+        number = self.track_of(itag)
         for _ in range(PUMP_LIMIT):
             if itag in self.initialisation:
                 return mp4.movie_header(self.initialisation[itag])
+            if number is not None:
+                self.select_track(number)
             if not self.fetch():
                 time.sleep(1)
         return mp4.movie_header(self.initialisation.get(itag, b""))
@@ -450,10 +524,15 @@ class Session(object):
         return data
 
     def _segment(self, itag, sequence):
+        number = self.track_of(itag)
         for attempt in range(PUMP_LIMIT):
             held = self.segments.get(itag) or {}
             if sequence in held:
                 return held[sequence]
+            if number is not None:
+                # ISA asks for the track Kodi's audio menu is on. A request
+                # for another track's audio is the switch.
+                self.select_track(number)
             if held and sequence < min(held):
                 # Older than anything the session has seen. The window moved
                 # on and this cannot be served; saying so beats an empty body
@@ -499,6 +578,24 @@ class Session(object):
         kodiutils.log("sabr session: primed %d times, holding %s"
                       % (PUMP_LIMIT, counts or "nothing"))
         return bool(self.segments)
+
+    def prime_tracks(self):
+        """Fetch until every audio track has arrived once, then go back to
+        the one that was playing. The manifest needs each track's key id
+        and first sequence, and both come out of its own first segment."""
+        if len(self.track_entries) < 2:
+            return
+        playing = self.track
+        for number in range(len(self.track_entries)):
+            if number == playing:
+                continue
+            self.select_track(number)
+            for attempt in range(PUMP_LIMIT):
+                if any(self.track_of(i) == number for i in self.segments):
+                    break
+                if not self.fetch() and attempt:
+                    time.sleep(1)
+        self.select_track(playing)
 
     def first_sequence(self, itag):
         held = self.segments.get(itag) or {}
