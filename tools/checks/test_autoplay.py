@@ -147,6 +147,46 @@ check("but still counts down when Up Next was given nothing",
       len(run({"video_id": "a", "queue": ["b"], "upnext": None})), 1)
 service.upnext_installed = lambda: False
 
+# -- Skip Buttons (script.module.skipbuttons) ---------------------------------
+# Its Next episode button and countdown, at a credits time the service gives
+# it: YouTube TV marks no credits, so CREDITS_LEAD_S before the end.
+class FakeSkip(object):
+    def __init__(self, player, play_next=None, labels=None, autoplay=None):
+        self.play_next, self.armed = play_next, None
+
+    def reset(self, marks=None, has_next=False, credits=True):
+        self.armed = (marks, has_next, credits) if marks else None
+
+    def tick(self, pos, now):
+        pass
+
+
+service.SkipController = FakeSkip
+watcher = service.EndWatcher()
+episode = {"video_id": "a", "queue": ["b", "c"], "duration": 1300, "is_live": False}
+check("an episode with a queue arms Skip Buttons",
+      service.arm_skip_buttons(watcher, episode), True)
+check("with Next episode at the credits lead before the end",
+      watcher.skip.armed, ({"credits": 1300 - service.CREDITS_LEAD_S}, True, True))
+xbmc.Player.played[:] = []
+watcher.skip.play_next()
+check("and its countdown plays the next episode with the rest queued",
+      [p for p, _li in xbmc.Player.played][:1] and
+      ("video_id=b" in xbmc.Player.played[0][0] and "queue=c" in xbmc.Player.played[0][0]),
+      True)
+service.upnext_installed = lambda: True
+service.arm_skip_buttons(watcher, dict(episode, upnext={"x": 1}))
+check("with Up Next given the episode, the button is left to Up Next",
+      watcher.skip.armed[2], False)
+service.upnext_installed = lambda: False
+check("live does not arm it",
+      service.arm_skip_buttons(watcher, dict(episode, is_live=True)), False)
+check("nor an episode with nothing after it",
+      service.arm_skip_buttons(watcher, dict(episode, queue=[])), False)
+service.SkipController = None
+check("without Skip Buttons installed, the countdown box is the fallback",
+      service.arm_skip_buttons(service.EndWatcher(), episode), False)
+
 # -- Stop is not the end -----------------------------------------------------
 watcher = service.EndWatcher()
 watcher.onPlayBackEnded()

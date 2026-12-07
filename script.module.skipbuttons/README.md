@@ -68,3 +68,9 @@ own metadata.
 
 Used by [Netflix](../plugin.video.netflix/) too, with the skip markers and
 credits offset of Netflix's metadata (the same the website player uses).
+
+Used by [YouTube TV](../plugin.video.youtubetv/) for the Next episode
+countdown alone: YouTube TV marks no recap, intro or credits, so its service
+puts the credits a fixed 15 seconds before the end of an episode opened from
+a season list, and leaves them to Up Next's pop-up when that is installed.
+

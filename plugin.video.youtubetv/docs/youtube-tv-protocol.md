@@ -4139,7 +4139,13 @@ the playback context to the service:
   carrying the rest of the queue. The episodes' titles, numbers and art come
   from what the listing remembered (`episodes.json`). Up Next shows its
   pop-up and plays it.
-- Without it, Kodi's `onPlayBackEnded` -- the end of the stream, not Stop --
+- With **script.module.skipbuttons** (this repository's own, an optional
+  import), its Next episode button comes up `CREDITS_LEAD_S` (15 s) before the
+  end -- YouTube TV marks no credits, so a fixed lead -- counts down ten
+  seconds while the video moves, and plays the next; Watch credits stays.
+  With Up Next given the episode too, the button is left to Up Next
+  (`credits=False`), as plugin.video.starz does.
+- With neither, Kodi's `onPlayBackEnded` -- the end of the stream, not Stop --
   starts a ten-second countdown (YouTube TV's own `countDownSecs`), and then
   the next episode plays. Cancel stops it.
 

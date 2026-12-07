@@ -16,6 +16,13 @@ import xbmcgui
 
 from lib import api, auth, kodiutils, license_proxy, stats
 
+try:
+    # script.module.skipbuttons, from the same repository: the Next episode
+    # button with its countdown and Watch credits, as the Starz add-on uses.
+    from skipbuttons import SkipController
+except ImportError:
+    SkipController = None
+
 HEARTBEAT_DEFAULT_MS = 30000
 
 
@@ -181,6 +188,11 @@ class Watchtime(object):
 # YouTube TV's own countdown before it plays what is next: countDownSecs on
 # every autoplay overlay asked for (tools/api_autoplay.py, 2026-12-07).
 AUTOPLAY_COUNTDOWN_S = 10
+# Where Skip Buttons' Next episode button comes up, in seconds before the
+# end. YouTube TV marks no credits (see the protocol notes), so a fixed lead:
+# the button's own ten-second countdown then starts the next episode about
+# five seconds before this one would have ended, or Watch credits stays.
+CREDITS_LEAD_S = 15
 PLUGIN_URL = "plugin://plugin.video.youtubetv/"
 
 
@@ -195,6 +207,14 @@ class EndWatcher(xbmc.Player):
     def __init__(self):
         super(EndWatcher, self).__init__()
         self.ended = False
+        self.queue = []
+        self.skip = (SkipController(
+            self, play_next=self._play_next,
+            autoplay=lambda: kodiutils.get_setting_bool("autoplay_next", True))
+            if SkipController else None)
+
+    def _play_next(self):
+        play_queue(self.queue, "Skip Buttons' countdown")
 
     def onPlayBackEnded(self):
         self.ended = True
@@ -223,6 +243,43 @@ def signal_upnext(context):
         "params": {"sender": "plugin.video.youtubetv.SIGNAL",
                    "message": "upnext_data", "data": [payload]}}))
     kodiutils.log("autoplay: handed the next episode to Up Next")
+    return True
+
+
+def play_queue(queue, why):
+    """Play the first of ``queue``, handing it the rest."""
+    if not queue:
+        return False
+    path = PLUGIN_URL + "?" + urlencode({"action": "play", "video_id": queue[0],
+                                         "label": "",
+                                         "queue": ",".join(queue[1:])})
+    kodiutils.log("autoplay: %s -- playing the next episode %s (%d more "
+                  "queued)" % (why, queue[0], len(queue) - 1))
+    item = xbmcgui.ListItem(path=path)
+    item.setProperty("IsPlayable", "true")
+    xbmc.Player().play(path, item)
+    return True
+
+
+def arm_skip_buttons(watcher, context):
+    """Set Skip Buttons up for this episode; True if it now handles the end.
+
+    Its Next episode button comes up CREDITS_LEAD_S before the end. With Up
+    Next installed and given the episode, the button is left to Up Next's
+    pop-up (credits=False), as plugin.video.starz does."""
+    watcher.queue = [v for v in (context.get("queue") or []) if v]
+    if watcher.skip is None:
+        return False
+    duration = float(context.get("duration") or 0)
+    if not watcher.queue or context.get("is_live") or duration <= 60:
+        watcher.skip.reset()
+        return False
+    upnext = bool(context.get("upnext")) and upnext_installed()
+    watcher.skip.reset({"credits": duration - CREDITS_LEAD_S}, has_next=True,
+                       credits=not upnext)
+    kodiutils.log("autoplay: Skip Buttons' Next episode at %ds%s"
+                  % (duration - CREDITS_LEAD_S,
+                     " (left to Up Next)" if upnext else ""))
     return True
 
 
@@ -258,16 +315,7 @@ def autoplay(context, monitor):
             dialog.close()
             return False
     dialog.close()
-    path = PLUGIN_URL + "?" + urlencode({"action": "play", "video_id": queue[0],
-                                         "label": "",
-                                         "queue": ",".join(queue[1:])})
-    kodiutils.log("autoplay: %s ended, playing the next episode %s (%d more "
-                  "queued)" % (context.get("video_id"), queue[0],
-                               len(queue) - 1))
-    item = xbmcgui.ListItem(path=path)
-    item.setProperty("IsPlayable", "true")
-    xbmc.Player().play(path, item)
-    return True
+    return play_queue(queue, "%s ended" % context.get("video_id"))
 
 
 def _remember_categories():
@@ -320,6 +368,9 @@ def main():
     # be followed by the last YouTube TV episode's queue.
     ours = None
     was_playing = False
+    # Whether Skip Buttons has the end of the current episode in hand: the
+    # countdown box at the very end is only the fallback without it.
+    skip_armed = False
 
     while not monitor.abortRequested():
         if monitor.settings_changed:
@@ -341,6 +392,12 @@ def main():
                 if (ours and ours.get("queue") and upnext_installed()
                         and kodiutils.get_setting_bool("autoplay_next", True)):
                     signal_upnext(ours)
+                skip_armed = bool(ours) and arm_skip_buttons(watcher, ours)
+            if skip_armed and watcher.skip is not None:
+                try:
+                    watcher.skip.tick(player.getTime(), time.time())
+                except Exception as exc:  # noqa: BLE001
+                    kodiutils.log("skip buttons: %s" % exc)
             heartbeat.adopt(context)
             heartbeat.tick()
             if kodiutils.get_setting_bool("report_progress", True):
@@ -363,12 +420,16 @@ def main():
                 watchtime.reset()
             if watcher.ended:
                 watcher.ended = False
-                if ours:
+                if ours and not skip_armed:
                     autoplay(ours, monitor)
+            if skip_armed and watcher.skip is not None:
+                watcher.skip.reset()          # closes any button left up
             ours = None
             was_playing = False
+            skip_armed = False
 
-        if monitor.waitForAbort(2):
+        # Skip Buttons wants about a tick a second while it counts down.
+        if monitor.waitForAbort(1 if skip_armed else 2):
             break
 
     kodiutils.log("service stopping")
