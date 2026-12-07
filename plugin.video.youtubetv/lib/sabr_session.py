@@ -29,6 +29,37 @@ from . import kodiutils, mp4, sabr
 
 # One segment's worth, for the duration a BufferedRange claims.
 SEGMENT_MS = 5000
+# How many segments a switch may step back when the server overshoots.
+SEEK_BACK_LIMIT = 3
+
+
+def _runs(seen):
+    """Unbroken runs of sequence numbers, as (first, last) pairs."""
+    runs = []
+    for sequence in sorted(seen):
+        if runs and sequence == runs[-1][1] + 1:
+            runs[-1][1] = sequence
+        else:
+            runs.append([sequence, sequence])
+    return [tuple(run) for run in runs]
+
+
+def _spacing(seen):
+    """One segment's length, from neighbouring start times; the constant
+    when no two neighbours are held."""
+    steps = sorted(seen[s + 1] - seen[s] for s in seen
+                   if s + 1 in seen and seen[s + 1] > seen[s])
+    return steps[len(steps) // 2] if steps else SEGMENT_MS
+
+
+def _describe(seen):
+    """Held sequences as runs, e.g. "2166, 2171..2173 (4)"."""
+    if not seen:
+        return "nothing"
+    runs = _runs(seen)
+    text = ", ".join("%d..%d" % run if run[0] != run[1] else "%d" % run[0]
+                     for run in runs[:6])
+    return "%s%s (%d)" % (text, ", ..." if len(runs) > 6 else "", len(seen))
 # How long to keep asking when a wanted segment has not arrived yet.
 PUMP_LIMIT = 12
 # What the server sends when it has nothing: a short body with no media.
@@ -265,6 +296,12 @@ class Session(object):
     def _buffered(self):
         """What we hold, with the duration measured rather than assumed.
 
+        One range per unbroken run of sequences. It used to be one range,
+        first to last, per track -- fine while a track only ever grew at its
+        end, wrong once a switched-to track held 2166 from priming and then
+        2171..2173: "2166..2173" told the server 2170 was here, so it never
+        sent it, and ISA, waiting on exactly 2170, stalled for good.
+
         A BufferedRange says how much time it covers, and the length was a
         flat five seconds per segment -- a constant taken from live video.
         Audio segments are not that length, so the claim overstated what we
@@ -283,16 +320,10 @@ class Session(object):
                 continue
             if itag in self._audio_itags and self.track_entries:
                 continue    # a real audio itag never holds anything here
-            first, last = min(seen), max(seen)
-            starts = sorted(seen.values())
-            if len(starts) > 1:
-                span = starts[-1] - starts[0]
-                one = span // (len(starts) - 1)
-                covered = span + one
-            else:
-                covered = SEGMENT_MS
-            claims.append(sabr.buffered_range(
-                entry, seen[first], covered, first, last))
+            for first, last in _runs(seen):
+                claims.append(sabr.buffered_range(
+                    entry, seen[first], seen[last] - seen[first]
+                    + _spacing(seen), first, last))
         return claims
 
     def fetch(self, ready=None, seek=None):
@@ -532,6 +563,7 @@ class Session(object):
 
     def _segment(self, itag, sequence):
         number = self.track_of(itag)
+        back = 0
         for attempt in range(PUMP_LIMIT):
             held = self.segments.get(itag) or {}
             if sequence in held:
@@ -553,25 +585,43 @@ class Session(object):
             # 118065 never came; ISA waited 20 s twice and the picture
             # starved. Live tracks share their numbering, so the start time
             # of the same sequence in any track held is where to ask from.
+            #
+            # And the server can still overshoot: switching back to FOX News,
+            # asked from inside 2257 for 2258, it sent 2259 and 2260. Once the
+            # track holds segments past the one wanted, each further ask
+            # starts one segment earlier -- the claims (see _buffered) keep
+            # what is already here from being sent again.
             seek = self._start_of(sequence) if number is not None else None
-            if seek is not None and not attempt:
-                kodiutils.log("sabr session: track %d needs %d; asking from %d ms"
-                              % (number, sequence, seek))
+            if seek is not None:
+                past = [s for s in held if s > sequence]
+                if past:
+                    back = min(back + 1, SEEK_BACK_LIMIT)
+                seek = max(0, seek - back * SEGMENT_MS)
+                if not attempt or past:
+                    kodiutils.log("sabr session: track %d needs %d; asking "
+                                  "from %d ms%s"
+                                  % (number, sequence, seek,
+                                     " (holds %s)" % _describe(held)
+                                     if past else ""))
             got = self.fetch(
                 ready=lambda: sequence in (self.segments.get(itag) or {}),
                 seek=seek)
-            if sequence in (self.segments.get(itag) or {}):
-                return self.segments[itag][sequence]
+            if seek is not None:
+                came = sorted(s for i, s in got or () if i == itag)
+                if came and sequence not in came:
+                    kodiutils.log("sabr session: asked for %d of %d, got %s"
+                                  % (sequence, itag, came))
+            held = self.segments.get(itag) or {}
+            if sequence in held:
+                return held[sequence]
             if not got and attempt:
                 # Nothing came back: the live edge has not produced it yet.
                 time.sleep(1)
         # What the session actually holds, so a stall says whether the
         # segment never arrived or was never asked for correctly.
-        held = sorted(self.segments.get(itag) or {})
         kodiutils.log("sabr session: gave up waiting for %d of %d; holds %s"
                       % (sequence, itag,
-                         "%s..%s (%d)" % (held[0], held[-1], len(held))
-                         if held else "nothing"))
+                         _describe(self.segments.get(itag) or {})))
         return b""
 
     def prime(self, minimum=2):

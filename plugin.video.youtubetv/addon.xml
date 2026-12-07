@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.7.84" provider-name="Breezyslasher">
+<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.7.85" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -35,6 +35,15 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 			<fanart>resources/fanart.png</fanart>
 		</assets>
 		<news>
+2026.12.7.85 - Multiview switch: the real culprit
+- Switching to a channel whose audio was fetched earlier, then switching
+  again, could stall for good: the add-on told YouTube it held every
+  segment from that channel's first to its last, including the ones it
+  was missing, so YouTube never sent the one Kodi was waiting for. Each
+  unbroken run is now reported separately.
+- When YouTube sends audio past the segment Kodi needs, the add-on asks
+  again from earlier instead of waiting.
+
 2026.12.7.84 - Multiview switch, second try
 - Switching channel in a multiview still stalled: asked for a segment's
   audio from that segment's start, YouTube sends the segment after it.

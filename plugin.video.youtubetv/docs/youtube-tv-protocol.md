@@ -3949,3 +3949,26 @@ session's position being the start of the newest segment it holds. So
 2026.12.7.84 sends the middle of the segment *before* the one wanted (live
 tracks share their numbering, so any track holding both gives the times),
 or half a segment early when only the wanted one is known.
+
+The next box log (2026.12.7.84) showed the switch to CNN working and the
+switch back to FOX News stalling, and with it the fault behind every stall
+so far. FOX's audio held 2255 and 2256 from the start; ISA came back to it
+wanting 2258; asked from inside 2257 the server sent 2259 and 2260 -- an
+overshoot of one, with no rule on the time alone that fits both this and
+CNN's answer. The session then claimed FOX's audio as one BufferedRange,
+2255..2260, first held to last held. That told the server 2258 was already
+here, and it never sent it. The .83 stall was the same: CNN held 2166 from
+priming, then 2171..2173, and the claim "2166..2173" covered the 2170 ISA
+was waiting on.
+
+So, from 2026.12.7.85:
+
+- **one BufferedRange per unbroken run** of sequences, each with its own
+  start time and a duration from the track's measured spacing;
+- when a switched-to track holds segments past the one wanted, **each
+  further ask steps one segment earlier** (at most three) -- the server
+  skips what the claims say is held, so asking early costs at most a
+  segment already wanted anyway;
+- a switch logs what it asked for and, when the wanted segment did not
+  come, what did.
+

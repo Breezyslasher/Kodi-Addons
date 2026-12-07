@@ -109,7 +109,23 @@ def header(hid, itag, seq):
 
 
 positions = []
-sent = {}
+# Segments the server sends past the one a player time falls in; 1 models the
+# box switching back to FOX News, asked from inside 2257 and sent 2259.
+overshoot = [0]
+
+
+def claimed(body):
+    """What the request says it holds: format key -> set of sequences."""
+    held = {}
+    for number, _w, value in sabr.fields(body):
+        if number != 3:
+            continue
+        rng = dict((n, v) for n, _w2, v in sabr.fields(value))
+        fmt = dict((n, v) for n, _w2, v in sabr.fields(rng[1]))
+        key = ("video" if fmt.get(1) == 146
+               else "audio:" + (fmt.get(3) or b"").decode())
+        held.setdefault(key, set()).update(range(rng.get(4, 0), rng.get(5, 0) + 1))
+    return held
 
 
 def post(url, body):
@@ -123,15 +139,15 @@ def post(url, body):
     # Like the real endpoint: a player time is read as "playing the segment
     # this falls in", so what comes back starts at the segment *after* it --
     # on a box, asked from the start of 2170 it sent 2171, 2172, 2173 and
-    # never 2170. Each format then gets the first segment it has not been
-    # sent already.
-    start = position // 5000 + 1 if position < sabr.LIVE_EDGE else counter[0] + 1
+    # never 2170 -- and skips what the request claims to hold.
+    start = (position // 5000 + 1 + overshoot[0] if position < sabr.LIVE_EDGE
+             else counter[0] + 1)
+    holds = claimed(body)
     seqs = []
     for key in ("audio:" + xtags[0], "video"):
         seq = start
-        while seq in sent.setdefault(key, set()):
+        while seq in holds.get(key, ()):
             seq += 1
-        sent[key].add(seq)
         seqs.append(seq)
     counter[0] = max([counter[0]] + seqs)
     out = b""
@@ -190,6 +206,30 @@ started = _time.time()
 check("and the switched track carries on from there",
       (session.segment(3149, behind + 1), round(_time.time() - started) < 2),
       (("audio:X4:%d" % (behind + 1)).encode(), True))
+
+# -- switching back to a track that holds older segments, and an overshoot --
+# FOX News on a box: its audio held 2255 and 2256 from the start, ISA came
+# back to it wanting 2258, the server sent 2259 and 2260, and the claim
+# "2255..2260" then told it 2258 was already here.
+session.select_track(1)
+fox = sorted(session.segments.get(2149) or {})
+for n in range(counter[0] + 1, counter[0] + 5):
+    session.segment(146, n)            # video runs on while another track plays
+session.select_track(2)
+session.segment(3149, counter[0] + 1)
+wanted = counter[0] - 2
+overshoot[0] = 1
+started = _time.time()
+try:
+    got = session.segment(2149, wanted)
+except sabr_session.SabrError as exc:
+    got = "error: %s" % exc
+overshoot[0] = 0
+check("a track with a gap gets the segment in the gap, though the server overshoots",
+      (got, round(_time.time() - started) < 3), (("audio:X0:%d" % wanted).encode(), True))
+gappy = {fox[-1]: 0, fox[-1] + 3: 15000, fox[-1] + 4: 20000}
+check("a held gap is claimed as two ranges, not one",
+      sabr_session._runs(gappy), [(fox[-1], fox[-1]), (fox[-1] + 3, fox[-1] + 4)])
 
 session.select_track(0)
 session.prime_tracks()
