@@ -4160,6 +4160,35 @@ for the first segments after the start, before a round has run.
 Log: "keeping CNN's audio up with the video: asked from N, now holds to M"
 once per playback, and again for any of these exchanges over 1.5 s.
 
+### The exchange lock held through the live edge (.96)
+
+.95 on a box (2026-12-07, 15:33): the first background round ran (CNN and
+MS NOW to 8182 at 17.3), a switch to FOX at 34:09 found 8191..8193 held and
+was instant -- and four others each waited for the next video segment:
+MS NOW asked 8187 at 43.587 and got it at 48.398, 33 ms after video 8189;
+CNN 8188 at 53.570 after 8190 at 53.463; BBC 8194 at 18.771 after 8195 at
+18.559. MS NOW's audio went from 8182 to 8185 in twenty seconds.
+
+The request for the next segment at the live edge waits about five seconds
+for YouTube to make it, and `_exchange` held the exchange lock through that
+wait. A switch's ask and every background exchange queued on it, and a
+Python lock is not fair -- the plain asks, back-to-back, kept winning it.
+
+From .96 `_exchange` lets the lock go while its request is out and takes it
+back to read the answer, whole, under the lock (so `_open` is per answer,
+and the track an answer is filed under is the one its request offered). A
+switch's ask (a seek) and the background exchanges (another channel) go out
+alongside a request waiting at the edge. A plain ask -- the next segment,
+no seek -- still waits for one already out (`_pumping`, `_idle`) rather than
+send a second that would bring the same video. Background exchanges no
+longer move the session's position at all (`_absorb(move=False)`), since
+restoring it afterwards could undo a newer one read meanwhile.
+
+Not yet seen on a box: two requests in flight at once on one SABR session.
+The earlier trouble with concurrent fetches was ours -- parts of two
+answers interleaved in one `_open` map -- which reading each answer whole
+removes.
+
 ## A kept client and an expired token
 
 The service builds one `api.Api` for the heartbeat and one for position

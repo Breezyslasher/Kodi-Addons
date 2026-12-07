@@ -358,6 +358,58 @@ check("and every other channel was kept up too",
       resume in (kept.segments.get(2149) or {}), True)
 made[0] = None
 
+# -- a request waiting at the live edge holds nobody else up ---------------
+# .95 on a box: four switches in five each waited for the next video
+# segment to be made, because the exchange waiting for it held the lock for
+# those seconds -- and the channels kept up in the background got a turn
+# once in twenty seconds.
+edge_gate = _threading.Event()
+arrived = []
+
+
+def edge_post(url, body):
+    arrived.append(1)                  # counted on arrival, before the edge
+    offered = [dict((n, v) for n, _w, v in sabr.fields(value)).get(3, b"").decode()
+               for number, _w, value in sabr.fields(body) if number == 16]
+    if offered and offered[0] == "X2":    # FOX, the channel playing: the edge
+        edge_gate.wait(5)
+    return post(url, body)
+
+
+floor_on[0] = False
+live = sabr_session.Session("https://example/videoplayback", "", track_entries[0],
+                            [sabr_bridge._entry(VIDEO)], "TVHTML5_UNPLUGGED", 7, "1.0",
+                            edge_post, live=True)
+live.set_tracks(track_entries, 0, {0: "FOX", 1: "CNN", 2: "MS NOW"})
+edge_gate.set()
+here = counter[0] + 1
+live.segment(146, here)
+live.segment(1149, here)
+edge_gate.clear()
+results = {}
+waiting = _threading.Thread(target=lambda: results.setdefault(
+    "video", live.segment(146, here + 1)))
+waiting.start()                        # out at the edge, for the next segment
+_time.sleep(0.2)
+sent = len(arrived)
+second = _threading.Thread(target=lambda: results.setdefault(
+    "audio", live.segment(1149, here + 1)))
+second.start()                         # the same segment's audio, plainly
+_time.sleep(0.2)
+check("a second plain ask waits for the one out rather than sending its own",
+      len(arrived), sent)
+started = _time.time()
+got = live.segment(3149, here)
+took = _time.time() - started
+check("a switch's ask is answered while that request waits at the edge",
+      (got, took < 0.5), (("audio:X4:%d" % here).encode(), True))
+edge_gate.set()
+waiting.join(5)
+second.join(5)
+check("and the request at the edge still brings its segment",
+      results.get("video"), ("video:%d" % (here + 1)).encode())
+floor_on[0] = True
+
 # What ISA was given beats whichever track happens to hold the sequence: on
 # a box one switch played FOX, then MS NOW, then BBC for its stand-ins.
 probe = sabr_session.Session("https://example/videoplayback", "", track_entries[0],

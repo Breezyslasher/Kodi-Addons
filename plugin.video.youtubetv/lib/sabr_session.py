@@ -253,6 +253,19 @@ class Session(object):
         # switch was answered the moment a "385 ... after 2 not yet" ended,
         # 0.8, 1.5 and 3.5 seconds after it was asked.
         self._track_lock = threading.Lock()
+        # An exchange at the live edge waits seconds for the next segment to
+        # be made, and it used to hold the exchange lock all that time --
+        # so a switch's ask for the new channel's audio, and the exchanges
+        # keeping the other channels up, queued behind it: on a box (.95,
+        # 2026-12-07) four switches in five each waited for the next video
+        # segment, and MS NOW's audio went twenty seconds without a turn.
+        # The lock is now let go for the request itself and taken back to
+        # read the answer. A plain ask (no seek, no other channel) still
+        # waits for one already out rather than sending a second -- it would
+        # bring the same four megabytes of video -- so ``_pumping`` marks
+        # one in flight and ``_idle`` says when it is back.
+        self._pumping = False
+        self._idle = threading.Condition(self._lock)
 
     # -- audio tracks ----------------------------------------------------
     #
@@ -358,10 +371,24 @@ class Session(object):
         seconds for the next segment -- only delays an answer already here.
         """
         with self._lock:
-            if ready is not None and ready():
-                return []
-            self._seek = seek
-            done = self._fetch()
+            while True:
+                if ready is not None and ready():
+                    return []
+                if seek is not None or not self._pumping:
+                    break
+                # The plain ask already out may bring this one too.
+                if not self._idle.wait(30):
+                    break
+            plain = seek is None
+            if plain:
+                self._pumping = True
+            try:
+                self._seek = seek
+                done = self._fetch()
+            finally:
+                if plain:
+                    self._pumping = False
+                self._idle.notify_all()
             refresh = bool(done) and self._start_refresh()
         if refresh:
             if self.background:
@@ -375,6 +402,10 @@ class Session(object):
         return self._exchange()
 
     def _exchange(self, track=None):
+        """One request and its answer. Called with the exchange lock held;
+        it is let go while the request is out (see ``_pumping``). ``track``
+        offers another channel's audio and leaves the session's position
+        where the playing channel has it."""
         with self._track_lock:
             # Track and audio together: a switch between reading one and
             # the other would offer one track's audio and file what came
@@ -396,13 +427,24 @@ class Session(object):
                                           po_token=self.po_token,
                                           echo=self.echo),
             elapsed_ms=int((time.time() - self.started) * 1000))
-        data = self.post(self.url, body)
+        offered = self._exchange_track
+        self._lock.release()
+        try:
+            data = self.post(self.url, body)
+        finally:
+            self._lock.acquire()
         if not data:
             return []
-        return self._absorb(data)
+        # Another exchange may have been read meanwhile: this answer is the
+        # track this request offered.
+        self._exchange_track = offered
+        return self._absorb(data, move=track is None)
 
-    def _absorb(self, data):
+    def _absorb(self, data, move=True):
         done = []
+        # Parts never span answers, and answers are now read one whole one
+        # at a time: nothing half-open belongs to this one.
+        self._open = {}
         for part_type, payload in sabr.parse_ump(data):
             if part_type == 44:
                 raise SabrError(bytes(payload[:60]).decode("ascii", "replace"))
@@ -426,7 +468,7 @@ class Session(object):
         # 16239642500, then 16286357588, across one session.
         newest = [max(seen.values()) for itag, seen in self.held.items()
                   if seen and self._active(itag, self._exchange_track)]
-        if newest:
+        if newest and move:
             self.position = min(newest)
         return done
 
@@ -858,15 +900,11 @@ class Session(object):
                         want = video - 3 if before is None else max(
                             before + 1, video - 3)
                         # The playing channel's position is the session's;
-                        # asking for another channel from further back must
-                        # not move it.
-                        position = self.position
+                        # asking for another channel from further back does
+                        # not move it (_exchange with a track).
                         self._seek = self._start_of(want)
                         started = time.time()
-                        try:
-                            self._exchange(track=number)
-                        finally:
-                            self.position = position
+                        self._exchange(track=number)
                         took = time.time() - started
                         if took > 1.5 or not self._refresh_said:
                             self._refresh_said = True
