@@ -18,3 +18,18 @@ class Actor(object):
         self.role = role
         self.order = order
         self.thumbnail = thumbnail
+
+
+class Player(object):
+    """xbmc.Player: subclassed by the service for onPlayBackEnded."""
+
+    played = []
+
+    def __init__(self):
+        pass
+
+    def isPlayingVideo(self):
+        return False
+
+    def play(self, item="", listitem=None, windowed=False, startpos=-1):
+        Player.played.append((item, listitem))

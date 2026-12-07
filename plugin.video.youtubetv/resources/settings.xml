@@ -32,6 +32,11 @@
 					<default>true</default>
 					<control type="toggle"/>
 				</setting>
+				<setting id="autoplay_next" type="boolean" label="30097" help="30098">
+					<level>0</level>
+					<default>true</default>
+					<control type="toggle"/>
+				</setting>
 				<setting id="audio_tracks" type="boolean" label="30095" help="30096">
 					<level>0</level>
 					<default>true</default>

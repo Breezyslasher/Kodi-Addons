@@ -9,8 +9,10 @@ and the account's watch position only moves if something keeps reporting it.
 import json
 import threading
 import time
+from urllib.parse import urlencode
 
 import xbmc
+import xbmcgui
 
 from lib import api, auth, kodiutils, license_proxy, stats
 
@@ -176,6 +178,98 @@ class Watchtime(object):
             self.reporter.flush(state="playing" if playing else "paused")
 
 
+# YouTube TV's own countdown before it plays what is next: countDownSecs on
+# every autoplay overlay asked for (tools/api_autoplay.py, 2026-12-07).
+AUTOPLAY_COUNTDOWN_S = 10
+PLUGIN_URL = "plugin://plugin.video.youtubetv/"
+
+
+class EndWatcher(xbmc.Player):
+    """Knows when a title played to its end, as opposed to being stopped.
+
+    Kodi says which: onPlayBackEnded for the end of the stream,
+    onPlayBackStopped for Stop. Autoplay follows only the first, so Stop
+    never leads into the next episode.
+    """
+
+    def __init__(self):
+        super(EndWatcher, self).__init__()
+        self.ended = False
+
+    def onPlayBackEnded(self):
+        self.ended = True
+
+    def onPlayBackStopped(self):
+        self.ended = False
+
+
+def upnext_installed():
+    return bool(xbmc.getCondVisibility("System.HasAddon(service.upnext)"))
+
+
+def signal_upnext(context):
+    """Hand Up Next the next episode, as plugin.video.starz does.
+
+    Up Next listens for a JSONRPC.NotifyAll from "<addon id>.SIGNAL" with
+    the message "upnext_data" and one base64 JSON document; it then shows
+    its own pop-up near the end and plays play_url itself."""
+    data = context.get("upnext")
+    if not data:
+        return False
+    import base64
+    payload = base64.b64encode(json.dumps(data).encode("utf-8")).decode("ascii")
+    xbmc.executeJSONRPC(json.dumps({
+        "jsonrpc": "2.0", "id": 1, "method": "JSONRPC.NotifyAll",
+        "params": {"sender": "plugin.video.youtubetv.SIGNAL",
+                   "message": "upnext_data", "data": [payload]}}))
+    kodiutils.log("autoplay: handed the next episode to Up Next")
+    return True
+
+
+def autoplay(context, monitor):
+    """After an episode ends: count down, then play the next one.
+
+    ``context`` is the one the plugin wrote for the episode that ended; its
+    ``queue`` is the episodes after it in its season listing (see
+    default._episode_queues). Nothing happens for live, for a film, for a
+    title listed without episode numbers, or with the setting off. Cancel
+    on the countdown stops it."""
+    queue = [v for v in (context.get("queue") or []) if v]
+    if (not queue or context.get("is_live")
+            or not kodiutils.get_setting_bool("autoplay_next", True)):
+        return False
+    if context.get("upnext") and upnext_installed():
+        # Up Next has it: it was signalled when the episode started.
+        return False
+    dialog = xbmcgui.DialogProgress()
+    dialog.create("YouTube TV", "Next episode in %d seconds"
+                  % AUTOPLAY_COUNTDOWN_S)
+    steps = AUTOPLAY_COUNTDOWN_S * 4
+    for step in range(steps):
+        if dialog.iscanceled() or monitor.abortRequested():
+            dialog.close()
+            kodiutils.log("autoplay: cancelled")
+            return False
+        left = AUTOPLAY_COUNTDOWN_S - step // 4
+        dialog.update(int(100 * step / steps),
+                      "Next episode in %d second%s"
+                      % (left, "" if left == 1 else "s"))
+        if monitor.waitForAbort(0.25):
+            dialog.close()
+            return False
+    dialog.close()
+    path = PLUGIN_URL + "?" + urlencode({"action": "play", "video_id": queue[0],
+                                         "label": "",
+                                         "queue": ",".join(queue[1:])})
+    kodiutils.log("autoplay: %s ended, playing the next episode %s (%d more "
+                  "queued)" % (context.get("video_id"), queue[0],
+                               len(queue) - 1))
+    item = xbmcgui.ListItem(path=path)
+    item.setProperty("IsPlayable", "true")
+    xbmc.Player().play(path, item)
+    return True
+
+
 def _remember_categories():
     """Keep the Browse tab's categories fresh for the front page."""
     if not api.categories_are_stale():
@@ -218,6 +312,14 @@ def main():
     heartbeat = Heartbeat()
     watchtime = Watchtime()
     reporter_client = None
+    watcher = EndWatcher()
+    # The context of the title this addon is playing, while it plays: what
+    # autoplay looks at once it ends. The context file outlives its play, so
+    # a play counts as ours only if its context was written just before the
+    # video started -- otherwise a film from another addon, ending, would
+    # be followed by the last YouTube TV episode's queue.
+    ours = None
+    was_playing = False
 
     while not monitor.abortRequested():
         if monitor.settings_changed:
@@ -232,6 +334,13 @@ def main():
         if player.isPlayingVideo():
             context = kodiutils.read_json(
                 license_proxy.CONTEXT_FILE, default={}) or {}
+            if not was_playing:
+                fresh = time.time() - float(context.get("created") or 0) < 120
+                ours = context if fresh and context.get("video_id") else None
+                was_playing = True
+                if (ours and ours.get("queue") and upnext_installed()
+                        and kodiutils.get_setting_bool("autoplay_next", True)):
+                    signal_upnext(ours)
             heartbeat.adopt(context)
             heartbeat.tick()
             if kodiutils.get_setting_bool("report_progress", True):
@@ -252,6 +361,12 @@ def main():
                 # so it goes out on the way past rather than being dropped.
                 kodiutils.log("position reports: playback ended")
                 watchtime.reset()
+            if watcher.ended:
+                watcher.ended = False
+                if ours:
+                    autoplay(ours, monitor)
+            ours = None
+            was_playing = False
 
         if monitor.waitForAbort(2):
             break

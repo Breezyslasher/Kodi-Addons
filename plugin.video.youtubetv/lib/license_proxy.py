@@ -145,7 +145,7 @@ def _context():
 
 
 def set_context(video_id, cpn, drm_params, is_live, heartbeat=None,
-                tracking=None, duration=0):
+                tracking=None, duration=0, queue=None, upnext=None):
     """Record what the next licence exchange needs. Called just before play."""
     kodiutils.write_json(CONTEXT_FILE, {
         "video_id": video_id,
@@ -157,6 +157,11 @@ def set_context(video_id, cpn, drm_params, is_live, heartbeat=None,
         # The service reads this file, so it has to travel with the rest.
         "tracking": tracking or {},
         "duration": duration or 0,
+        # The episodes that follow this one in its season listing, in order:
+        # the service plays the first when this one ends (autoplay).
+        "queue": list(queue or []),
+        # Up Next's upnext_data for this episode, when the listing knew it.
+        "upnext": upnext or None,
         # heartbeatParams straight out of the player response: the token and
         # the first heartbeatServerData the session must quote, and how long
         # it may go quiet. The service reads this file to know what to send.

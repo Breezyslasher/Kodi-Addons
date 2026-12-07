@@ -594,7 +594,47 @@ def replay_captured_sabr():
     kodiutils.log(sabr.describe_response(verbatim.content))
 
 
-def prepare(client, video_id, label=None, art=None):
+def upnext_data(video_id, queue):
+    """Up Next's upnext_data for this episode and the next, or None.
+
+    The shape service.upnext reads (and plugin.video.starz already sends):
+    current_episode and next_episode, each with an int episodeid and
+    tvshowid, title, art, season, episode, showtitle, plot, playcount,
+    rating, firstaired and runtime, and play_url -- which plays the next one
+    and carries the rest of the queue, so Up Next can follow it again. The
+    details come from the listing that built the queue
+    (default._remember_episodes); without them there is nothing to show."""
+    if not queue:
+        return None
+    import zlib
+    from urllib.parse import urlencode
+    kept = kodiutils.read_json("episodes.json", default={}) or {}
+    current, following = kept.get(video_id), kept.get(queue[0])
+    if not current or not following:
+        return None
+
+    def episode(vid, info):
+        art = info.get("art") or ""
+        return {"episodeid": zlib.crc32(vid.encode("utf-8")),
+                "tvshowid": zlib.crc32((info.get("show") or "").encode("utf-8")),
+                "title": info.get("title") or "",
+                "art": {"thumb": art, "tvshow.fanart": art, "fanart": art},
+                "season": int(info.get("season") or 0),
+                "episode": int(info.get("episode") or 0),
+                "showtitle": info.get("show") or "",
+                "plot": info.get("plot") or "", "playcount": 0,
+                "rating": None, "firstaired": "",
+                "runtime": int(info.get("duration") or 0)}
+
+    return {"current_episode": episode(video_id, current),
+            "next_episode": episode(queue[0], following),
+            "play_url": "plugin://plugin.video.youtubetv/?" + urlencode(
+                {"action": "play", "video_id": queue[0],
+                 "label": following.get("title") or "",
+                 "queue": ",".join(queue[1:])})}
+
+
+def prepare(client, video_id, label=None, art=None, queue=None):
     """Call player, arm the licence proxy, and return a ListItem."""
     cpn = api.new_cpn()
     if kodiutils.get_setting_bool("probe_clients", False):
@@ -620,6 +660,10 @@ def prepare(client, video_id, label=None, art=None):
                   if kodiutils.get_setting_bool("report_progress", True)
                   else {}),
         duration=duration,
+        # The episodes to play after this one, for the service's autoplay,
+        # and what Up Next needs to show the next one.
+        queue=[] if is_live else list(queue or []),
+        upnext=None if is_live else upnext_data(video_id, queue or []),
     )
 
     authorized = streaming.get("initialAuthorizedDrmTrackTypes") or []

@@ -709,9 +709,66 @@ def _tell_apart(items):
 
 def _add_items(items, content="videos"):
     """List parsed items: playable ones resolve, folders browse deeper."""
+    queues = _episode_queues(items)
+    _remember_episodes(items, "", queues)
     for item in items:
-        _add_item(item)
+        _add_item(item, queue=queues.get(item.video_id))
     finish(content)
+
+
+# How many episodes after the one picked its play link carries.
+AUTOPLAY_QUEUE = 25
+EPISODES_FILE = "episodes.json"
+EPISODES_KEPT = 600
+
+
+def _remember_episodes(items, show, queues):
+    """Keep what Up Next shows about each queued episode, by video id.
+
+    Up Next's pop-up names the next episode -- title, season, episode, art,
+    the show -- and the play route only has the video ids. The listing that
+    built the queue has the rest, so it is written down here and read back
+    when one of these plays (playback.upnext_data)."""
+    if not queues:
+        return
+    kept = kodiutils.read_json(EPISODES_FILE, default={}) or {}
+    for item in items:
+        if item.video_id in queues:
+            kept[item.video_id] = {
+                "title": item.title, "season": item.season or 0,
+                "episode": item.episode or 0, "art": item.art or "",
+                "plot": (item.plot or "")[:400], "show": show or "",
+                "duration": item.duration or 0, "at": int(time.time())}
+    if len(kept) > EPISODES_KEPT:
+        newest = sorted(kept.items(), key=lambda kv: kv[1].get("at", 0))
+        kept = dict(newest[-EPISODES_KEPT:])
+    kodiutils.write_json(EPISODES_FILE, kept)
+
+
+def _episode_queues(items):
+    """video_id -> the video ids of the episodes after it, in order.
+
+    For autoplay. YouTube TV's own pick is not the next episode often enough
+    to follow: asked of eight episodes across two shows (2026-12-07,
+    tools/api_autoplay.py), next's autoplay overlay named one of the same
+    show's episodes three times in six, and its byline was the show's title
+    in none. A season listing does know the order -- each episode carries
+    its season and episode number -- so the order comes from there, and only
+    from there: a listing with fewer than two numbered episodes gets none.
+    The same numbers twice (an airing and its recording) keep the first.
+    """
+    numbered = [item for item in items if item.video_id and item.episode]
+    if len(numbered) < 2:
+        return {}
+    ordered, seen = [], set()
+    for item in sorted(numbered, key=lambda i: (i.season or 0, i.episode)):
+        if (item.season, item.episode) in seen:
+            continue
+        seen.add((item.season, item.episode))
+        ordered.append(item)
+    return {item.video_id: [later.video_id for later in
+                            ordered[place + 1:place + 1 + AUTOPLAY_QUEUE]]
+            for place, item in enumerate(ordered)}
 
 
 def _dvr_one(browse_id, name, recording):
@@ -793,7 +850,7 @@ def _set_meta(info, meta):
             kodiutils.log("could not set the cast: %s" % exc)
 
 
-def _add_item(item, plot="", dvr=None, meta=None, label=None):
+def _add_item(item, plot="", dvr=None, meta=None, label=None, queue=None):
     """One row, without ending the directory.
 
     ``plot`` overrides the tile's own line, for a page that carries a real
@@ -855,10 +912,12 @@ def _add_item(item, plot="", dvr=None, meta=None, label=None):
         listitem.setProperty("IsPlayable", "true")
         if dvr:
             listitem.addContextMenuItems(_dvr_one(*dvr))
-        xbmcplugin.addDirectoryItem(
-            HANDLE,
-            url(action="play", video_id=item.video_id, label=item.title),
-            listitem, isFolder=False)
+        link = {"action": "play", "video_id": item.video_id,
+                "label": item.title}
+        if queue:
+            link["queue"] = ",".join(queue)
+        xbmcplugin.addDirectoryItem(HANDLE, url(**link), listitem,
+                                    isFolder=False)
     elif item.content_type == "MOVIE":
         # A film has one thing to play, so selecting it plays it. Its
         # tile carries no video id -- only a browseEndpoint -- so the
@@ -1364,8 +1423,12 @@ def route_browse(browse_id, name, params=""):
                               % (name or browse_id, len(deferred),
                                  len(shown)))
                 shown = []
+            queues = _episode_queues(shown)
+            _remember_episodes(shown, epg.text(header.get("title")) or name,
+                               queues)
             for item in shown:
-                _add_item(item, plot=plot, dvr=dvr, meta=meta)
+                _add_item(item, plot=plot, dvr=dvr, meta=meta,
+                          queue=queues.get(item.video_id))
             if len(deferred) >= 2:
                 shelves = [epg.Section(label or "More", [], token)
                            for label, token in deferred]
@@ -1543,9 +1606,11 @@ def route_season(browse_id, name, params="", token=""):
                          "%s lists %d thing(s) this account cannot play"
                          % (name or "That", barred))
     apart = _tell_apart(items)
+    queues = _episode_queues(items)
+    _remember_episodes(items, epg.text((header or {}).get("title")), queues)
     for index, item in enumerate(items):
         _add_item(item, plot=plot, dvr=dvr, meta=meta,
-                  label=apart.get(index))
+                  label=apart.get(index), queue=queues.get(item.video_id))
     finish("episodes" if items and items[0].episode else "videos")
 
 
@@ -1961,13 +2026,15 @@ def _why_not():
                     "only its own SABR endpoint, which Kodi cannot play.")
 
 
-def route_play(video_id, label):
+def route_play(video_id, label, queue=""):
     client = _client()
     if not client:
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
         return
     try:
-        _response, item = playback.prepare(client, video_id, label=label)
+        _response, item = playback.prepare(
+            client, video_id, label=label,
+            queue=[v for v in (queue or "").split(",") if v])
     except api.NotPlayable as exc:
         kodiutils.ok_dialog(str(exc), "Cannot play this")
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
@@ -2405,7 +2472,8 @@ def main():
                   params.get("on") == "1")
         return
     elif action == "play":
-        route_play(params.get("video_id", ""), params.get("label", ""))
+        route_play(params.get("video_id", ""), params.get("label", ""),
+                   params.get("queue", ""))
         return
     elif action == "play_movie":
         route_play_movie(params.get("browse_id", ""), params.get("label", ""))

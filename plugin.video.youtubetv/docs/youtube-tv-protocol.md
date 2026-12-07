@@ -4115,3 +4115,48 @@ The other way out, a dynamic manifest with an availabilityStartTime that
 keeps ISA from asking before a segment exists, was not taken: it changes how
 every live channel starts and seeks, for a delay the short holds remove.
 
+## Autoplay of the next episode
+
+Asked signed in (2026-12-07, tools/api_autoplay.py): `next` carries a
+`playerOverlayAutoplayRenderer` -- videoTitle, byline, `countDownSecs` 10, a
+nextButton whose watchEndpoint names the video, the same id as
+`autoplay.sets[].autoplayVideoRenderer.autonavEndpointRenderer` -- for films
+and episodes alike. For six episodes across two guide shows, the pick was one
+of the same show's listed episodes three times; the byline was the show's
+title none of the times. It is YouTube TV's recommendation, not the next
+episode, so it is not followed.
+
+The order comes from the listing instead. A season list's episodes carry
+season and episode numbers; `default._episode_queues` sorts them, keeps the
+first of any duplicate pair (an airing and its recording), and gives each
+episode's play link the next 25 video ids as `queue`. The queue travels in
+the playback context to the service:
+
+- With **service.upnext** installed (an optional import, as in
+  plugin.video.starz), the service sends `upnext_data` when the episode
+  starts -- `JSONRPC.NotifyAll` from `plugin.video.youtubetv.SIGNAL`, one
+  base64 JSON document with current_episode, next_episode and a play_url
+  carrying the rest of the queue. The episodes' titles, numbers and art come
+  from what the listing remembered (`episodes.json`). Up Next shows its
+  pop-up and plays it.
+- Without it, Kodi's `onPlayBackEnded` -- the end of the stream, not Stop --
+  starts a ten-second countdown (YouTube TV's own `countDownSecs`), and then
+  the next episode plays. Cancel stops it.
+
+A play counts as the addon's only if its context was written within two
+minutes before the video started: the context file outlives its play, and a
+film from another addon ending must not be followed by the last episode's
+queue. Live, films, and listings without episode numbers have no queue.
+
+## Remove from Resume watching: not yet
+
+The request is known: the TV app's own code posts `{"feedbackTokens":
+[token]}` to `/youtubei/v1/feedback`. The token is not. Walking Home's pages
+and every page the survey asks for, the only `feedbackEndpoint`s in this
+client's answers sit inside ads on player pages; a Resume watching tile
+carries none. In the official app the remove option is in the tile's side
+sheet, fetched by `unpluggedGetSidesheetCommand` through an endpoint the TV
+client's answers do not name (no `apiUrl`) and the public app bundle does
+not contain. Not guessed: it needs one capture of the web app removing a
+title from Resume watching.
+

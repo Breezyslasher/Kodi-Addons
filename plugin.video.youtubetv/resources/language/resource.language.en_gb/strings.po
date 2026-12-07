@@ -285,3 +285,12 @@ msgstr ""
 msgctxt "#30096"
 msgid "List a title's other audio tracks in Kodi's audio menu: a live channel's second audio, a film's dubs. Each is fetched once when playback starts, which adds a moment to starting a channel. Multiview channels are always offered."
 msgstr ""
+
+msgctxt "#30097"
+msgid "Play the next episode automatically"
+msgstr ""
+
+msgctxt "#30098"
+msgid "When an episode opened from a season list plays to the end, play the next one. With Up Next installed, its pop-up offers it; without, a ten-second countdown does, and Cancel or Stop prevents it. Live TV and films are never followed."
+msgstr ""
+
