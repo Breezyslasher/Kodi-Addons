@@ -123,6 +123,10 @@ def addon_endpoints():
             with open(os.path.join(root, name), encoding="utf-8") as handle:
                 text = handle.read()
             used.update(re.findall(r'\.call\(\s*"([a-z_/]+)"', text))
+            # Through a helper that passes its first argument on to call():
+            # start_dvr and stop_dvr go through _dvr("start_dvr", ...).
+            used.update(re.findall(r'self\._[a-z]\w*\(\s*"([a-z]+_[a-z_]+)"\s*,',
+                                   text))
             used.update(re.findall(r'BASE\s*\+\s*"([a-z_/]+)"', text))
             used.update(_PATH.findall(text))
     return used
@@ -151,6 +155,43 @@ def _command_endpoints(node, found, page, holder=None):
             _command_endpoints(value, found, page, holder)
 
 
+_GENERIC_FIELDS = {"params", "id", "browseId", "videoId", "clickTrackingParams",
+                   "commandMetadata", "trackingParams", "loggingContext",
+                   "playlistId", "url", "target", "canonicalBaseUrl"}
+
+
+def _commands(node, found, page):
+    """Every command in an answer: type -> {"count", "pages", "fields"}."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key.endswith(("Endpoint", "Command", "Action")) and isinstance(value, dict):
+                entry = found.setdefault(key, {"count": 0, "pages": set(),
+                                               "fields": set()})
+                entry["count"] += 1
+                entry["pages"].add(page)
+                entry["fields"].update(k for k in value if k not in _GENERIC_FIELDS)
+            _commands(value, found, page)
+    elif isinstance(node, list):
+        for value in node:
+            _commands(value, found, page)
+
+
+def addon_words():
+    """Every identifier in the add-on's own code."""
+    words = set()
+    for root, _dirs, names in os.walk(ADDON):
+        if "/vendor" in root or "/tools" in root or "/docs" in root:
+            continue
+        for name in names:
+            if name.endswith(".py"):
+                with open(os.path.join(root, name), encoding="utf-8") as handle:
+                    words.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", handle.read()))
+    return words
+
+
+COMMANDS = {}
+
+
 def served_endpoints(client):
     """{path: {command type: {pages}}} from the answers a signed-in TV gets."""
     from smoke_test import epg
@@ -165,6 +206,7 @@ def served_endpoints(client):
             return None
         pages.append(label)
         _command_endpoints(response, found, label)
+        _commands(response, COMMANDS, label)
         return response
 
     guide = ask("guide", lambda: client.epg(hours=2))
@@ -268,6 +310,20 @@ def main():
                  "USES" if path in used else "-",
                  ", ".join("%s (%d page%s)" % (k, len(v), "" if len(v) == 1 else "s")
                            for k, v in sorted(kinds.items()))[:200]))
+
+    if COMMANDS:
+        words = addon_words()
+        print("\n== every command on a signed-in TV's pages (%d): the TV client's "
+              "answers name the action, not the endpoint" % len(COMMANDS))
+        print("   %-44s %-6s %-8s %-5s %s" % ("command", "count", "add-on",
+                                              "pages", "fields inside it"))
+        for name, entry in sorted(COMMANDS.items(),
+                                  key=lambda i: (-i[1]["count"], i[0])):
+            fields = sorted(entry["fields"])
+            handled = name in words or any(f in words for f in fields)
+            print("   %-44s %-6d %-8s %-5d %s"
+                  % (name, entry["count"], "reads" if handled else "-",
+                     len(entry["pages"]), ", ".join(fields)[:120]))
 
     unused = [p for p in every if p not in used]
     print("\n== not used by the add-on: %d" % len(unused))
