@@ -99,5 +99,64 @@ default.route_multiview_pick("plain-id", "A film")
 check("a title that is not a multiview says so and plays nothing",
       (played, said), ([], ["A film is not a multiview"]))
 
+# -- which tiles are multiviews ----------------------------------------------
+from lib import epg
+
+
+def tile(name, video_id, composite):
+    watch = {"videoId": video_id}
+    if composite:
+        watch["watchEndpointCompositeConfig"] = {
+            "defaultActiveSourceVideoId": "fox"}
+    return {"unpluggedTileRenderer": {
+        "title": {"simpleText": name},
+        "navigationEndpoint": {"watchEndpoint": watch}}}
+
+
+items = epg.parse_items({"contents": [tile("News", "mosaic", True),
+                                      tile("CNN", "cnn", False)]})
+check("a tile whose play link carries a composite config is a multiview",
+      [(i.video_id, i.multiview) for i in items],
+      [("mosaic", True), ("cnn", False)])
+
+# -- follow a show -------------------------------------------------------------
+from lib import api
+
+start = {"bellFollowParams": "START-PARAMS", "id": "show-id"}
+stop = {"bellFollowParams": "STOP-PARAMS", "id": "show-id"}
+show_page = {"header": {"unpluggedContentDetailsHeaderRenderer": {
+    "bellFollowButton": {"unpluggedBellFollowButtonRenderer": {
+        "startBellFollowEndpoint": {"unpluggedBellFollowEndpoint": start},
+        "stopBellFollowEndpoint": {"unpluggedBellFollowEndpoint": stop}}}}}}
+
+
+class FollowClient(api.Api):
+    def __init__(self, page):
+        self.page, self.calls = page, []
+
+    def browse(self, browse_id, params=None):
+        return self.page
+
+    def call(self, endpoint, body, client_name=None):
+        self.calls.append((endpoint, body))
+        return {"responseContext": {}}
+
+
+client = FollowClient(show_page)
+default._client = lambda quiet=False: client
+default.route_follow("show-id", "The Show", True)
+check("follow sends the page's own start command to bell_follow",
+      client.calls, [("bell_follow", start)])
+client.calls[:] = []
+default.route_follow("show-id", "The Show", False)
+check("and stop following sends its stop command",
+      client.calls, [("bell_follow", stop)])
+client = FollowClient({"header": {}})
+default._client = lambda quiet=False: client
+said[:] = []
+default.route_follow("film-id", "A Film", True)
+check("a page with no Follow button sends nothing and says so",
+      (client.calls, said), ([], ["YouTube TV has no Follow for A Film"]))
+
 print("failures:", fails)
 sys.exit(1 if fails else 0)

@@ -465,7 +465,8 @@ def route_channels():
         if known:
             _set_meta(info, known)
         _set_meta(info, _airing_meta(now))
-        item.addContextMenuItems(_dvr_menu(now.show_id, now.title))
+        item.addContextMenuItems(_dvr_menu(now.show_id, now.title)
+                                 + _follow_menu(now.show_id, now.title))
         item.setProperty("IsPlayable", "true")
         xbmcplugin.addDirectoryItem(
             HANDLE,
@@ -570,7 +571,8 @@ def route_station(station_id, name):
         # A programme names its show, so its series can be recorded from
         # here -- which is the useful thing to do with a listing of what is
         # coming up.
-        item.addContextMenuItems(_dvr_menu(airing.show_id, airing.title))
+        item.addContextMenuItems(_dvr_menu(airing.show_id, airing.title)
+                                 + _follow_menu(airing.show_id, airing.title))
         if airing.is_now:
             item.setProperty("IsPlayable", "true")
             xbmcplugin.addDirectoryItem(
@@ -602,6 +604,62 @@ def _dvr_menu(browse_id, name):
          "RunPlugin(%s)" % url(action="dvr", on="0",
                                browse_id=browse_id, name=name)),
     ]
+
+
+def _follow_menu(browse_id, name):
+    """Following a show, as its page's own Follow button does it.
+
+    Both entries, for the reason _dvr_menu gives: a tile does not say
+    whether the show is followed. route_follow sends what the page's button
+    carries, so nothing here is built by hand."""
+    if not browse_id:
+        return []
+    return [
+        ("YouTube TV: follow this show",
+         "RunPlugin(%s)" % url(action="follow", on="1",
+                               browse_id=browse_id, name=name)),
+        ("YouTube TV: stop following this show",
+         "RunPlugin(%s)" % url(action="follow", on="0",
+                               browse_id=browse_id, name=name)),
+    ]
+
+
+def route_follow(browse_id, name, on):
+    """Follow a show, or stop, through the button on its own page.
+
+    YouTube TV's living-room app sends unpluggedBellFollowEndpoint to
+    /youtubei/v1/bell_follow with the command's own fields. A show page's
+    header carries the button -- unpluggedContentDetailsHeaderRenderer >
+    bellFollowButton > unpluggedBellFollowButtonRenderer, with a
+    startBellFollowEndpoint and a stopBellFollowEndpoint, each holding
+    {bellFollowParams, id} (seven of the title pages sampled 2026-12-07) --
+    so the page is fetched and the one that applies is sent as it is."""
+    client = _client()
+    if not client:
+        return
+    what = name or browse_id
+    try:
+        page = client.browse(browse_id)
+    except (auth.AuthError, api.ApiError) as exc:
+        kodiutils.ok_dialog(str(exc), "Could not open %s" % what)
+        return
+    command = None
+    for button in epg.walk(page, "unpluggedBellFollowButtonRenderer"):
+        holder = (button or {}).get(
+            "startBellFollowEndpoint" if on else "stopBellFollowEndpoint")
+        command = (holder or {}).get("unpluggedBellFollowEndpoint")
+        if command:
+            break
+    if not command:
+        kodiutils.notify("YouTube TV has no Follow for %s" % what)
+        return
+    try:
+        said = client.bell_follow(command)
+    except (auth.AuthError, api.ApiError) as exc:
+        kodiutils.ok_dialog(str(exc), "Could not change following")
+        return
+    kodiutils.notify(said or ("Following %s" % what if on
+                              else "No longer following %s" % what))
 
 
 def route_dvr(browse_id, name, on):
@@ -911,7 +969,16 @@ def _add_item(item, plot="", dvr=None, meta=None, label=None, queue=None):
     if item.playable:
         listitem.setProperty("IsPlayable", "true")
         if dvr:
-            listitem.addContextMenuItems(_dvr_one(*dvr))
+            listitem.addContextMenuItems(_dvr_one(*dvr)
+                                         + _follow_menu(dvr[0], dvr[1]))
+        if item.multiview:
+            # The official app's lens: one channel of the mosaic, full
+            # screen (route_multiview_pick).
+            listitem.addContextMenuItems(
+                [("YouTube TV: watch one channel",
+                  "RunPlugin(%s)" % url(action="multiview_pick",
+                                        video_id=item.video_id,
+                                        label=item.title))])
         link = {"action": "play", "video_id": item.video_id,
                 "label": item.title}
         if queue:
@@ -960,7 +1027,8 @@ def _add_item(item, plot="", dvr=None, meta=None, label=None, queue=None):
                                 browse_id=item.browse_id, name=item.title,
                                 params=item.params))]
             listitem.addContextMenuItems(
-                extra + _dvr_menu(item.browse_id, item.title))
+                extra + _dvr_menu(item.browse_id, item.title)
+                + _follow_menu(item.browse_id, item.title))
         xbmcplugin.addDirectoryItem(
             HANDLE,
             url(action="browse", browse_id=item.browse_id,
@@ -2477,6 +2545,9 @@ def main():
         _sign_in()
     elif action == "export_oauth":
         route_export_oauth()
+    elif action == "follow":
+        route_follow(params.get("browse_id", ""), params.get("name", ""),
+                     params.get("on") == "1")
     elif action == "multiview_pick":
         route_multiview_pick(params.get("video_id", ""), params.get("label", ""))
     elif action == "clear_history":

@@ -368,9 +368,15 @@ def _key_tree(node, depth=0, limit=7, out=None, prefix=""):
 
 def resume_section(client, epg):
     print("\n== a Resume watching tile, as keys")
-    home = client.home()
+    pages = [client.home()]
+    token = epg.page_continuation(pages[0])
+    for _ in range(3):
+        if not token:
+            break
+        pages.append(client.continuation(token))
+        token = epg.page_continuation(pages[-1])
     found = 0
-    for node, _path in _walk(home):
+    for node, _path in (pair for page in pages for pair in _walk(page)):
         title = ""
         for key in ("primaryText", "title"):
             if key in node and isinstance(node.get(key), (dict, str)):

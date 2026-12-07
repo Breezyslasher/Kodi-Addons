@@ -509,12 +509,13 @@ class Item(object):
 
     __slots__ = ("video_id", "browse_id", "params", "title", "subtitle",
                  "art", "start_ms", "end_ms", "source", "content_type",
-                 "duration", "upright", "season", "episode", "plot")
+                 "duration", "upright", "season", "episode", "plot",
+                 "multiview")
 
     def __init__(self, video_id="", browse_id="", title="", subtitle="",
                  art="", start_ms=0, end_ms=0, params="", source="",
                  content_type="", duration=0, upright=False, season=0,
-                 episode=0, plot=""):
+                 episode=0, plot="", multiview=False):
         self.video_id = video_id
         self.browse_id = browse_id
         # What the browse endpoint asks for *within* that page. The Browse
@@ -556,6 +557,10 @@ class Item(object):
         # this is none of those. A show that names every episode after
         # itself has this and little else to tell them apart by.
         self.plot = plot
+        # A multiview mosaic: its play link carries
+        # watchEndpointCompositeConfig, which on 2026-12-07 was on all four
+        # "Watch in multiview" tiles and on none of ~400 other play links.
+        self.multiview = multiview
 
     @property
     def playable(self):
@@ -987,6 +992,9 @@ def parse_items(response):
             season=season,
             episode=number,
             plot=text(renderer.get("description")),
+            multiview=any(isinstance(watch, dict)
+                          and "watchEndpointCompositeConfig" in watch
+                          for watch in walk(renderer, "watchEndpoint")),
         ))
 
     visit(response)

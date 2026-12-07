@@ -1144,6 +1144,21 @@ class Api(object):
                           % (endpoint, browse_id, shape))
         return said
 
+    def bell_follow(self, command):
+        """Send a show page's own unpluggedBellFollowEndpoint, as YouTube
+        TV's app does: its fields, unchanged, to bell_follow. Returns the
+        service's message, if any, as start_dvr does."""
+        body = {key: command[key] for key in ("bellFollowParams", "id")
+                if command.get(key)}
+        if not body.get("bellFollowParams"):
+            raise ApiError("the Follow button carried nothing to send")
+        response = self.call("bell_follow", body)
+        said = epg.action_text(response)
+        kodiutils.log("bell_follow -> %s" % (
+            said or "; ".join(epg.renderer_sample(response, 4))
+            or ", ".join(sorted(response)) or "an empty body"))
+        return said
+
     # -- pages ------------------------------------------------------------
 
     def networks(self):
