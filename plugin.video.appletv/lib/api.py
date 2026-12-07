@@ -40,8 +40,8 @@ UTS_STORE_VERSION = "94"
 # The Android TV app's caller. A capture of it shows the account-wide Continue
 # Watching shelf populated only for this caller -- caller=vz with vz=true,
 # pfm=vz and mfr=AndroidTV -- while the web and Windows-store callers get an
-# empty shell. It authenticates with the mz_at_ssl store cookie and X-Dsid,
-# not a bearer.
+# empty shell. It authenticates with the ordinary Apple TV+ bearer and
+# media-user-token -- no store cookie needed.
 UTS_ANDROID_CALLER = "vz"
 UTS_ANDROID_PFM = "vz"
 UTS_ANDROID_VERSION = "76"
@@ -1030,7 +1030,7 @@ class AppleTVApi(object):
                         continue
                     seen.add(key)
                 items.append(item)
-        return items
+        return self._stamp_resume(items)
 
     def search_hints(self, term):
         """Apple's search suggestions for a partly-typed term."""
@@ -1097,7 +1097,46 @@ class AppleTVApi(object):
             offset += page
         if season is not None:
             episodes = [e for e in episodes if str(e.get("season")) == str(season)]
-        return self._harvest_streams(episodes)
+        return self._stamp_resume(self._harvest_streams(episodes))
+
+    def next_episode_id(self, content_id):
+        """The content id of the episode after this one in its show, or None.
+
+        Reads the playing episode's show, season and number from its detail
+        document, lists the show's episodes and returns the next one in
+        (season, episode) order. Best-effort: returns None (and logs what it
+        was missing) rather than guess, so a lookup that cannot resolve simply
+        leaves the Next-episode button off.
+        """
+        data, _mut = self._detail_json(content_id, "Episode")
+        if not data:
+            return None
+        show_id = (self._deep_find(data, "showId")
+                   or self._deep_find(data, "showContentId"))
+        cur_season = self._deep_find(data, "seasonNumber")
+        cur_episode = self._deep_find(data, "episodeNumber")
+        if not show_id or cur_season is None or cur_episode is None:
+            kodiutils.log("Next episode: show/season/episode not found "
+                          "(show=%s season=%s episode=%s)"
+                          % (show_id, cur_season, cur_episode))
+            return None
+        try:
+            cur = (int(cur_season), int(cur_episode))
+        except (TypeError, ValueError):
+            return None
+        ordered = []
+        for e in self.get_show_episodes(show_id):
+            try:
+                ordered.append(((int(e["season"]), int(e["episode"])), e["id"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+        ordered.sort(key=lambda pair: pair[0])
+        for idx, (key, _eid) in enumerate(ordered):
+            if key == cur and idx + 1 < len(ordered):
+                nxt = ordered[idx + 1][1]
+                kodiutils.log("Next episode of %s: %s" % (content_id, nxt))
+                return nxt
+        return None
 
     # -- playback --------------------------------------------------------
 
@@ -1471,9 +1510,25 @@ class AppleTVApi(object):
 
     def _subtitle_vtt(self, playlist_url, headers, delay=0.0):
         """Build one .vtt from a subtitle playlist's real (non-padding) WebVTT
-        segments. Apple pads the head with empty-*.webvtt segments that carry no
-        cues, so they are skipped. delay shifts every cue later to line up with
-        the picture."""
+        segments.
+
+        Apple does not serve one subtitle track per title. It serves one file
+        per asset -- each promo it puts in front, the bumper, the "previously
+        on" recap, then the feature -- and every file's cues start again from
+        zero, relative to its own asset. #EXT-X-DISCONTINUITY marks where one
+        asset ends and the next begins, and the #EXTINF durations give the
+        running position, so a cue belongs at its own time plus the position
+        of the asset it came from.
+
+        Shifting each segment by its own running position would be wrong: the
+        feature arrives as many segments that all count from the feature's own
+        zero, so that adds the offset twice over and runs the cues off the end
+        of the stream. The position has to be taken at the discontinuity.
+
+        Apple pads stretches it has no cues for with empty-*.webvtt segments.
+        Those are skipped, but still count towards the running position.
+        delay shifts every cue later to line up with the picture.
+        """
         from urllib.parse import urljoin
         try:
             resp = self.session.get(playlist_url, headers=headers, timeout=30)
@@ -1484,8 +1539,20 @@ class AppleTVApi(object):
         base = playlist_url.rsplit("/", 1)[0] + "/"
         parts = []
         byterange = None
+        cum = 0.0           # running position in the playlist
+        pending = 0.0       # duration of the segment about to be named
+        asset_start = 0.0   # position of the asset the segment belongs to
         for ln in resp.text.splitlines():
             s = ln.strip()
+            if s.startswith("#EXT-X-DISCONTINUITY"):
+                asset_start = cum
+                continue
+            if s.startswith("#EXTINF:"):
+                try:
+                    pending = float(s.split(":", 1)[1].split(",")[0])
+                except (ValueError, IndexError):
+                    pending = 0.0
+                continue
             if s.startswith("#EXT-X-BYTERANGE:"):
                 byterange = s.split(":", 1)[1]
                 continue
@@ -1496,7 +1563,9 @@ class AppleTVApi(object):
             if "empty-" not in name:
                 seg = self._fetch_vtt_segment(url, headers, byterange)
                 if seg:
-                    parts.append(seg)
+                    parts.append((seg, asset_start))
+            cum += pending
+            pending = 0.0
             byterange = None
         return self._merge_vtt(parts, delay) if parts else None
 
@@ -1520,14 +1589,14 @@ class AppleTVApi(object):
 
     @staticmethod
     def _merge_vtt(parts, delay=0.0):
-        """Merge WebVTT segments into one file with a single header, shifting
-        every cue later by a flat delay.
+        """Merge (segment text, asset position) pairs into one file with a
+        single header.
 
-        Apple's on-demand WebVTT segments carry an X-TIMESTAMP-MAP tag that
-        Kodi ignores for an external file, so the tracks land ~10s early. A
-        constant delay (default 10s, adjustable) lines them back up -- the same
-        offset syncs both films and shows, so no per-title computation is done.
-        STYLE blocks and cue text pass through untouched.
+        Each cue is shifted by the position of the asset it came from, which
+        places it in stream time, plus the flat delay that lines Apple's cue
+        timeline up with the picture. STYLE blocks and cue text pass through
+        untouched. X-TIMESTAMP-MAP is dropped, as Kodi ignores it on an
+        external file.
         """
         import re
         cue_re = re.compile(
@@ -1550,13 +1619,14 @@ class AppleTVApi(object):
             return "%02d:%02d:%06.3f" % (h, m, s)
 
         out = ["WEBVTT", ""]
-        for part in parts:
+        for part, start in parts:
+            shift = start + delay
             for line in part.splitlines():
                 s = line.strip()
                 if s.startswith("WEBVTT") or s.startswith("X-TIMESTAMP-MAP"):
                     continue
-                if delay and cue_re.search(line):
-                    line = ts_re.sub(lambda mt: fmt(to_sec(mt.group(1)) + delay), line)
+                if shift and cue_re.search(line):
+                    line = ts_re.sub(lambda mt: fmt(to_sec(mt.group(1)) + shift), line)
                 out.append(line)
             out.append("")
         return "\n".join(out) + "\n"
@@ -1691,6 +1761,9 @@ class AppleTVApi(object):
             # InputStream Adaptive for a Widevine session on an unencrypted
             # stream leaves it waiting for a licence that can never arrive.
             "encrypted": encrypted,
+            # Markers read from the master during key collection: the pre-roll
+            # ident length lets the plugin start past it with a seek on open.
+            "start_markers": dict(getattr(self, "_start_markers", None) or {}),
             # An iTunes purchase reports its resume point to the MediaAPI
             # playback-positions endpoint, keyed by its store (adam) id.
             "adam_id": assets.get("adam_id") if assets.get("itunes") else None,
@@ -2229,8 +2302,11 @@ class AppleTVApi(object):
             kodiutils.log_error("Android UTS response for %s was not JSON" % path)
             return None
 
-    def get_continue_watching(self, max_pages=10):
+    def get_continue_watching(self, max_pages=10, positions_only=False):
         """The account-wide Continue Watching row, across every service.
+
+        positions_only skips the poster enrichment (extra requests), for the
+        callers that only want each item's id and resume point.
 
         The per-channel Up Next the home page shows is scoped to Apple TV+, so
         it never lists an iTunes purchase. This asks Apple's account-wide shelf
@@ -2272,7 +2348,55 @@ class AppleTVApi(object):
             items = self._itunes_continue_watching(max_pages)
         if not items:
             kodiutils.log("Continue Watching: 0 item(s)")
-        self._enrich_cw_posters(items)
+        if not positions_only:
+            self._enrich_cw_posters(items)
+        return items
+
+    def continue_watching_positions(self):
+        """{content_id: {"position", "total"}} for everything in the account's
+        Continue Watching row, so any listing can stamp a Kodi resume point onto
+        a matching item -- the accurate positionInMilliseconds, not the master
+        playlist's imprecise watched.time, and reached via search or a show page
+        rather than only from the Continue Watching shelf.
+
+        Cached briefly: a listing of many items must not refetch per item, and
+        the shelf moves slowly. Gated on the apple_auto_resume setting.
+        """
+        if not kodiutils.get_setting_bool("apple_auto_resume", True):
+            return {}
+        now = time.time()
+        cached = getattr(self, "_cw_pos_cache", None)
+        if cached and now - cached[0] < 60:
+            return cached[1]
+        positions = {}
+        try:
+            for item in self.get_continue_watching(positions_only=True):
+                cid = item.get("id")
+                resume = item.get("resume") or {}
+                if cid and resume.get("position") and resume.get("total"):
+                    positions[cid] = {"position": resume["position"],
+                                      "total": resume["total"]}
+        except Exception as exc:
+            kodiutils.log("Continue Watching positions unavailable: %s" % exc)
+        self._cw_pos_cache = (now, positions)
+        return positions
+
+    def _stamp_resume(self, items):
+        """Give each item that has no resume of its own the Continue Watching
+        position for its id, so Kodi can resume it natively (no service seek).
+        A no-op when nothing matches or auto-resume is off.
+        """
+        try:
+            positions = self.continue_watching_positions()
+            if not positions:
+                return items
+            for item in items or []:
+                if isinstance(item, dict) and not item.get("resume"):
+                    hit = positions.get(item.get("id"))
+                    if hit:
+                        item["resume"] = dict(hit)
+        except Exception as exc:
+            kodiutils.log("Resume stamp skipped: %s" % exc)
         return items
 
     def _enrich_cw_posters(self, items):
@@ -3527,6 +3651,9 @@ class AppleTVApi(object):
         inside each PSSH so the proxy can pick the right one per challenge.
         """
         keys = {}
+        # Start markers (pre-roll length) read from this same master, so the
+        # plugin can start playback past the ident with a seek on open.
+        self._start_markers = {}
         # Variant playlists are authenticated by the token in their URL; the web
         # player requests them with no authorization/media-user-token headers,
         # and sending those makes the request fail.
@@ -3542,6 +3669,8 @@ class AppleTVApi(object):
                 resp = self.session.get(manifest_url, headers=headers, timeout=30)
                 if resp.status_code == 200:
                     master = resp.text
+                    self._start_markers = \
+                        license_proxy.start_markers_from_master(master)
                     break
                 retrying = resp.status_code >= 500 and attempt < 2
                 kodiutils.log_error("Master manifest -> %s for key collection%s"
@@ -3566,13 +3695,10 @@ class AppleTVApi(object):
             # Read keys from the variants that will actually be played: Apple
             # keys each tier separately, so a key taken from a tier the proxy
             # drops is never the one InputStream Adaptive asks to decrypt.
-            # A live event's HD H.264 band is the only tier Apple licenses (its
-            # SD key answers -1004), so collect this play's keys from that band,
-            # matching the tier the manifest proxy will actually serve.
-            if live:
-                max_h = kodiutils.get_setting_int("live_max_height", 1080)
-            else:
-                max_h = kodiutils.get_setting_int("max_height", 360)
+            # Use the proxy's own ceiling (not a separate default) so the two
+            # never diverge: when this capped at 360 while the proxy served the
+            # L1 1080 tier, that tier's key was never collected -> kNoKey on L1.
+            max_h = license_proxy.encrypted_height_cap(live)
             sdr_only = kodiutils.get_setting_bool("sdr_only", True)
             avc_only = kodiutils.get_setting_bool("avc_only", True)
             # Keep the same HDCP-LEVEL ceiling the manifest proxy applies, so a
@@ -3652,7 +3778,7 @@ class AppleTVApi(object):
             from urllib.parse import unquote
             if "base64," not in uri:
                 return None
-            return unquote(uri.split("base64,", 1)[1]).strip()
+            return kodiutils.b64_padded(unquote(uri.split("base64,", 1)[1]))
         except Exception:
             return None
 
@@ -3664,7 +3790,8 @@ class AppleTVApi(object):
             from urllib.parse import unquote
             if "base64," not in uri:
                 return None
-            pssh = base64.b64decode(unquote(uri.split("base64,", 1)[1]))
+            pssh = base64.b64decode(
+                kodiutils.b64_padded(unquote(uri.split("base64,", 1)[1])))
             # WidevinePsshData: key_id is field 2 -> tag 0x12, length 0x10 (16).
             i = pssh.find(b"\x12\x10")
             if i >= 0 and len(pssh) >= i + 18:

@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.appletv" name="Apple TV" version="2026.8.31" provider-name="Breezyslasher">
+<addon id="plugin.video.appletv" name="Apple TV" version="2026.12.4" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
 		<import addon="inputstream.adaptive" version="21.0.0"/>
 		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+		<import addon="script.module.skipbuttons" version="1.0.1" optional="true"/>
 	</requires>
 	<extension point="xbmc.python.pluginsource" library="default.py">
 		<provides>video</provides>
@@ -14,7 +15,7 @@
 		<summary lang="en_GB">Apple TV+ and iTunes client for Kodi (experimental)</summary>
 		<description lang="en_GB">Sign in with your Apple ID and browse Apple TV+ originals, live sports and your iTunes movie and TV library, playing back through InputStream Adaptive with Widevine DRM.
 
-EXPERIMENTAL: Apple provides no public API. This addon mimics the Apple TV web/Android client to receive Widevine-protected streams (the only DRM Kodi can decrypt). Because Kodi only ships the software Widevine L3 CDM, playback quality is limited to standard definition; HD/4K require the hardware DRM found only on Apple devices. iTunes purchase playback additionally needs a device keybag Apple only issues to its own hardware. Apple ID sign-in, 2FA and the playback endpoints depend on Apple's private, undocumented services and may need updating whenever Apple changes them.
+EXPERIMENTAL: Apple provides no public API. This addon mimics the Apple TV web/Android client to receive Widevine-protected streams (the only DRM Kodi can decrypt). On a software Widevine L3 CDM -- every desktop, and L3 Android -- Apple's output-protected HD tiers are refused, so playback is standard definition (about 540p); a hardware Widevine L1 Android device (on Kodi 22) plays HD up to 1080p through the secure decoder. 4K and Dolby Vision need output protection Apple grants only its own clients. iTunes purchase playback additionally needs a device keybag Apple only issues to its own hardware. Apple ID sign-in, 2FA and the playback endpoints depend on Apple's private, undocumented services and may need updating whenever Apple changes them.
 
 Features:
 * Apple ID sign-in with two-factor authentication
@@ -33,6 +34,47 @@ Features:
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2026.12.4 - Audit fixes
+- FIX: a sign-out or account switch is now picked up by the background
+  service instead of the old account lingering (and being written back).
+- CHANGE: resume is now handled by Kodi throughout. A partly-watched title
+  carries its Apple resume point into Kodi's own resume (so the Resume / Play
+  from beginning dialog works and the seek is smooth) even when reached via
+  search or a show page, not just Continue Watching -- using Apple's accurate
+  position, and no longer the imprecise watched.time. "Play from beginning" is
+  honoured. Toggle with "Resume from Apple's watched position" in settings.
+- FIX: stopping in the first seconds no longer wipes the resume point.
+- CHANGE: Apple's intro ident is now skipped as the stream opens (Kodi's
+  start offset, the same way its resume seeks) instead of by a seek after
+  playback has started. Toggle with "Skip Apple's intro ident at the start".
+  Known issue, still under investigation: on some systems a title that
+  starts in Apple's intro can show a spinner or black picture until you
+  seek by hand. Next-episode lookup is no longer attempted for films.
+- FIX: playback from other addons' local proxies (such as Apple Music) is
+  no longer reported to Apple TV's watch history.
+- FIX: on hardware (L1) Widevine, the key collection now matches the tier
+  the stream serves, preventing an intermittent no-key failure.
+- FIX: an intermittent licence error during live key rotation.
+- FIX: a cast/crew page could spin on a bad id; tokens are cleared from the
+  playback caches on sign-out; a deprecated resume property was replaced.
+
+2026.11.19 - Skip Intro/Recap, Next Episode, and smart resume
+- NEW: on-screen Skip Recap / Skip Intro buttons and a Next Episode button
+  near the end of an episode, driven by Apple's own skip markers. Needs the
+  script.module.skipbuttons helper add-on (optional -- without it playback is
+  unchanged).
+- NEW: the Apple ident bumper at the very start of a title is skipped
+  automatically, and playback can resume at Apple's own watched position
+  (toggle "Resume from Apple's watched position" in settings).
+
+2026.11.18 - Sign-in no longer breaks on a capitalised Apple ID
+- FIX: the Apple ID is now lower-cased and trimmed before sign-in. Apple
+  normalises the account to lowercase when it checks the SRP proof, so an
+  on-screen keyboard that auto-capitalised the first letter (or left a stray
+  space) made every sign-in fail with "Check the account information you
+  entered" (-20101) even though the password was right -- hitting TV/remote
+  keyboards while the same account worked on desktop. The password is
+  untouched; it is case-sensitive.
 2026.8.31 - Standard-definition playback is reliable, HD unlocks on L1
 - FIX: on a software Widevine (L3) device -- every desktop, and L3 Android --
   the CDM refuses the output-protected HD tiers, which showed up as a frozen

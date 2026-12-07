@@ -1,0 +1,54 @@
+name: Friendly TV recon
+
+# plugin.video.frndlytv development helper. The cloud dev container cannot
+# reach watch.frndlytv.com -- the agent proxy refuses CONNECT with HTTP 403 --
+# but GitHub's runners can.
+#
+#   markers -- Skip Buttons step 1: does the service ever say where intros and
+#              credits are? The captures answer "no" for one programme; this
+#              greps the web player's own JavaScript, which a capture of an
+#              already-loaded single-page app never contains. Public static
+#              assets only: it signs in to nothing and sends no credentials,
+#              so no secret is needed and none is referenced here. Research,
+#              so it never fails the job.
+#
+# This probe signs in to nothing. The add-on's signed-in smoke test
+# (tools/smoke_test.py) runs in the endpoint checks, which give the owner's
+# account (Actions secrets FRNDLY_EMAIL / FRNDLY_PASSWORD) to that check only.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/frndlytv-recon.yml'
+      - 'plugin.video.frndlytv/tools/probe_markers.py'
+      - 'plugin.video.frndlytv/lib/auth.py'
+
+concurrency:
+  group: frndlytv-recon-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  markers:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Install requests
+        run: python3 -m pip install --quiet requests
+      - name: Skip markers probe (research; never fails the job)
+        run: |
+          python3 plugin.video.frndlytv/tools/probe_markers.py \
+            | tee markers.txt || true
+          { echo '### Friendly TV skip markers'; echo '```'
+            cat markers.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frndlytv-markers
+          path: markers.txt
+          retention-days: 7

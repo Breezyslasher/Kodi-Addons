@@ -57,6 +57,51 @@ def asInt(value):
         return None
 
 
+# What a marker shorter than this is: noise, not something worth a button.
+MIN_MARKER = 5
+# A credits time within this of the end is the very end, not the credits.
+CREDITS_TAIL = 5
+
+
+def skipMarkers(content):
+    """Where the recap, intro and credits are, for script.module.skipbuttons.
+
+    Tubi puts them in `credit_cuepoints` on an episode and on a film, in
+    seconds, in both the content payload and the season payload - so they
+    are in hand wherever a title is played from, at no extra request.
+    Measured 2026-11-19 with the anonymous token (Forensic Files S1 E1,
+    438034): intro_start 82.98, intro_end 111.90, postlude 1333.65 of 1369.
+
+    Every key is always present and an absent marker reads 0.0 rather than
+    going missing, so zero has to mean "none" - otherwise every film takes
+    a 0 to 0 intro. `earlycredits_start` / `earlycredits_end` are there too
+    and were 0.0 on everything measured; nothing is done with them until
+    something is seen using them.
+    """
+    cues = content.get('credit_cuepoints') or {}
+    if not isinstance(cues, dict):
+        return {}
+
+    def seconds(key):
+        try:
+            value = float(cues.get(key) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+        return value if value > 0 else 0.0
+
+    marks = {}
+    for name, first, last in (('recap', 'recap_start', 'recap_end'),
+                              ('intro', 'intro_start', 'intro_end')):
+        start, end = seconds(first), seconds(last)
+        if end - start >= MIN_MARKER:
+            marks[name] = (start, end)
+    credits = seconds('postlude')
+    duration = asInt(content.get('duration')) or 0
+    if credits and (not duration or credits < duration - CREDITS_TAIL):
+        marks['credits'] = credits
+    return marks
+
+
 def inputstreamMajor():
     """Major version of the installed inputstream.adaptive, 0 if unknown."""
     try:
@@ -171,6 +216,14 @@ class myAddon(t1mAddon):
         xbmc.log(msg=''.join([self.addonName, ' : ', str(txt)]),
                  level=xbmc.LOGINFO if level is None else level)
 
+    def debug(self, txt):
+        """Log the routine chatter, which a normal Kodi log leaves out.
+
+        The counterpart to note(): useful when diagnosing something, noise
+        in everyone else's log.
+        """
+        xbmc.log(msg=''.join([self.addonName, ' : ', str(txt)]), level=xbmc.LOGDEBUG)
+
     def report(self, err):
         """Surface an API failure without taking the whole directory down."""
         self.note(''.join(['api call failed : ', str(err)]), level=xbmc.LOGWARNING)
@@ -193,7 +246,7 @@ class myAddon(t1mAddon):
         target = os.path.join(profile, str(ftype), name)
         if not os.path.isdir(target):
             os.makedirs(target)
-        self.note('library export : %s' % target)
+        self.debug('library export : %s' % target)
         return target
 
     def addMovieToLibrary(self, url):
@@ -218,7 +271,7 @@ class myAddon(t1mAddon):
         strm = os.path.join(target, ''.join([title, '.strm']))
         with open(strm, 'w') as out:
             out.write(''.join([sys.argv[0], '?mode=GV&url=', qp(contentId)]))
-        self.note('library export : wrote %s' % strm)
+        self.debug('library export : wrote %s' % strm)
         self.doScan(target)
 
     # ------------------------------------------------------------- listings
@@ -618,7 +671,7 @@ class myAddon(t1mAddon):
             self.report(err)
             return
         self._watching = None
-        self.note('forgot %s from continue watching' % historyId)
+        self.debug('forgot %s from continue watching' % historyId)
         xbmcgui.Dialog().notification(self.addonName, self.localLang(30055))
         xbmc.executebuiltin('Container.Refresh')
 
@@ -643,7 +696,7 @@ class myAddon(t1mAddon):
             self.report(err)
             return
         self._saved = None
-        self.note('%s my list : %s' % (action, contentId))
+        self.debug('%s my list : %s' % (action, contentId))
         xbmcgui.Dialog().notification(self.addonName, self.localLang(message))
         xbmc.executebuiltin('Container.Refresh')
 
@@ -659,16 +712,22 @@ class myAddon(t1mAddon):
         except TubiApiError as err:
             self.report(err)
             return
-        self.note('%s : %s' % (action, contentId))
+        self.debug('%s : %s' % (action, contentId))
         xbmcgui.Dialog().notification(self.addonName, self.localLang(message))
 
     def resolve(self, url):
         """Look up a playable title.
 
         A film is fetched by its own id. An episode arrives as
-        `episodeId|seriesId|season` and is picked out of its season, because
-        that is where Tubi publishes episode streams. `trailer|id` asks for a
-        title's trailer rather than the title itself.
+        `episodeId|seriesId|season` and is picked out of its season, which is
+        what every listing and .strm file here produces. `trailer|id` asks for
+        a title's trailer rather than the title itself.
+
+        A bare episode id works too: /api/v3/content answers one with its own
+        video_resources, detailed_type "episode" and series_id, so it falls
+        through to the one-part branch and plays (seen 2026-11-15 on Forensic
+        Files S1 E1, 438034 of series 2914, anonymous token). Other things
+        send that form - see seriesOf() for what it costs to assume otherwise.
         """
         parts = uqp(url).split('|')
         if parts[0] == 'trailer' and len(parts) > 1:
@@ -686,26 +745,58 @@ class myAddon(t1mAddon):
         return {}
 
     def rememberPlaying(self, url, content):
-        """Leave the service what it needs to report progress on stop.
+        """Leave the service what it needs while this title plays.
+
+        Two things want it: progress reporting on stop, and the skip
+        buttons. Progress reporting is a setting, the buttons are not, so
+        this is written either way and `report` says which is wanted - the
+        service knew nothing at all while the setting was off. Trailers
+        leave nothing: neither applies to them.
 
         A film reports as itself. An episode reports as itself too, with its
-        series named as the parent. Trailers report nothing.
+        series named as the parent.
         """
         window = xbmcgui.Window(10000)
         window.clearProperty(PLAYING)
         parts = uqp(url).split('|')
-        if parts[0] == 'trailer' or self.addon.getSetting('report_progress') != 'true':
+        if parts[0] == 'trailer':
             return
         contentId = asInt(content.get('id'))
         if contentId is None:
             return
         playing = {'content_id': contentId,
                    'content_type': HISTORY_MOVIE,
-                   'duration': content.get('duration')}
-        if len(parts) >= 3:
+                   'duration': content.get('duration'),
+                   'report': self.addon.getSetting('report_progress') == 'true',
+                   'markers': skipMarkers(content)}
+        parentId = self.seriesOf(url, content)
+        if parentId is not None:
             playing['content_type'] = HISTORY_EPISODE
-            playing['parent_id'] = parts[1]
+            # Tubi's history wants the parent as a string, the content as a number
+            playing['parent_id'] = str(parentId)
+            playing['series_id'] = str(parentId)
+            # Which season this is comes from the url: the content payload
+            # names the episode number and the series, but no season.
+            if len(parts) >= 3:
+                playing['season'] = parts[2]
+            playing['episode_number'] = content.get('episode_number')
         window.setProperty(PLAYING, json.dumps(playing))
+
+    @staticmethod
+    def seriesOf(url, content):
+        """The series a playing title belongs to, or None if it is a film.
+
+        Deciding this from the url alone was wrong. The three-part form
+        names the series, but an episode also plays from its own id -
+        /api/v3/content answers one with detailed_type "episode" and a
+        series_id - and such a play was reported to Tubi as a film, with no
+        series attached. The content is asked first and the url stands in
+        for the season payload, which carries neither field.
+        """
+        if content.get('detailed_type') == HISTORY_EPISODE and content.get('series_id'):
+            return content['series_id']
+        parts = uqp(url).split('|')
+        return parts[1] if len(parts) >= 3 else None
 
     def getAddonVideo(self, url):
         try:
@@ -722,7 +813,7 @@ class myAddon(t1mAddon):
         # and nothing else in the log says. What was on offer matters too:
         # some titles' only unencrypted stream is an hlsv3, and whether Tubi
         # returns one is not something the payload announces anywhere else.
-        self.note('%s : offered %s, playing %s (allow_hdcp=%s)' % (
+        self.debug('%s : offered %s, playing %s (allow_hdcp=%s)' % (
             content.get('title'), offeredTypes(content),
             describeResource(chosen), allowHdcp))
         if manifest is None:

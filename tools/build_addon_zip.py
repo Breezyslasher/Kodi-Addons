@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a Kodi-installable zip for an add-on, carrying only what Kodi runs.
 
-    tools/build_addon_zip.py plugin.video.youtubetv
+    tools/build_addon_zip.py plugin.video.frndlytv
     tools/build_addon_zip.py                       # every add-on with an addon.xml
 
 The version comes out of addon.xml, so the name is always the one Kodi will
@@ -9,10 +9,11 @@ show, and the zip lands in zips/<addon>/<addon>-<version>.zip beside the
 releases already there.
 
 **What is left out, and why.** Protocol notes, development tools and compiled
-caches are for the repository, not for a box: the youtubetv notes alone are
-180 KB, which is most of that add-on's install. This was being done by hand --
-the shipped plugin.video.appletv zip has no docs/ in it -- and doing it by
-hand is the kind of thing that is right until the once it is not.
+caches are for the repository, not for a box: the frndlytv notes alone are
+68 KB, a sixth of that add-on's install, and they are of no use to Kodi. This
+was being done by hand -- the shipped plugin.video.appletv zip has no docs/ in
+it -- and doing it by hand is the kind of thing that is right until the once
+it is not.
 
 ``baked_*.py`` is excluded for a different and more important reason. Those
 files carry a personal build's own credentials -- an OAuth client secret, a

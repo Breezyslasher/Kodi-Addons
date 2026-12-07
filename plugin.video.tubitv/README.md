@@ -176,7 +176,7 @@ userdata/addon_data/plugin.video.tubitv/movies/<Title>/<Title>.strm
 userdata/addon_data/plugin.video.tubitv/shows/<Series>/S01E01  <Title>.strm
 ```
 
-The path is logged each time, so a log says where a title went.
+The path is logged each time, at debug level, so a debug log says where a title went.
 
 Kodi does not show them until that folder is added as a video source —
 Settings → Media → Library → Videos → Add videos, pointed at `movies` as
@@ -199,6 +199,12 @@ leaves what is playing in a window property for the service to pick up.
 A film reports as itself. An episode reports as itself too, with its series
 named alongside as a `parent_id` — a string, where the content id is a number.
 Trailers report nothing.
+
+Which of the two a play is comes from the title Tubi returned, not from the
+plugin url. An episode plays from its own id as well as from the
+`episode|series|season` form the listings use, and deciding from the url meant
+such a play was reported as a film with no series attached — the wrong place
+in Continue Watching.
 
 The same history is read back to place resume points, so a film or episode
 started on another device carries on where it left off here. Removing a title

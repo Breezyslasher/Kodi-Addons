@@ -15,9 +15,17 @@ import time
 import xbmc
 
 from lib import kodiutils
+from lib import license_proxy
 from lib.api import AppleTVApi, PLAYBACK_REPORT_CACHE, SEEK_CONTEXT
 from lib.auth import AppleAuth
 from lib.license_proxy import LicenseProxy, release_leases
+
+try:
+    from skipbuttons import SkipController
+except ImportError:
+    # The shared module is a separate add-on; without it the skip buttons are
+    # simply absent and everything else plays as before.
+    SkipController = None
 
 # How often to tell Apple where playback has reached. The web client posts
 # far more often than this, but it is reporting analytics as well; for a
@@ -25,6 +33,10 @@ from lib.license_proxy import LicenseProxy, release_leases
 REPORT_INTERVAL_SECS = 30
 # Past this fraction the title counts as watched rather than resumable.
 FINISHED_FRACTION = 0.95
+# Below this many seconds a stop is not reported: a stop in the first moments
+# often lands before the first tick recorded a real position, and reporting ~0
+# would move Apple's resume point to the start and wipe it.
+RESUME_MIN_SECS = 15
 
 
 class WatchHistory(object):
@@ -46,7 +58,7 @@ class WatchHistory(object):
         return self._api
 
     def start(self, player):
-        """Mint a now-playing token for whatever the addon just started."""
+        """Set up position reporting for whatever the addon just started."""
         self.reset()
         context = kodiutils.read_json(PLAYBACK_REPORT_CACHE, default=None)
         if not context:
@@ -113,6 +125,12 @@ class WatchHistory(object):
             return
         finished = (not self._live) and bool(self._duration) and \
             self._last_position >= self._duration * FINISHED_FRACTION
+        # A near-start stop (often before the first tick set a real position,
+        # so _last_position is still 0) must not report ~0 and wipe an existing
+        # resume point. Below the threshold, and not finished, just forget it.
+        if self._last_position < RESUME_MIN_SECS and not finished:
+            self.reset()
+            return
         self._send(self._last_position, finished=finished)
         self.reset()
 
@@ -132,6 +150,10 @@ class WatchHistory(object):
             kodiutils.log_error("Watch history report failed: %s" % exc)
 
     def reset(self):
+        # Drop the cached API/auth too: it is rebuilt per play from the current
+        # session.json, so a sign-out or account switch between plays is picked
+        # up instead of the old account being reused (and written back).
+        self._api = None
         self._token = None
         self._adam_id = None
         self._item_type = None
@@ -203,30 +225,121 @@ class KeyPlaySeeker(object):
         self._index = 0
 
 
+class SkipButtons(object):
+    """Drives the Skip recap / Skip intro / Next episode buttons.
+
+    The markers come from the master playlist Apple serves (parsed by the
+    licence proxy into license_proxy.skip_markers()); the next episode is
+    looked up from the show's episode list. Both reads are off the player's
+    callback thread. A no-op when script.module.skipbuttons is not installed.
+    """
+
+    def __init__(self, player):
+        self._ctl = None
+        self._api = None
+        self._next_url = None
+        if SkipController is not None:
+            try:
+                self._ctl = SkipController(
+                    player, play_next=self._play_next,
+                    autoplay=lambda: kodiutils.get_setting_bool(
+                        "autoplay_next", True))
+            except Exception as exc:
+                kodiutils.log_error("Skip buttons unavailable: %s" % exc)
+
+    def start(self, player):
+        if not self._ctl:
+            return
+        self._next_url = None
+        marks = license_proxy.skip_markers()
+        if not marks:
+            self._ctl.reset()
+            return
+        ctx = kodiutils.read_json(PLAYBACK_REPORT_CACHE, default={}) or {}
+        # Only an episode has a next episode; asking for a film's 404s.
+        content_id = (ctx.get("content_id")
+                      if ctx.get("play_type") == "Episode" else None)
+        threading.Thread(target=self._prepare, args=(marks, content_id),
+                         daemon=True).start()
+
+    def _prepare(self, marks, content_id):
+        has_next = False
+        if content_id and kodiutils.get_setting_bool("autoplay_next", True):
+            try:
+                nxt = self._lazy_api().next_episode_id(content_id)
+                if nxt:
+                    self._next_url = (
+                        "plugin://plugin.video.appletv/"
+                        "?action=play&item_id=%s&item_type=Episode" % nxt)
+                    has_next = True
+            except Exception as exc:
+                kodiutils.log("Skip buttons: next-episode lookup failed: %s" % exc)
+        try:
+            self._ctl.reset(marks, has_next=has_next,
+                            credits=bool(marks.get("credits")))
+            kodiutils.log("Skip buttons: marks=%s next=%s" % (marks, has_next))
+        except Exception as exc:
+            kodiutils.log_error("Skip buttons reset failed: %s" % exc)
+
+    def tick(self, player):
+        if not self._ctl:
+            return
+        try:
+            if player.isPlayingVideo():
+                self._ctl.tick(player.getTime(), time.time())
+        except Exception:
+            pass
+
+    def reset(self):
+        # Rebuild the API per play from the current session (see WatchHistory).
+        self._api = None
+        if self._ctl:
+            try:
+                self._ctl.reset()
+            except Exception:
+                pass
+
+    def _play_next(self):
+        if self._next_url:
+            xbmc.executebuiltin("PlayMedia(%s)" % self._next_url)
+
+    def _lazy_api(self):
+        if self._api is None:
+            self._api = AppleTVApi(AppleAuth())
+        return self._api
+
+
 class Player(xbmc.Player):
     def __init__(self, history, seeker):
         super(Player, self).__init__()
         self.history = history
         self.seeker = seeker
+        self.skip = SkipButtons(self)
 
     def onAVStarted(self):
         # Only ours: every other player in Kodi is none of our business.
         try:
-            if not self.getPlayingFile().startswith("http://127.0.0.1"):
+            if not self.getPlayingFile().startswith(license_proxy.stream_prefix()):
                 return
         except Exception:
             return
         self.history.start(self)
         self.seeker.start(self)
+        # Resume and the pre-roll ident skip are both seeks Kodi makes as the
+        # stream opens (resume point / StartOffset set by the plugin); nothing
+        # is seeked from here once playback has begun.
+        self.skip.start(self)
 
     def onPlayBackStopped(self):
         self.history.stop()
         self.seeker.reset()
+        self.skip.reset()
         self._release_leases()
 
     def onPlayBackEnded(self):
         self.history.stop()
         self.seeker.reset()
+        self.skip.reset()
         self._release_leases()
 
     @staticmethod
@@ -254,6 +367,7 @@ def main():
     while not monitor.abortRequested():
         history.tick(player)
         seeker.tick(player)
+        player.skip.tick(player)
         if monitor.waitForAbort(1):
             break
     history.stop()

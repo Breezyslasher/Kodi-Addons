@@ -1,0 +1,88 @@
+name: Endpoint checks
+
+# One workflow checks every addon against its live service. Each addon is a
+# line in .github/endpoint-check/addons.json: a declarative spec for the
+# shared engine, or the addon's own checker script where a spec cannot
+# express the checks, plus the folders it covers. Add an addon by adding a
+# line there -- no new workflow file.
+#
+# The daily scheduled run checks every addon and files (or updates) one
+# rolling issue per failing addon. A push checks only the addons whose
+# folders it changed (plan.py), all of them if it changed the shared checking
+# code, and never files issues -- so a change is tested from its branch.
+
+on:
+  schedule:
+    # Daily, at a quiet minute rather than on the hour.
+    - cron: '37 6 * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/endpoint-check/**'
+      - '.github/workflows/endpoint-check.yml'
+      - '.github/workflows/endpoint-checks.yml'
+      - 'plugin.video.appletv/**'
+      - 'plugin.audio.applemusic/**'
+      - 'plugin.audio.iheart/**'
+      - 'plugin.video.shoutfactorytv/**'
+      - 'plugin.video.starz/**'
+      - 'plugin.video.fawesome/**'
+      - 'plugin.video.frndlytv/**'
+      - 'plugin.video.ifoodtv/**'
+      - 'plugin.video.popcornflix/**'
+      - 'plugin.video.aswim/**'
+      - 'plugin.video.nasa/**'
+      - 'plugin.video.redbull.tv/**'
+      - 'plugin.video.ted.talks/**'
+      - 'plugin.video.jafc/**'
+      - 'plugin.video.tubitv/**'
+      - 'plugin.video.plexondemand/**'
+      - 'script.module.skipbuttons/lib/**'
+
+concurrency:
+  group: endpoint-checks-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          echo "matrix=$(python3 .github/endpoint-check/plan.py "$EVENT" "$BEFORE" "$AFTER")" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    uses: ./.github/workflows/endpoint-check.yml
+    with:
+      name: ${{ matrix.name }}
+      spec: ${{ matrix.spec }}
+      script: ${{ matrix.script }}
+      issue_label: ${{ matrix.issue_label }}
+      open_issue: ${{ github.event_name == 'schedule' }}
+      secret_1_name: ${{ matrix.secret_1 }}
+      secret_2_name: ${{ matrix.secret_2 }}
+    # Only the add-on that names a secret in addons.json gets its value.
+    secrets:
+      SECRET_1: ${{ matrix.secret_1 != '' && secrets[matrix.secret_1] || '' }}
+      SECRET_2: ${{ matrix.secret_2 != '' && secrets[matrix.secret_2] || '' }}
