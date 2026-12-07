@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.7.90" provider-name="Breezyslasher">
+<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.7.91" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -35,6 +35,13 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 			<fanart>resources/fanart.png</fanart>
 		</assets>
 		<news>
+2026.12.7.91 - Works with YouTube's new player (4478f82b)
+- YouTube shipped a new player script. The add-on could not work out the
+  value every video address needs from it, so videos would have stopped
+  playing once the add-on picked it up (it checks once a day). Fixed:
+  part of the new script was only reached from inside a block whose
+  clean-up step hid what was missing; the add-on now loads it anyway.
+
 2026.12.7.90 - Faster audio switching on live TV
 - Changing audio track on a live channel or a multiview took around nine
   seconds: Kodi waited twice for a request the add-on was holding open

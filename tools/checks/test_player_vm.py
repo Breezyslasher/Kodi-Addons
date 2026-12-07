@@ -15,7 +15,12 @@ with the same shape and every trap that was hit on the real one:
 - an array index written as ``new Date("...+07:15")/K`` -- js2py could not
   parse a date with an offset;
 - a rotate written as ``h.splice(-k).reverse().forEach(unshift)`` -- js2py's
-  one-argument splice removed nothing.
+  one-argument splice removed nothing;
+- a helper reached only inside ``try{...}finally{...}`` whose finally throws
+  when the helper has not run -- player 4478f82b's interpreter: the
+  ReferenceError that would have named it is replaced on the way out by
+  "'number' is not a function", the transform bails, and nothing says what
+  to load.
 
 The expected answer is worked out in Python, independently of any engine,
 so a wrong translation fails here rather than as a 403 on a box. Also covers
@@ -75,10 +80,11 @@ try{for(;++q<91;){switch(q){case 70:continue;case 80:q=81}A[T[f^%(t_push)d]](Str
 for(var i=0;i<h[T[f^%(t_len)d]];i++)h[i]=A[(h[i].charCodeAt(0)+i)%%A[T[f^%(t_len)d]]];
 var r=[1,2,3,4,5][new Date("1970-01-01T07:16:00.000+07:15")/60000];
 h[T[f^%(t_splice)d]](-r)[T[f^%(t_rev)d]]()[T[f^%(t_each)d]](function(l){h[T[f^%(t_unshift)d]](l)});
-var l=[Ha,h,3];(0,l[0])(l[2],l[1])}catch(z){return T[14]+c}
+var l=[Ha,h,3];(0,l[0])(l[2],l[1]);var box=[0];try{Fz(box)}finally{if(box[0]!==1)(0,box[0])()}}catch(z){return T[14]+c}
 return h[T[f^%(t_join)d]]("")}};
 Dq=function(a,b,c,d){var e=b^a,f,h;(a&114)==a&&d[T[e^%(d_set)d]](T[e^%(d_undef)d],c);
 (a|88)==a&&(f=Tr(3,e^%(d_tr)d,c),d[T[e^%(d_set)d]](T[e^%(d_n)d],f),h=[]);return h};
+Fz=function(b){b[0]=1};
 Dc=function(a,b,c){var f=b^a;if(a===25)return decodeURIComponent(c)};
 Ec=function(a,b,c){var f=b^a;if(a===34)return encodeURIComponent(c)};
 Sx=function(a,b,c){var f=b^a;if(a===9){var h=c[T[2]]("");h[T[10]]();var t=h[0];h[0]=h[2];h[2]=t;return h[T[3]]("")}};
@@ -137,8 +143,8 @@ solver = player_vm._SOLVERS["synthetic"]
 check("the n branch was found, not the decoy", solver.recipe[0], "Dq")
 check("a satisfies (a|88)==a", (solver.recipe[1] | 88) == solver.recipe[1], True)
 check("the sentinel was loaded", "Xa" in solver.vm.loaded, True)
-check("only what ran was loaded", sorted(solver.vm.loaded),
-      ["Dq", "Ha", "Rt", "Tr", "Xa"])
+check("what ran was loaded, and the helper the finally hid",
+      sorted(solver.vm.loaded), ["Dq", "Fz", "Ha", "Rt", "Tr", "Xa"])
 
 # -- the url signature ------------------------------------------------------
 def expected_signature(scrambled):

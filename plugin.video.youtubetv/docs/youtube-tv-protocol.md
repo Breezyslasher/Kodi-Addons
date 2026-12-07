@@ -3789,6 +3789,30 @@ it: the one caller, `_file_url`, feeds the diagnostics that compare a SABR
 fetch with a plain file fetch, which say "no file url ... so the bytes
 cannot be compared" without it.
 
+### Player 4478f82b: a finally block that hid what was missing (2026.12.7.91)
+
+The online check failed on 2026-12-07 when the page started naming 4478f82b:
+`n is Ma(10, 1357, value, url)`, and the answer was the player's bail string
+-- a constant and then the input. Run with the transform's catch-all
+rethrowing, the error was "TypeError: 'number' is not a function"; traced call
+by call, it came out of the interpreter's
+
+    try{h=ej(...)}catch(m){h=za(...)}finally{(0,c[f^1143])(...);...}
+
+`ej` had never been loaded, so the call threw a ReferenceError -- the signal
+the loader waits for -- and the finally block ran on its way out, in a program
+half loaded, and called an array slot that held a number. Its TypeError
+replaced the ReferenceError, so nothing ever named `ej`.
+
+`PlayerVM.sweep` loads every player-level name the loaded code mentions (two
+to six characters, not a JavaScript word, with a top-level definition). The
+n solver runs it whenever the transform comes back as a bail and tries again,
+a few rounds deep; `eval` does the same for an exception that is not a
+ReferenceError. On 4478f82b the first run bails, the sweep loads nine more
+definitions, and the second gives UQpyO2dm0XQSunbyNa -> ylOl24BCsFxrYC.
+`tools/checks/test_player_vm.py` builds the same trap into its synthetic
+player.
+
 ## No skip markers: why Skip Buttons is not wired in
 
 Checked 2026-12-07, signed in, with `tools/api_survey.py` on GitHub's runners

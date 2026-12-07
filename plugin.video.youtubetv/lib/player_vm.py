@@ -29,6 +29,15 @@ So nothing is sliced out and read any more. The parts that run are *run*:
    program there is none to rethrow, so this changes nothing once everything
    is loaded.
 
+   A ``finally`` can still hide one. Player 4478f82b's interpreter runs
+   ``try{h=ej(...)}catch(m){...}finally{...}``: the ReferenceError for ``ej``
+   is rethrown, the finally block runs on the way out, and -- the program
+   being half loaded -- throws "'number' is not a function", which is what
+   escapes. ``ej`` was never named, never loaded, and every retry failed the
+   same way. So when an evaluation fails with anything but a ReferenceError,
+   every player-level name the loaded code mentions is loaded at once, and
+   it is tried again.
+
 js2py rather than jsinterp because this is real JavaScript now -- comma
 calls, ``.call(this, ...)``, labelled blocks, ``typeof`` sentinels, try/catch
 -- and js2py is a whole ES5 engine, already vendored and already corrected
@@ -106,8 +115,11 @@ def _scan_value(js, start):
     return k
 
 
-def definition(js, name):
-    """JavaScript that defines ``name`` as the player does, or None."""
+def definition(js, name, top_level_only=False):
+    """JavaScript that defines ``name`` as the player does, or None.
+
+    ``top_level_only`` skips the loose last-resort match, which also finds a
+    function's local (``var box=[0]`` inside a body)."""
     from . import nsig
     where = _top_level_function(js, name)
     if where >= 0:
@@ -118,8 +130,10 @@ def definition(js, name):
     # inside an unrelated function), so those are preferred, and the loose
     # match is only a last resort.
     found = None
-    for pattern in (r"\n\s*var\s+%s\s*=\s*", r"\n\s*%s\s*=\s*(?!function\b)",
-                    r"(?:\bvar\s+|[,;\n]\s*)%s\s*=\s*"):
+    patterns = [r"\n\s*var\s+%s\s*=\s*", r"\n\s*%s\s*=\s*(?!function\b)"]
+    if not top_level_only:
+        patterns.append(r"(?:\bvar\s+|[,;\n]\s*)%s\s*=\s*")
+    for pattern in patterns:
         found = re.search(pattern % re.escape(name), js)
         if found:
             break
@@ -129,6 +143,20 @@ def definition(js, name):
         if value:
             return "var %s=%s;" % (name, value)
     return None
+
+
+# Words a loaded definition mentions that are JavaScript's, not the player's.
+_JS_WORDS = {
+    "var", "let", "const", "function", "return", "if", "else", "for", "while",
+    "do", "break", "continue", "switch", "case", "default", "try", "catch",
+    "finally", "throw", "new", "delete", "typeof", "instanceof", "in", "of",
+    "void", "this", "null", "true", "false", "undefined", "NaN", "Infinity",
+    "Object", "Array", "String", "Number", "Boolean", "Date", "Math", "JSON",
+    "RegExp", "Error", "TypeError", "ReferenceError", "RangeError", "Symbol",
+    "Map", "Set", "Promise", "parseInt", "parseFloat", "isNaN", "isFinite",
+    "escape", "unescape", "decodeURIComponent", "encodeURIComponent",
+    "decodeURI", "encodeURI", "arguments", "window", "self", "globalThis",
+}
 
 
 def _rethrowing(code):
@@ -160,6 +188,7 @@ class PlayerVM(object):
         name, literal, separator = string_table(js)
         self.table_name = name
         self.loaded = []
+        self.sources = {}
         self.context.execute("var %s=%s.split(%s);"
                              % (name, literal, json.dumps(separator)))
         self._table = None
@@ -189,6 +218,7 @@ class PlayerVM(object):
         code = _rethrowing(code)
         self.context.execute(code)
         self.loaded.append(name)
+        self.sources[name] = code
         # A sentinel is read with typeof, which never throws, so it has to
         # be found by looking: typeof Kma==="undefined" bails silently.
         for sentinel in re.findall(r"typeof\s+([\w$]+)", code):
@@ -199,8 +229,35 @@ class PlayerVM(object):
                     self.context.execute(declared)
                     self.loaded.append(sentinel)
 
+    def _mentioned(self):
+        """Player-level names the loaded code refers to and has not loaded."""
+        names = set()
+        for code in self.sources.values():
+            names.update(re.findall(r"(?<![\w$.])([A-Za-z_$][\w$]{1,5})(?![\w$])",
+                                    code))
+        names -= set(self.loaded) | _JS_WORDS | {self.table_name}
+        found = []
+        for name in sorted(names):
+            if definition(self.js, name, top_level_only=True) is not None:
+                found.append(name)
+        return found
+
+    def sweep(self):
+        """Load every player-level name the loaded code mentions; how many."""
+        loaded = 0
+        for name in self._mentioned():
+            if name in self.loaded:
+                continue
+            try:
+                self._load(name)
+                loaded += 1
+            except Exception:  # noqa: BLE001 -- one that will not load is skipped
+                continue
+        return loaded
+
     def eval(self, expression, rounds=120):
         """Evaluate, loading whatever the evaluation turns out to need."""
+        swept = False
         for _ in range(rounds):
             try:
                 return self._value(expression)
@@ -208,7 +265,14 @@ class PlayerVM(object):
                 missing = re.search(r"ReferenceError: ([\w$]+) is not defined",
                                     str(exc))
                 if not missing:
-                    raise
+                    if swept:
+                        raise
+                    # A finally block may have thrown over the
+                    # ReferenceError that would have named what is missing.
+                    swept = True
+                    if not self.sweep():
+                        raise
+                    continue
                 name = missing.group(1)
                 if name in self.loaded:
                     raise PlayerVMError("%s is loaded and still undefined"
@@ -273,6 +337,26 @@ class NSolver(object):
                             % (", ".join(tried) or "no site found"))
 
     def solve(self, value):
+        result = self._solve(value)
+        # The player's own catch-all answers any error with its bail string,
+        # a constant and then the input. When an error was hidden behind a
+        # finally block (see the module notes), nothing named what was
+        # missing; load what the loaded code mentions and run it again, a
+        # few rounds deep, since what is loaded mentions more.
+        for _ in range(4):
+            if not (isinstance(result, str) and result.endswith(value)
+                    and len(result) > len(value)):
+                break
+            loaded = self.vm.sweep()
+            if not loaded:
+                break
+            kodiutils.log("nsig: the transform bailed; loaded %d more "
+                          "definition(s) it mentions and ran it again"
+                          % loaded)
+            result = self._solve(value)
+        return result
+
+    def _solve(self, value):
         if self.recipe is None:
             return self._find(value)
         fn, a, b = self.recipe
