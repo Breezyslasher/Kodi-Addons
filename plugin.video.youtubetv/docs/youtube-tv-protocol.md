@@ -3759,14 +3759,15 @@ the time. It is ES6, which js2py cannot run, and it declares
 `20788`. `player_js` now swaps whatever build the page names for
 `player_ias_tce` first, so neither reaches a request.
 
-**Not verified against V8.** Running the player in node, to compare, was not
-available while this was written, and a public video's media url cannot
-settle it either: a `MWEB` url answered 403 to the transformed `n`, the raw
-`n` and a deliberately wrong one alike. What is known: the answers have the
-right shape (14 to 16 base64url characters, a different one per input,
-stable across runs), the synthetic player's answer matches one worked out
-independently in Python, and each js2py correction was checked against what
-a browser does. The first real test is a box playing a channel.
+**Verified on a box, 2026-12-07** (Kodi 21.3, Linux, flatpak). 2026.12.7.78
+found `rr(88, 6919, value, url)` on its own, loading the same 26 definitions
+as here, solved `6cbGBM09AoKy_jNP_A -> Fj8_QqjKCaA1KA` in 1.1 s, and the SABR
+session it signed served segment after segment at 1080p, licence granted and
+playback reported with HTTP 204. Before that build, every play on the same
+box failed to sign its url. It could not be checked here first: running the
+player in node to compare was not available, and a public video's `MWEB` url
+answered 403 to the transformed `n`, the raw one and a deliberately wrong one
+alike, so it could not tell them apart.
 
 **Not fixed.** The signature cipher has the same new shape
 (`p=Ea(9,1545,Fa(25,7487,h.s))`) and `cipher.parse` cannot read it. Nothing
