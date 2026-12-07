@@ -678,11 +678,19 @@ class Session(object):
                           "cookie: refused (%s)" % (sequence, itag, exc))
             return None
         data = (self.segments.get(itag) or {}).get(sequence)
+        came = sorted(s for i, s in got or () if i == itag)
+        if data is not None and sequence in came:
+            said = "got it"
+        elif data is not None:
+            # fetch() asks nothing when the segment is already here, and an
+            # exchange on another thread can land it while this one waits
+            # for the lock -- which is not the cookie's doing, and saying
+            # "got it" then would claim a result nobody measured.
+            said = "not needed -- another request brought it meanwhile"
+        else:
+            said = "got %s" % (came or "nothing for this track")
         kodiutils.log("sabr session: asked for %d of %d without the cookie: "
-                      "%s" % (sequence, itag, "got it" if data is not None
-                              else "got %s" % (sorted(
-                                  s for i, s in got or () if i == itag)
-                                  or "nothing for this track")))
+                      "%s" % (sequence, itag, said))
         return data
 
     def _stand_in(self, itag, sequence):
