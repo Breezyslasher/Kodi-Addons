@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.7.85" provider-name="Breezyslasher">
+<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.7.86" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -35,6 +35,13 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 			<fanart>resources/fanart.png</fanart>
 		</assets>
 		<news>
+2026.12.7.86 - Multiview switch: why YouTube kept skipping ahead
+- YouTube will not send audio more than two segments behind the newest
+  video the add-on says it holds, and Kodi keeps video about three
+  segments ahead. So the segment a switch needed was always just out of
+  reach. During a switch the add-on now reports video only up to the
+  segment it needs; YouTube may resend a little video, which is harmless.
+
 2026.12.7.85 - Multiview switch: the real culprit
 - Switching to a channel whose audio was fetched earlier, then switching
   again, could stall for good: the add-on told YouTube it held every

@@ -3972,3 +3972,24 @@ So, from 2026.12.7.85:
 - a switch logs what it asked for and, when the wanted segment did not
   come, what did.
 
+**The floor (2026.12.7.86).** The .85 box log: switching to CNN, ISA wanted
+2415; asked from inside 2414 the server sent 2416; asked again from inside
+2413, and then 2412, it sent nothing older -- one exchange waited five
+seconds at the live edge and brought 2419. Laid side by side, every switch
+logged so far fits one rule that the player time does not:
+
+| build | wanted | newest video claimed | first audio sent |
+|---|---|---|---|
+| .83 | 2170 | 2173 | 2171 |
+| .84, at start | 2256 | 2256 | 2256 |
+| .84 | 2258 | 2261 | 2259 |
+| .85 | 2415 | 2418 | 2416 |
+
+The server sends audio no more than two segments behind the newest video
+claimed. ISA reads video about three segments ahead of what it plays, so
+the segment a switch needs is always one below that floor. A switch's
+exchange now claims video only up to the wanted sequence plus one; the
+server may resend a video segment or two, which the session files over the
+same bytes. The step-back and run-by-run claims stay: they cost nothing
+when the first ask lands.
+

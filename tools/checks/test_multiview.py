@@ -140,12 +140,15 @@ def post(url, body):
     # this falls in", so what comes back starts at the segment *after* it --
     # on a box, asked from the start of 2170 it sent 2171, 2172, 2173 and
     # never 2170 -- and skips what the request claims to hold.
+    holds = claimed(body)
     start = (position // 5000 + 1 + overshoot[0] if position < sabr.LIVE_EDGE
              else counter[0] + 1)
-    holds = claimed(body)
+    # And never more than two segments behind the newest video claimed, as
+    # every switch on a box showed: wanted 2415, video claimed to 2418,
+    # sent 2416, and asked again from earlier, nothing older.
+    audio_start = max(start, max(holds.get("video") or [0]) - 2)
     seqs = []
-    for key in ("audio:" + xtags[0], "video"):
-        seq = start
+    for key, seq in (("audio:" + xtags[0], audio_start), ("video", start)):
         while seq in holds.get(key, ()):
             seq += 1
         seqs.append(seq)
@@ -190,7 +193,7 @@ for n in range(counter[0] + 1, counter[0] + 4):
     session.segment(146, n)            # ISA's video thread runs ahead
 # Where ISA resumes the new track: older than where the session has got
 # to, as on the box (resumed at 118065, session past it).
-behind = session.position // 5000 - 2
+behind = min(session.position // 5000 - 2, max(session.segments[146]) - 3)
 import time as _time
 started = _time.time()
 try:

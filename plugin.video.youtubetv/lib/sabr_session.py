@@ -181,6 +181,7 @@ class Session(object):
         # Where the next exchange asks the server to send from, when that
         # is not the session's own position: see _segment.
         self._seek = None
+        self._video_cap = None
         self.post = post
         self.info = sabr.client_info(client_id, client_version)
         self.client_name = client_name
@@ -293,8 +294,19 @@ class Session(object):
 
     # -- the conversation ------------------------------------------------
 
-    def _buffered(self):
+    def _buffered(self, video_cap=None):
         """What we hold, with the duration measured rather than assumed.
+
+        ``video_cap``: claim video only up to this sequence. The server
+        will not send audio more than two segments behind the newest video
+        claimed, whatever the player time says -- every switch logged on a
+        box fits it: ISA wanted 2170 with video claimed to 2173 and got 2171;
+        2258 against 2261, got 2259; 2415 against 2418, got 2416, and asked
+        again from earlier, nothing. ISA reads video about three segments
+        ahead of what it plays, so a switched-to track's audio is always
+        further back than that. A switch caps the video claim just past the
+        segment wanted; the server may resend a video segment or two, which
+        replaces what is held with the same bytes.
 
         One range per unbroken run of sequences. It used to be one range,
         first to last, per track -- fine while a track only ever grew at its
@@ -320,13 +332,17 @@ class Session(object):
                 continue
             if itag in self._audio_itags and self.track_entries:
                 continue    # a real audio itag never holds anything here
-            for first, last in _runs(seen):
+            runs = _runs(seen)
+            if video_cap is not None and self.track_of(itag) is None:
+                runs = [(first, min(last, video_cap)) for first, last in runs
+                        if first <= video_cap]
+            for first, last in runs:
                 claims.append(sabr.buffered_range(
                     entry, seen[first], seen[last] - seen[first]
                     + _spacing(seen), first, last))
         return claims
 
-    def fetch(self, ready=None, seek=None):
+    def fetch(self, ready=None, seek=None, video_cap=None):
         """One exchange, one at a time. Returns the sequences that completed.
 
         ``ready`` is asked again once the lock is held. A request that queued
@@ -338,6 +354,7 @@ class Session(object):
             if ready is not None and ready():
                 return []
             self._seek = seek
+            self._video_cap = video_cap
             return self._fetch()
 
     def _fetch(self):
@@ -346,13 +363,13 @@ class Session(object):
     def _exchange(self):
         self._exchange_track = self.track
         position = self.position if self._seek is None else self._seek
-        self._seek = None
+        video_cap, self._seek, self._video_cap = self._video_cap, None, None
         body = sabr.build_request(
             self.config, audio=self.audio, video=self.video,
             player_time_ms=position,
             max_height=self.wanted_height,
             target_height=self.target_height,
-            buffered=self._buffered(),
+            buffered=self._buffered(video_cap),
             context=sabr.streamer_context(info=self.info,
                                           po_token=self.po_token,
                                           echo=self.echo),
@@ -605,7 +622,8 @@ class Session(object):
                                      if past else ""))
             got = self.fetch(
                 ready=lambda: sequence in (self.segments.get(itag) or {}),
-                seek=seek)
+                seek=seek,
+                video_cap=sequence + 1 if seek is not None else None)
             if seek is not None:
                 came = sorted(s for i, s in got or () if i == itag)
                 if came and sequence not in came:
