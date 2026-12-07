@@ -3993,3 +3993,30 @@ server may resend a video segment or two, which the session files over the
 same bytes. The step-back and run-by-run claims stay: they cost nothing
 when the first ask lands.
 
+**The floor is the server's, not the claim's (2026.12.7.87).** On .86, with
+the video claim capped at 2464, the switch to CNN wanted 2463 and the server
+still sent 2464 -- video had been *sent* to 2466. The floor follows what the
+server itself has sent in the session, so nothing in a request moves it, and
+asking again from an earlier time brought nothing at all (eight asks over
+twenty seconds, until ISA took a 503). Five switches over four builds:
+
+| build | wanted | newest video sent | first audio sent |
+|---|---|---|---|
+| .83 | 2170 | 2173 | 2171 |
+| .84, at start | 2256 | 2256 | 2256 |
+| .84 | 2258 | 2261 | 2259 |
+| .85 | 2415 | 2418 | 2416 |
+| .86 (claim capped at 2464) | 2463 | 2466 | 2464 |
+
+So the segment a switch resumes on cannot be had for the new track once
+video has run ahead -- and ISA always runs it about three segments ahead.
+Every track of a title shares the key id, the initialisation and the
+timeline, so the session serves **the same sequence of the track that was
+playing** (it holds it: ISA was playing it) for that one segment, and the
+new track from the next. The switch is heard about five seconds late; the
+picture does not stop. The video cap and the step-back are gone: neither
+moved the server, and the step-back's retries were what held ISA for twenty
+seconds. The first ask still carries a player time inside the segment
+before the one wanted, which is what gets it at the start of a play, before
+video has run ahead; the run-by-run claims stay because they are right.
+

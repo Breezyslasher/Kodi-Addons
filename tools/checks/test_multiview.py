@@ -109,9 +109,8 @@ def header(hid, itag, seq):
 
 
 positions = []
-# Segments the server sends past the one a player time falls in; 1 models the
-# box switching back to FOX News, asked from inside 2257 and sent 2259.
-overshoot = [0]
+# The newest video sequence this fake server has sent in the session.
+video_sent = [0]
 
 
 def claimed(body):
@@ -141,18 +140,20 @@ def post(url, body):
     # on a box, asked from the start of 2170 it sent 2171, 2172, 2173 and
     # never 2170 -- and skips what the request claims to hold.
     holds = claimed(body)
-    start = (position // 5000 + 1 + overshoot[0] if position < sabr.LIVE_EDGE
+    start = (position // 5000 + 1 if position < sabr.LIVE_EDGE
              else counter[0] + 1)
-    # And never more than two segments behind the newest video claimed, as
-    # every switch on a box showed: wanted 2415, video claimed to 2418,
-    # sent 2416, and asked again from earlier, nothing older.
-    audio_start = max(start, max(holds.get("video") or [0]) - 2)
+    # And never more than two segments behind the newest video it has sent,
+    # whatever the request says -- every switch on a box fits it: wanted
+    # 2463 with video sent to 2466, it sent 2464, though the request claimed
+    # video only to 2464; asked again from earlier, nothing older.
+    audio_start = max(start, video_sent[0] - 2)
     seqs = []
     for key, seq in (("audio:" + xtags[0], audio_start), ("video", start)):
         while seq in holds.get(key, ()):
             seq += 1
         seqs.append(seq)
     counter[0] = max([counter[0]] + seqs)
+    video_sent[0] = max(video_sent[0], seqs[1])
     out = b""
     for (hid, itag, data), seq in zip(
             ((1, 149, "audio:%s:%d" % (xtags[0], seqs[0])),
@@ -187,52 +188,60 @@ check("track 0 is no longer claimed as buffered",
       (session._active(1149), session._active(2149), session._active(146)),
       (False, True, True))
 
-# -- the box's case: video fetched ahead, then a switch to an older segment --
-session.select_track(0)
-for n in range(counter[0] + 1, counter[0] + 4):
-    session.segment(146, n)            # ISA's video thread runs ahead
-# Where ISA resumes the new track: older than where the session has got
-# to, as on the box (resumed at 118065, session past it).
-behind = min(session.position // 5000 - 2, max(session.segments[146]) - 3)
+# -- the box's case: a switch to the segment ISA is playing ----------------
+# FOX plays; ISA reads video three segments past the audio; the switch to a
+# new track resumes on the segment being played, which is more than two
+# behind the newest video sent, so the server will not send it for the new
+# track. The track that was playing holds it and stands in for it.
 import time as _time
+session.select_track(0)
+playing = counter[0] + 1
+for n in range(playing, playing + 3):
+    session.segment(1149, n)           # FOX's audio, as ISA plays it
+    session.segment(146, n)
+for n in range(playing + 3, playing + 6):
+    session.segment(146, n)            # ISA's video thread runs ahead
+behind = playing + 2                   # where ISA resumes the new track
 started = _time.time()
 try:
     got = session.segment(3149, behind)
 except sabr_session.SabrError as exc:
     got = "error: %s" % exc
-check("a switched track is fetched from the segment ISA asks for",
+check("a switch the server will not go back for is served from the track that was playing",
       (got, round(_time.time() - started) < 2),
-      (("audio:X4:%d" % behind).encode(), True))
-check("by asking the server from inside the segment before it",
+      (("audio:X2:%d" % behind).encode(), True))
+check("after asking the server from inside the segment before it",
       (behind - 1) * 5000 <= positions[-1] < behind * 5000, True)
+check("and the switched track is not credited with the stand-in",
+      behind in (session.segments.get(3149) or {}), False)
 started = _time.time()
-check("and the switched track carries on from there",
+check("and the new track is heard from the next segment",
       (session.segment(3149, behind + 1), round(_time.time() - started) < 2),
       (("audio:X4:%d" % (behind + 1)).encode(), True))
 
-# -- switching back to a track that holds older segments, and an overshoot --
+# -- switching back to a track that holds older segments --------------------
 # FOX News on a box: its audio held 2255 and 2256 from the start, ISA came
 # back to it wanting 2258, the server sent 2259 and 2260, and the claim
 # "2255..2260" then told it 2258 was already here.
-session.select_track(1)
-fox = sorted(session.segments.get(2149) or {})
-for n in range(counter[0] + 1, counter[0] + 5):
-    session.segment(146, n)            # video runs on while another track plays
-session.select_track(2)
-session.segment(3149, counter[0] + 1)
-wanted = counter[0] - 2
-overshoot[0] = 1
+for n in range(behind + 2, behind + 4):
+    session.segment(3149, n)           # now the new track plays
+    session.segment(146, n)
+for n in range(behind + 4, behind + 7):
+    session.segment(146, n)
+wanted = behind + 3
 started = _time.time()
 try:
     got = session.segment(2149, wanted)
 except sabr_session.SabrError as exc:
     got = "error: %s" % exc
-overshoot[0] = 0
-check("a track with a gap gets the segment in the gap, though the server overshoots",
-      (got, round(_time.time() - started) < 3), (("audio:X0:%d" % wanted).encode(), True))
-gappy = {fox[-1]: 0, fox[-1] + 3: 15000, fox[-1] + 4: 20000}
+check("switching back to a track with a gap is served from the one just playing",
+      (got, round(_time.time() - started) < 2), (("audio:X4:%d" % wanted).encode(), True))
+check("and that track then carries on from the server",
+      session.segment(2149, wanted + 1), ("audio:X0:%d" % (wanted + 1)).encode())
+held_now = sorted(session.held.get(2149) or {})
+body = b"".join(sabr._b(3, claim) for claim in session._buffered())
 check("a held gap is claimed as two ranges, not one",
-      sabr_session._runs(gappy), [(fox[-1], fox[-1]), (fox[-1] + 3, fox[-1] + 4)])
+      sorted(claimed(body).get("audio:X0") or ()), held_now)
 
 session.select_track(0)
 session.prime_tracks()

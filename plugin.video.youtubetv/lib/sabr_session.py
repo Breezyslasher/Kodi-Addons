@@ -29,8 +29,6 @@ from . import kodiutils, mp4, sabr
 
 # One segment's worth, for the duration a BufferedRange claims.
 SEGMENT_MS = 5000
-# How many segments a switch may step back when the server overshoots.
-SEEK_BACK_LIMIT = 3
 
 
 def _runs(seen):
@@ -181,7 +179,6 @@ class Session(object):
         # Where the next exchange asks the server to send from, when that
         # is not the session's own position: see _segment.
         self._seek = None
-        self._video_cap = None
         self.post = post
         self.info = sabr.client_info(client_id, client_version)
         self.client_name = client_name
@@ -294,19 +291,8 @@ class Session(object):
 
     # -- the conversation ------------------------------------------------
 
-    def _buffered(self, video_cap=None):
+    def _buffered(self):
         """What we hold, with the duration measured rather than assumed.
-
-        ``video_cap``: claim video only up to this sequence. The server
-        will not send audio more than two segments behind the newest video
-        claimed, whatever the player time says -- every switch logged on a
-        box fits it: ISA wanted 2170 with video claimed to 2173 and got 2171;
-        2258 against 2261, got 2259; 2415 against 2418, got 2416, and asked
-        again from earlier, nothing. ISA reads video about three segments
-        ahead of what it plays, so a switched-to track's audio is always
-        further back than that. A switch caps the video claim just past the
-        segment wanted; the server may resend a video segment or two, which
-        replaces what is held with the same bytes.
 
         One range per unbroken run of sequences. It used to be one range,
         first to last, per track -- fine while a track only ever grew at its
@@ -332,17 +318,13 @@ class Session(object):
                 continue
             if itag in self._audio_itags and self.track_entries:
                 continue    # a real audio itag never holds anything here
-            runs = _runs(seen)
-            if video_cap is not None and self.track_of(itag) is None:
-                runs = [(first, min(last, video_cap)) for first, last in runs
-                        if first <= video_cap]
-            for first, last in runs:
+            for first, last in _runs(seen):
                 claims.append(sabr.buffered_range(
                     entry, seen[first], seen[last] - seen[first]
                     + _spacing(seen), first, last))
         return claims
 
-    def fetch(self, ready=None, seek=None, video_cap=None):
+    def fetch(self, ready=None, seek=None):
         """One exchange, one at a time. Returns the sequences that completed.
 
         ``ready`` is asked again once the lock is held. A request that queued
@@ -354,7 +336,6 @@ class Session(object):
             if ready is not None and ready():
                 return []
             self._seek = seek
-            self._video_cap = video_cap
             return self._fetch()
 
     def _fetch(self):
@@ -363,13 +344,13 @@ class Session(object):
     def _exchange(self):
         self._exchange_track = self.track
         position = self.position if self._seek is None else self._seek
-        video_cap, self._seek, self._video_cap = self._video_cap, None, None
+        self._seek = None
         body = sabr.build_request(
             self.config, audio=self.audio, video=self.video,
             player_time_ms=position,
             max_height=self.wanted_height,
             target_height=self.target_height,
-            buffered=self._buffered(video_cap),
+            buffered=self._buffered(),
             context=sabr.streamer_context(info=self.info,
                                           po_token=self.po_token,
                                           echo=self.echo),
@@ -580,15 +561,20 @@ class Session(object):
 
     def _segment(self, itag, sequence):
         number = self.track_of(itag)
-        back = 0
         for attempt in range(PUMP_LIMIT):
             held = self.segments.get(itag) or {}
             if sequence in held:
-                return held[sequence]
+                return self._served(number, held[sequence])
             if number is not None:
                 # ISA asks for the track Kodi's audio menu is on. A request
                 # for another track's audio is the switch.
                 self.select_track(number)
+                if any(s > sequence for s in held):
+                    # The server has moved this track past the segment, and
+                    # will not go back for it (see _stand_in).
+                    stand_in = self._stand_in(itag, sequence)
+                    if stand_in is not None:
+                        return stand_in
             if held and sequence < min(held) and number is None:
                 # Older than anything the session has seen. The window moved
                 # on and this cannot be served; saying so beats an empty body
@@ -596,34 +582,19 @@ class Session(object):
                 raise SabrError("segment %d of %d is behind the session"
                                 % (sequence, itag))
             # Another track's audio starts where ISA asks for it, not where
-            # the session has got to. Switching on a box: ISA resumed ESPN2
-            # at 118065, the video was already fetched to 118068, the server
-            # sent ESPN2 from the session's position -- 118066 on -- and
-            # 118065 never came; ISA waited 20 s twice and the picture
-            # starved. Live tracks share their numbering, so the start time
-            # of the same sequence in any track held is where to ask from.
-            #
-            # And the server can still overshoot: switching back to FOX News,
-            # asked from inside 2257 for 2258, it sent 2259 and 2260. Once the
-            # track holds segments past the one wanted, each further ask
-            # starts one segment earlier -- the claims (see _buffered) keep
-            # what is already here from being sent again.
+            # the session has got to: the first ask after a switch carries a
+            # player time inside the segment before the one wanted, because
+            # the server sends from the segment after the one a player time
+            # falls in. That brings it when the server has not yet sent
+            # video more than two segments past it -- at the start of a
+            # play; otherwise the stand-in above covers the one segment.
             seek = self._start_of(sequence) if number is not None else None
-            if seek is not None:
-                past = [s for s in held if s > sequence]
-                if past:
-                    back = min(back + 1, SEEK_BACK_LIMIT)
-                seek = max(0, seek - back * SEGMENT_MS)
-                if not attempt or past:
-                    kodiutils.log("sabr session: track %d needs %d; asking "
-                                  "from %d ms%s"
-                                  % (number, sequence, seek,
-                                     " (holds %s)" % _describe(held)
-                                     if past else ""))
+            if seek is not None and not attempt:
+                kodiutils.log("sabr session: track %d needs %d; asking from "
+                              "%d ms" % (number, sequence, seek))
             got = self.fetch(
                 ready=lambda: sequence in (self.segments.get(itag) or {}),
-                seek=seek,
-                video_cap=sequence + 1 if seek is not None else None)
+                seek=seek)
             if seek is not None:
                 came = sorted(s for i, s in got or () if i == itag)
                 if came and sequence not in came:
@@ -631,16 +602,65 @@ class Session(object):
                                   % (sequence, itag, came))
             held = self.segments.get(itag) or {}
             if sequence in held:
-                return held[sequence]
+                return self._served(number, held[sequence])
             if not got and attempt:
                 # Nothing came back: the live edge has not produced it yet.
                 time.sleep(1)
+        if number is not None:
+            stand_in = self._stand_in(itag, sequence)
+            if stand_in is not None:
+                return stand_in
         # What the session actually holds, so a stall says whether the
         # segment never arrived or was never asked for correctly.
         kodiutils.log("sabr session: gave up waiting for %d of %d; holds %s"
                       % (sequence, itag,
                          _describe(self.segments.get(itag) or {})))
         return b""
+
+    def _served(self, number, data):
+        if number is not None:
+            self._last_served_track = number
+        return data
+
+    def _stand_in(self, itag, sequence):
+        """The same segment of another track, for the one segment a switch
+        cannot get from the server; None when no track holds it.
+
+        Every switch logged on a box fits one rule: the server sends a
+        track's audio no further back than two segments behind the newest
+        video it has sent, whatever the player time and whatever the
+        request claims -- wanted 2170, 2258, 2415, 2463 with video sent to
+        2173, 2261, 2418, 2466; first audio sent 2171, 2259, 2416, 2464;
+        and asked again from earlier, nothing at all, for twenty seconds,
+        until ISA gave up and the picture froze. ISA keeps video about
+        three segments ahead of what it plays, so the segment it resumes a
+        new track on is the one the server will not send.
+
+        Every track of a title shares the key, the initialisation and the
+        timeline -- the same sequence starts at the same time in each -- so
+        the track that was playing, which holds that segment, can stand in
+        for it. The switch is heard one segment later; the picture never
+        stops."""
+        real = itag % self.TRACK_BASE
+        candidates = [self.virtual(n, real)
+                      for n in range(len(self.track_entries))]
+        last = getattr(self, "_last_served_track", None)
+        if last is not None:
+            preferred = self.virtual(last, real)
+            candidates.sort(key=lambda candidate: candidate != preferred)
+        for candidate in candidates:
+            if candidate == itag:
+                continue
+            data = (self.segments.get(candidate) or {}).get(sequence)
+            if data is not None:
+                kodiutils.log("sabr session: the server will not go back for "
+                              "%d of %d; serving %s's (%d) for that one "
+                              "segment -- the switch is heard from %d"
+                              % (sequence, itag, self.track_labels.get(
+                                  self.track_of(candidate), "another track"),
+                                 candidate, sequence + 1))
+                return data
+        return None
 
     def prime(self, minimum=2):
         """Fetch until every track holds `minimum` segments, or give up.
