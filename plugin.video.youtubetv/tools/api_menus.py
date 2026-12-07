@@ -376,37 +376,46 @@ def resume_section(client, epg):
         pages.append(client.continuation(token))
         token = epg.page_continuation(pages[-1])
     found = 0
+    names = collections.Counter()
     for node, _path in (pair for page in pages for pair in _walk(page)):
         title = ""
-        for key in ("primaryText", "title"):
+        for key in ("primaryText", "title", "headerText"):
             if key in node and isinstance(node.get(key), (dict, str)):
                 title = _text(node[key]).strip()
                 if title:
                     break
+        if title and any(k in node for k in ("contents", "items", "content")):
+            names[title.lower() if title.lower() in (
+                "resume watching", "top picks for you") else "(other)"] += 1
         if title.lower() != "resume watching":
             continue
-        for key in ("contents", "items", "content"):
-            if isinstance(node.get(key), list) and node[key]:
-                tile = node[key][0]
-                print("   tile keys:")
-                for line in _key_tree(tile):
-                    print("     " + line)
-                labels = []
-                for label, command, inner in _labelled(tile):
-                    labels.append("%s -> %s [%s]" % (
-                        mask(label, [_text(tile.get(k)) for k in _TEXT_KEYS
-                                     if isinstance(tile, dict) and k in tile]
-                             + [_text(v) for _n, _p in _walk(tile)
-                                for k2, v in _n.items()
-                                if k2 in ("title", "primaryText")]),
-                        command, ", ".join(inner)))
-                print("   commands in it:")
-                for line in dict.fromkeys(labels):
-                    print("     " + line)
-                found += 1
+        tile = None
+        for inner, ipath in _walk(node):
+            for key in ("contents", "items"):
+                value = inner.get(key)
+                if isinstance(value, list) and value and isinstance(
+                        value[0], dict):
+                    tile = value[0]
+                    break
+            if tile is not None:
                 break
-        if found:
-            break
+        if tile is None:
+            print("   the row has no list of tiles; its keys: %s"
+                  % ", ".join(sorted(node)))
+            continue
+        print("   tile keys:")
+        for line in _key_tree(tile):
+            print("     " + line)
+        titles = [_text(v) for _n, _p in _walk(tile)
+                  for k2, v in _n.items() if k2 in _TEXT_KEYS]
+        print("   commands in it:")
+        for line in dict.fromkeys("%s -> %s [%s]" % (
+                mask(label, titles), command, ", ".join(inner))
+                for label, command, inner in _labelled(tile)):
+            print("     " + line)
+        found += 1
+        break
+    print("   rows seen: %s" % dict(names))
     if not found:
         print("   no Resume watching row on Home")
 
