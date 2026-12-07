@@ -179,24 +179,32 @@ def _find_all(node, name):
                 yield found
 
 
-def _shape(node, indent, key="", depth=0):
+_PUBLIC_NAMES = re.compile(r"^(?:displayName|name|title|label|channelName|"
+                           r"stationName|callSign|text|simpleText|"
+                           r"accessibilityLabel)$")
+
+
+def _shape(node, indent, key="", depth=0, public_names=False):
     pad = " " * indent * depth
     if depth > 7:
         return [pad + "%s ..." % key]
     if isinstance(node, dict):
         lines = [pad + ("%s {" % key if key else "{")]
         for name, value in node.items():
-            lines.extend(_shape(value, indent, name, depth + 1))
+            lines.extend(_shape(value, indent, name, depth + 1, public_names))
         return lines + [pad + "}"]
     if isinstance(node, list):
         if not node:
             return [pad + "%s []" % key]
         lines = [pad + "%s [%d x" % (key, len(node))]
-        lines.extend(_shape(node[0], indent, "", depth + 1))
+        for value in (node if public_names else node[:1]):
+            lines.extend(_shape(value, indent, "", depth + 1, public_names))
         return lines + [pad + "]"]
     if isinstance(node, bool) or isinstance(node, (int, float)):
         return [pad + "%s = %r" % (key, node)]
     if isinstance(node, str):
+        if public_names and _PUBLIC_NAMES.match(key or "") and len(node) <= 60:
+            return [pad + "%s = %r" % (key, node)]
         if _PRIVATE_KEY.search(key or ""):
             return [pad + "%s = str(%d)" % (key, len(node))]
         if _ENUM.match(node) or (key in _SAFE_STRINGS and len(node) <= 12):
@@ -310,6 +318,12 @@ def multiview_survey(client):
                      _xtags(f.get("xtags")),
                      ", ".join("%s=%r" % (k, v) for k, v in sorted(track.items())
                                if not _PRIVATE_KEY.search(k) or k == "id")))
+        composite = (response.get("playerConfig") or {}).get("compositeVideoConfig")
+        if composite and number == 1:
+            # Station names and labels are public; ids stay hidden.
+            print("      compositeVideoConfig:")
+            for line in _shape(composite, 2, public_names=True):
+                print("        " + line)
         found = collections.Counter()
         hunt_multi(response, "", found)
         for (path, kind), count in sorted(found.items()):
