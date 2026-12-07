@@ -260,6 +260,84 @@ def _fetch_formats(client, track):
                  head, cues))
 
 
+def _xtags(value):
+    """The tags inside a format's xtags: base64 protobuf of key/value pairs
+    (acont=primary and the like), or the plain string if it is not that."""
+    import base64
+    if not isinstance(value, str) or not value:
+        return "-"
+    try:
+        raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    except Exception:  # noqa: BLE001
+        return "plain:" + value[:40]
+    words = re.findall(rb"[ -~]{2,}", raw)
+    return "|".join(w.decode("ascii") for w in words)[:80] or "bytes(%d)" % len(raw)
+
+
+def multiview_survey(client):
+    """Multiview: the audio renditions a mosaic carries, one line each."""
+    print("\n== multiview: audio renditions per title")
+    titles = []
+    for label, response in RESPONSES:
+        if not label.startswith("home") or not response:
+            continue
+        for section in epg.page_shelves(response):
+            if "multiview" not in (section.title or "").lower():
+                continue
+            for item in section.items:
+                if item.video_id and item.video_id not in titles:
+                    titles.append(item.video_id)
+    if not titles:
+        print("   no multiview row on Home")
+        return
+    for number, video_id in enumerate(titles[:6], 1):
+        try:
+            response = client.player(video_id, api.new_cpn())
+        except Exception as exc:  # noqa: BLE001
+            print("   multiview %d: %s" % (number, type(exc).__name__))
+            continue
+        formats = (response.get("streamingData") or {}).get("adaptiveFormats") or []
+        audio = [f for f in formats if "audio/" in (f.get("mimeType") or "")]
+        video = [f for f in formats if "video/" in (f.get("mimeType") or "")]
+        live = (response.get("videoDetails") or {}).get("isLive")
+        print("   multiview %d: live=%s, %d video, %d audio rendition(s)"
+              % (number, live, len(video), len(audio)))
+        for f in audio:
+            track = f.get("audioTrack") or {}
+            print("      itag %-4s %-34s %-22s xtags[%s] audioTrack{%s}"
+                  % (f.get("itag"), (f.get("mimeType") or "")[:34],
+                     f.get("audioQuality") or "",
+                     _xtags(f.get("xtags")),
+                     ", ".join("%s=%r" % (k, v) for k, v in sorted(track.items())
+                               if not _PRIVATE_KEY.search(k) or k == "id")))
+        found = collections.Counter()
+        hunt_multi(response, "", found)
+        for (path, kind), count in sorted(found.items()):
+            print("      key %-80s %s x%d" % (path[-80:], kind, count))
+
+
+_MULTI = re.compile(r"multi|mosaic|audiotrack|tile|layout|quad", re.I)
+
+
+def hunt_multi(node, path, found):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            here = "%s.%s" % (path, key) if path else key
+            if _MULTI.search(key) and not key.startswith("adaptiveFormats"):
+                kind = type(value).__name__
+                if isinstance(value, (list, dict)):
+                    kind = "%s of %d" % (kind, len(value))
+                elif isinstance(value, (bool, int, float)):
+                    kind = "%s %r" % (kind, value)
+                elif isinstance(value, str) and _ENUM.match(value):
+                    kind = "str %s" % value
+                found[(here, kind)] += 1
+            hunt_multi(value, here, found)
+    elif isinstance(node, list):
+        for value in node:
+            hunt_multi(value, path + "[]", found)
+
+
 def caption_survey(client, stations):
     """Many titles: which carry captions, and in what shape."""
     print("\n== captions across titles (language/kind/trackName; no text)")
@@ -503,6 +581,7 @@ def main():
         survey("next (%s; not used by the add-on)" % label,
                lambda video_id=video_id: client.call("next", {"videoId": video_id}))
 
+    multiview_survey(client)
     caption_survey(client, stations)
 
     print("\n== marker hunt: keys named like a marker, on every page")
