@@ -57,6 +57,9 @@ _MARKERISH = re.compile(r"marker|chapter|intro|credit|recap|skip|segment|"
                         r"cue|endscreen|keyplay|highlight|timeline|heatmap",
                         re.I)
 _ENUM = re.compile(r"^[A-Z][A-Z0-9_]{1,40}$")
+# Keys whose value is never printed, whatever it looks like: an id in
+# capitals would otherwise pass for an enum.
+_PRIVATE_KEY = re.compile(r"id$|ids$|token|params|url|key$|cpn|signature", re.I)
 
 
 def hunt(node, path, found):
@@ -68,7 +71,8 @@ def hunt(node, path, found):
             here = "%s.%s" % (path, key) if path else key
             if _MARKERISH.search(key):
                 kind = type(value).__name__
-                if isinstance(value, str) and _ENUM.match(value):
+                if (isinstance(value, str) and _ENUM.match(value)
+                        and not _PRIVATE_KEY.search(key)):
                     kind = "str %s" % value
                 elif isinstance(value, (list, dict)):
                     kind = "%s of %d" % (kind, len(value))
@@ -119,6 +123,54 @@ def survey(label, fetch):
             print("   %-4s %-9s %-58s x%d" % ("NEW" if new else "", kind,
                                              name, count))
     return response
+
+
+_SHAPES = ("unpluggedEndScreenRenderer", "playerOverlayAutoplayRenderer",
+           "autonavEndpointRenderer", "playerCaptionsTracklistRenderer",
+           "playbackStartConfig")
+_SAFE_STRINGS = ("languageCode", "kind", "vssId")
+
+
+def _find_all(node, name):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == name:
+                yield value
+            else:
+                for found in _find_all(value, name):
+                    yield found
+    elif isinstance(node, list):
+        for value in node:
+            for found in _find_all(value, name):
+                yield found
+
+
+def _shape(node, indent, key="", depth=0):
+    pad = " " * indent * depth
+    if depth > 7:
+        return [pad + "%s ..." % key]
+    if isinstance(node, dict):
+        lines = [pad + ("%s {" % key if key else "{")]
+        for name, value in node.items():
+            lines.extend(_shape(value, indent, name, depth + 1))
+        return lines + [pad + "}"]
+    if isinstance(node, list):
+        if not node:
+            return [pad + "%s []" % key]
+        lines = [pad + "%s [%d x" % (key, len(node))]
+        lines.extend(_shape(node[0], indent, "", depth + 1))
+        return lines + [pad + "]"]
+    if isinstance(node, bool) or isinstance(node, (int, float)):
+        return [pad + "%s = %r" % (key, node)]
+    if isinstance(node, str):
+        if _PRIVATE_KEY.search(key or ""):
+            return [pad + "%s = str(%d)" % (key, len(node))]
+        if _ENUM.match(node) or (key in _SAFE_STRINGS and len(node) <= 12):
+            return [pad + "%s = %r" % (key, node)]
+        if node.isdigit() and len(node) <= 13:
+            return [pad + "%s = %s (a number as a string)" % (key, node)]
+        return [pad + "%s = str(%d)" % (key, len(node))]
+    return [pad + "%s = %s" % (key, type(node).__name__)]
 
 
 def _first(items, test):
@@ -257,6 +309,21 @@ def main():
             print("   %-34s %-72s %-22s x%d" % (label[:34], path[-72:], kind, count))
     if not any_found:
         print("   none on any page")
+
+    # The insides of what could say where the credits are, or what captions
+    # there are: key names, numbers and booleans. Strings only as a length,
+    # except an ALL_CAPS enum and a caption track's language code and kind.
+    print("\n== shapes: what could mark the credits, and the caption tracks")
+    shown = set()
+    for label, response in RESPONSES:
+        for name in _SHAPES:
+            for node in _find_all(response, name):
+                if (name, label) in shown:
+                    continue
+                shown.add((name, label))
+                print("   %s on %s:" % (name, label))
+                for line in _shape(node, 2):
+                    print("     " + line)
 
     print("\n== NEW across every page: in the answers, nowhere in the add-on")
     for kind in ("renderer", "command"):
