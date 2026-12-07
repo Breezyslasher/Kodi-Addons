@@ -347,6 +347,64 @@ def composite_section(client, epg):
         print("   inside it: %s (x%d)" % (keys, count))
 
 
+def _key_tree(node, depth=0, limit=7, out=None, prefix=""):
+    """Key names only, nested, lists collapsed to their first element."""
+    out = [] if out is None else out
+    if depth > limit or len(out) > 160:
+        return out
+    if isinstance(node, dict):
+        for key, value in node.items():
+            kind = ("{}" if isinstance(value, dict) else
+                    "[%d]" % len(value) if isinstance(value, list) else
+                    type(value).__name__)
+            out.append("%s%s %s" % ("  " * depth, key, kind))
+            child = value[0] if isinstance(value, list) and value else value
+            if isinstance(child, (dict, list)):
+                _key_tree(child, depth + 1, limit, out)
+    elif isinstance(node, list) and node:
+        _key_tree(node[0], depth, limit, out)
+    return out
+
+
+def resume_section(client, epg):
+    print("\n== a Resume watching tile, as keys")
+    home = client.home()
+    found = 0
+    for node, _path in _walk(home):
+        title = ""
+        for key in ("primaryText", "title"):
+            if key in node and isinstance(node.get(key), (dict, str)):
+                title = _text(node[key]).strip()
+                if title:
+                    break
+        if title.lower() != "resume watching":
+            continue
+        for key in ("contents", "items", "content"):
+            if isinstance(node.get(key), list) and node[key]:
+                tile = node[key][0]
+                print("   tile keys:")
+                for line in _key_tree(tile):
+                    print("     " + line)
+                labels = []
+                for label, command, inner in _labelled(tile):
+                    labels.append("%s -> %s [%s]" % (
+                        mask(label, [_text(tile.get(k)) for k in _TEXT_KEYS
+                                     if isinstance(tile, dict) and k in tile]
+                             + [_text(v) for _n, _p in _walk(tile)
+                                for k2, v in _n.items()
+                                if k2 in ("title", "primaryText")]),
+                        command, ", ".join(inner)))
+                print("   commands in it:")
+                for line in dict.fromkeys(labels):
+                    print("     " + line)
+                found += 1
+                break
+        if found:
+            break
+    if not found:
+        print("   no Resume watching row on Home")
+
+
 def main():
     blob = os.environ.get("YOUTUBETV_OAUTH", "")
     if not blob:
@@ -356,8 +414,7 @@ def main():
     from smoke_test import epg
     smoke_test.sign_in(blob)
     client = smoke_test.STATE["client"]
-    for section in (follow_section, sidesheet_section,
-                    composite_section):
+    for section in (resume_section,):
         try:
             section(client, epg)
         except Exception as exc:  # noqa: BLE001
