@@ -238,7 +238,9 @@ def main():
     other = handler()
     if other:
         log("Handing the lyrics to %s" % other)
-        return xbmc.executebuiltin("RunScript(%s)" % other)
+        # ",auto" when the service opened it: the add-on stays quiet (no
+        # empty view) when its item has no lyrics.
+        return xbmc.executebuiltin("RunScript(%s%s)" % (other, ",auto" if "auto" in sys.argv[1:] else ""))
     lines = current_lines()
     if not lines:
         if "auto" in sys.argv[1:]:
