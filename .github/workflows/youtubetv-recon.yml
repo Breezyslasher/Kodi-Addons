@@ -1,0 +1,49 @@
+name: YouTube TV recon
+
+# plugin.video.youtubetv development helper.
+#
+#   survey -- signs in with the owner's account (the YOUTUBETV_OAUTH secret,
+#             given to this job only), asks for every page the add-on asks
+#             for plus `next` and `suggest`, and lists the renderers,
+#             endpoints and commands in each answer, marking the ones the
+#             add-on's code never mentions. Research: it never fails the job.
+#
+# The repository is public and so is this log. The survey prints names --
+# renderer and command types, response keys, counts, HTTP statuses -- and
+# never a title, an id, a url or a token. The secret is masked on top of
+# that (tools/smoke_test.py prints ::add-mask:: to stderr before using it).
+#
+# Runs on any push that changes the survey, from any branch, and by hand.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/youtubetv-recon.yml'
+      - 'plugin.video.youtubetv/tools/api_survey.py'
+
+concurrency:
+  group: youtubetv-recon-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  survey:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Install requests
+        run: python3 -m pip install --quiet requests
+      - name: API survey (research; never fails the job)
+        env:
+          YOUTUBETV_OAUTH: ${{ secrets.YOUTUBETV_OAUTH }}
+        run: |
+          python3 plugin.video.youtubetv/tools/api_survey.py \
+            | tee survey.txt || true
+          sed -i '/::add-mask::/d' survey.txt
+          { echo '### YouTube TV API survey'; echo '```'
+            cat survey.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""What YouTube TV answers with that plugin.video.youtubetv does not read.
+
+Signs in the way tools/smoke_test.py does (the YOUTUBETV_OAUTH secret), asks
+for every page the add-on asks for -- and two it never asks for, ``next`` and
+``suggest`` -- and, for each, lists the renderers, endpoints and commands in
+the answer. Anything whose name appears nowhere in the add-on's own code is
+marked NEW: something the service offers that nothing here reads. That is a
+list of candidates, not a verdict -- a renderer can be skipped on purpose --
+but it is a list made from what the service actually sent, not from memory.
+
+**Public output.** This runs on GitHub's runners and the repository is
+public, so its log is too. It prints *names* -- renderer and command types,
+response keys, counts, HTTP statuses -- and never a title, an id, a url, a
+token or anything else that belongs to the account.
+
+    YOUTUBETV_OAUTH='{"client_id":...}' python3 plugin.video.youtubetv/tools/api_survey.py
+"""
+
+import collections
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ADDON = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+
+import smoke_test  # noqa: E402  (sets up the Kodi stubs and the profile)
+from smoke_test import api, epg  # noqa: E402
+
+_RENDERER = re.compile(r"Renderer$")
+_COMMAND = re.compile(r"(?:Endpoint|Command|Action)$")
+
+
+def _addon_source():
+    """Every word in the add-on's own code, to tell read from unread."""
+    text = []
+    for root, _dirs, names in os.walk(ADDON):
+        if "/vendor" in root or "/tools" in root or "/docs" in root:
+            continue
+        for name in names:
+            if name.endswith((".py", ".xml")):
+                with open(os.path.join(root, name), encoding="utf-8") as handle:
+                    text.append(handle.read())
+    return set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", "\n".join(text)))
+
+
+KNOWN = _addon_source()
+TOTALS = {"renderer": collections.Counter(), "command": collections.Counter()}
+WHERE = collections.defaultdict(set)
+
+
+def walk(node, renderers, commands, keys=None, depth=0):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if _RENDERER.search(key):
+                renderers[key] += 1
+            elif _COMMAND.search(key):
+                commands[key] += 1
+            if keys is not None and depth == 0:
+                keys.append(key)
+            walk(value, renderers, commands, None, depth + 1)
+    elif isinstance(node, list):
+        for value in node:
+            walk(value, renderers, commands, None, depth + 1)
+
+
+def survey(label, fetch):
+    """One page: what came back, by name only."""
+    try:
+        response = fetch()
+    except Exception as exc:  # noqa: BLE001
+        status = getattr(exc, "status", "") or ""
+        print("\n== %s: %s %s" % (label, type(exc).__name__,
+                                  re.sub(r"https?://\S+", "<url>", str(exc))[:160]
+                                  if not status else status))
+        return None
+    renderers, commands, keys = collections.Counter(), collections.Counter(), []
+    walk(response, renderers, commands, keys)
+    print("\n== %s: top-level keys %s" % (label, ", ".join(sorted(keys))))
+    for kind, counter in (("renderer", renderers), ("command", commands)):
+        for name, count in sorted(counter.items(), key=lambda i: (-i[1], i[0])):
+            new = name not in KNOWN
+            TOTALS[kind][name] += count
+            if new:
+                WHERE[name].add(label)
+            print("   %-4s %-9s %-58s x%d" % ("NEW" if new else "", kind,
+                                             name, count))
+    return response
+
+
+def _first(items, test):
+    for item in items:
+        if test(item):
+            return item
+    return None
+
+
+def main():
+    blob = os.environ.get("YOUTUBETV_OAUTH", "")
+    if not blob:
+        print("YOUTUBETV_OAUTH not set; nothing to survey")
+        return 0
+    smoke_test.sign_in(blob)
+    client = smoke_test.STATE["client"]
+
+    guide = survey("guide (epg)", lambda: client.epg(hours=2))
+    stations = epg.parse_epg(guide) if guide else []
+
+    home = survey("home", client.home)
+    token = epg.page_continuation(home) if home else None
+    for page in range(2, 4):
+        if not token:
+            break
+        nxt = survey("home page %d" % page,
+                     lambda token=token: client.continuation(token))
+        token = epg.page_continuation(nxt) if nxt else None
+
+    survey("library", client.library)
+    networks = survey("networks", client.networks)
+    for name in sorted(n for n in dir(api) if n.isupper()):
+        value = getattr(api, name)
+        if (isinstance(value, str) and value.startswith("FEunplugged_")
+                and value not in (api.EPG_BROWSE_ID,)
+                and "library" not in value):
+            survey("browse %s" % name, lambda value=value: client.browse(value))
+
+    # One of each kind of page a listed item leads to.
+    items = []
+    for response in (home, networks):
+        if response:
+            items.extend(epg.parse_items(response))
+    shows = [a.show_id for s in stations for a in s.airings if a.show_id]
+    if shows:
+        survey("a show page (from the guide)",
+               lambda: client.browse(shows[0]))
+    seen_kinds = set()
+    for item in items:
+        kind = "playable" if item.video_id else ("page" if item.browse_id else "")
+        if not item.browse_id or (kind, bool(item.params)) in seen_kinds:
+            continue
+        seen_kinds.add((kind, bool(item.params)))
+        survey("an item's page (%s%s)" % (kind, ", with params" if item.params else ""),
+               lambda item=item: client.browse(item.browse_id, item.params or None))
+        if len(seen_kinds) >= 3:
+            break
+
+    survey("search", lambda: client.search("news"))
+    survey("suggest (not used by the add-on)", lambda: client.suggest("new"))
+
+    live = _first([(s, a) for s in stations for a in s.airings],
+                  lambda pair: pair[1].video_id and pair[1].on_air)
+    vod = _first(items, lambda item: item.video_id)
+    for label, video_id in (("live", live[1].video_id if live else ""),
+                            ("on demand", vod.video_id if vod else "")):
+        if not video_id:
+            print("\n== player (%s): nothing to ask for" % label)
+            continue
+        response = survey("player (%s)" % label,
+                          lambda video_id=video_id: client.player(video_id, api.new_cpn()))
+        if response:
+            for key in ("streamingData", "playerConfig", "captions",
+                        "storyboards", "microformat", "playbackTracking"):
+                part = response.get(key)
+                if isinstance(part, dict):
+                    print("   %-14s keys: %s" % (key, ", ".join(sorted(part))))
+        survey("next (%s; not used by the add-on)" % label,
+               lambda video_id=video_id: client.call("next", {"videoId": video_id}))
+
+    print("\n== NEW across every page: in the answers, nowhere in the add-on")
+    for kind in ("renderer", "command"):
+        for name, count in TOTALS[kind].most_common():
+            if name in WHERE:
+                print("   %-9s %-58s x%-4d on: %s"
+                      % (kind, name, count, "; ".join(sorted(WHERE[name]))))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
