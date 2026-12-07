@@ -3817,6 +3817,23 @@ YouTube's own chapter and marker shapes (`decoratedPlayerBarRenderer`,
 `markersMap`, `macroMarkersListRenderer`, `chapterRenderer`) appear in no
 answer at all.
 
+**Checked wider the same day**: `player` and `next` for twelve films and one
+more episode (eleven other episodes were refused from GitHub's runners with
+NotPlayable), with a wider net -- outro, ending, end card, autoplay,
+countdown, up next, next episode, binge, and every key ending in Ms, Millis,
+Seconds or Secs with its number. Twelve of twelve films and the episode
+answered alike, and every timing in them is something else:
+
+| Key | What it is |
+| --- | --- |
+| `adPlacements[].adPlacementRenderer.config.adPlacementConfig.adTimeOffset.offsetStartMilliseconds` / `offsetEndMilliseconds` | **ad breaks**, e.g. 676000..1180639 -- real positions in the title, but of ads |
+| `playerOverlayAutoplayRenderer.countDownSecs` | 10, the up-next countdown's length; nothing says where in the title it starts |
+| `unpluggedEndScreenRenderer` | `trackingParams` and `referenceTabIdentifier`, on every title |
+| `playbackStartConfig.startSeconds`, `startPosition.streamTimeMillis` | 0 |
+| `videoDetails.lengthSeconds`, `adaptiveFormats[].approxDurationMs` | the title's length |
+| `unpluggedGridVideoRenderer.startTimeSeconds` / `endTimeSeconds` | airing times of other titles listed on the watch page |
+| `heartbeatParams.intervalMilliseconds`, readahead and flush intervals | player housekeeping |
+
 Not reached: a DVR recording as such. The Library's filter tabs list shows,
 not playable items. An episode reached from a show's page is the same kind of
 item and had none. If YouTube TV starts sending markers, the survey's marker
