@@ -247,12 +247,22 @@ def check_home():
 
 
 def check_library():
-    rows, filters = epg.parse_library(STATE["client"].library())
-    if not rows:
-        raise AssertionError("the Library parsed to no rows")
-    return "%d row(s), %d filter(s): %s" % (
-        len(rows), len(filters or []),
-        ", ".join(getattr(r, "title", "?") for r in rows[:4]))
+    """Read the way default._library_sections reads it: curated rows or the
+    filter grid, and when the TV client sends neither -- which it does on a
+    real account -- named rows found by shape. The first version of this
+    check asked for curated rows alone and failed a Library the add-on
+    lists perfectly well."""
+    page = STATE["client"].library()
+    rows, filters = epg.parse_library(page)
+    how = "rows and filters"
+    if not rows and not filters:
+        rows, how = epg.any_rows(page), "by shape (no known container)"
+    if not rows and not filters:
+        raise AssertionError("the Library parsed to nothing: %s"
+                             % epg.describe(page)[:200])
+    return "%d row(s), %d filter(s), %s: %s" % (
+        len(rows), len(filters or []), how,
+        ", ".join("%s (%d)" % (r.title, len(r.items)) for r in rows[:4]))
 
 
 def check_search():
