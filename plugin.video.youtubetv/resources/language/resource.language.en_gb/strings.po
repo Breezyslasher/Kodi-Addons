@@ -294,3 +294,18 @@ msgctxt "#30098"
 msgid "When an episode opened from a season list plays to the end, play the next one. With Up Next installed, its pop-up offers it; without, a ten-second countdown does, and Cancel or Stop prevents it. Live TV and films are never followed."
 msgstr ""
 
+msgctxt "#30099"
+msgid "Clear watch history"
+msgstr ""
+
+msgctxt "#30100"
+msgid "What YouTube TV's own Settings > Privacy > Clear watch history does: removes what you have watched from YouTube TV, which empties Resume watching and resets what it recommends. Asks first; cannot be undone."
+msgstr ""
+
+msgctxt "#30101"
+msgid "Clear search history"
+msgstr ""
+
+msgctxt "#30102"
+msgid "What YouTube TV's own Settings > Privacy > Clear search history does: forgets what you have searched for. Asks first; cannot be undone."
+msgstr ""

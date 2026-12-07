@@ -4244,6 +4244,40 @@ minutes before the video started: the context file outlives its play, and a
 film from another addon ending must not be followed by the last episode's
 queue. Live, films, and listings without episode numbers have no queue.
 
+## YouTube TV's own app: www.youtube.com/tv/upg
+
+The survey's "TV app" (www.youtube.com/tv as a Cobalt TV, the `kabuki`
+bundles) is regular YouTube's living-room app: fetched whole -- 2,321
+modules, 69 MB -- it names 65 endpoints and none of YouTube TV's commands.
+YouTube TV's living-room app is a different one, at
+**www.youtube.com/tv/upg**, bundles `ytvlr` (1,116 modules, 23 MB, all
+public: the module list is in the base bundle's
+`_ModuleManager_initialize`, and `m=a,b,c` fetches any of them). It maps
+every command to its endpoint in one table (`_.Au` prefixes
+`/youtubei/v1`, with `/watch_next` -> `next` and `/search/get_suggestions`
+-> `suggest`), read 2026-12-07:
+
+| Command | Endpoint | Body |
+| --- | --- | --- |
+| `startDvrEndpoint` / `stopDvrEndpoint` | `start_dvr` / `stop_dvr` | `startDvrParams` / `stopDvrParams` (what the add-on sends) |
+| `unpluggedBellFollowEndpoint` | `bell_follow` | `bellFollowParams` |
+| `unpluggedGetSidesheetCommand` | `sidesheet` | `requestType`, `params`, `sidesheetId` |
+| spoiler mode | `spoiler_mode` | `spoilerModeParams` |
+| `UNPLUGGED_PRIVACY_CLEAR_WATCH_HISTORY` | `history/clear_watch_history` | `{}` |
+| `UNPLUGGED_PRIVACY_CLEAR_SEARCH_HISTORY` | `history/clear_search_history` | `{}` |
+| any other setting | `account/set_setting` | `settingItemId`, `newValue` |
+| tenX (key plays) | `tenx_player` | `channelIds` |
+
+Also named: `check_client_freshness`, `end_free_preview`,
+`home_location_check_availability`, `initiate_inline_purchase`,
+`request_twofactor_location`, `get_twofactor_location`,
+`share_entitlement`, `update_conference`, and from regular YouTube
+`feedback`, `account/*`, `flow`, `get_survey`, `log_event`, `mdx/*`,
+`navigation/resolve_url`, `search`, `browse`, `ypc/*`. Not in it:
+`notification/add_upcoming_event_reminder` or anything else for reminders
+-- YouTube TV does not have them (it records instead) -- and no pause for
+watch history; its Privacy settings are the two clears.
+
 ## Remove from Resume watching: not yet
 
 The request is known: the TV app's own code posts `{"feedbackTokens":

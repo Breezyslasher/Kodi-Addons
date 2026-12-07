@@ -152,6 +152,23 @@
 						<hidden>true</hidden>
 					</control>
 				</setting>
+				<!-- YouTube TV's own Settings > Privacy has these two; its app
+				     posts an empty request to history/clear_watch_history and
+				     history/clear_search_history (ytvlr, 2026-12-07). -->
+				<setting id="clear_watch_history" type="action" label="30099" help="30100">
+					<level>0</level>
+					<data>RunPlugin(plugin://plugin.video.youtubetv/?action=clear_history&amp;what=watch)</data>
+					<control type="button" format="action">
+						<close>true</close>
+					</control>
+				</setting>
+				<setting id="clear_search_history" type="action" label="30101" help="30102">
+					<level>0</level>
+					<data>RunPlugin(plugin://plugin.video.youtubetv/?action=clear_history&amp;what=search)</data>
+					<control type="button" format="action">
+						<close>true</close>
+					</control>
+				</setting>
 				<!-- For the repository's online check, not for playback:
 				     shows the YOUTUBETV_OAUTH secret on screen. -->
 				<setting id="export_oauth" type="action" label="30091" help="30092">

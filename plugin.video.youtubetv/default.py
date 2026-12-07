@@ -2352,6 +2352,71 @@ def route_iptv(what, port):
         manager.send_epg()
 
 
+def route_multiview_pick(video_id, label=""):
+    """One channel of a multiview, full screen, as the official app's lens
+    does: the mosaic's player answer lists its channels
+    (compositeVideoConfig.sourceConfigs[].videoId), each the channel's own
+    live airing -- the id the guide plays -- so picking one plays that."""
+    client = _client()
+    if not client:
+        return
+    try:
+        response = client.player(video_id, api.new_cpn())
+    except (auth.AuthError, api.ApiError) as exc:
+        kodiutils.ok_dialog(str(exc), "Could not open the multiview")
+        return
+    sources = (((response.get("playerConfig") or {})
+                .get("compositeVideoConfig") or {}).get("sourceConfigs") or [])
+    ids = [s.get("videoId") for s in sources if s.get("videoId")]
+    if len(ids) < 2:
+        kodiutils.notify("%s is not a multiview" % (label or "This"))
+        return
+    from lib import sabr_bridge
+    names = sabr_bridge._channel_names(ids)
+    labels = [names.get(v) or "Channel %d" % (n + 1)
+              for n, v in enumerate(ids)]
+    pick = xbmcgui.Dialog().select("Watch one channel", labels)
+    if pick < 0:
+        return
+    kodiutils.log("multiview: playing %s on its own" % labels[pick])
+    xbmc.executebuiltin("PlayMedia(%s)" % url(
+        action="play", video_id=ids[pick], label=labels[pick]))
+
+
+# YouTube TV's own Settings > Privacy, as its living-room app (ytvlr) does
+# them: an empty request to the endpoint each setting names. Read off the
+# app's command table 2026-12-07 -- UNPLUGGED_PRIVACY_CLEAR_WATCH_HISTORY and
+# UNPLUGGED_PRIVACY_CLEAR_SEARCH_HISTORY, form {}.
+_CLEAR = {
+    "watch": ("history/clear_watch_history", "watch history",
+              "This removes everything you have watched from YouTube TV: "
+              "Resume watching empties and recommendations start over. "
+              "It cannot be undone."),
+    "search": ("history/clear_search_history", "search history",
+               "This forgets everything you have searched for on YouTube "
+               "TV. It cannot be undone."),
+}
+
+
+def route_clear_history(what):
+    endpoint, name, warning = _CLEAR.get(what, (None, None, None))
+    if not endpoint:
+        return
+    if not xbmcgui.Dialog().yesno("YouTube TV: clear %s?" % name, warning):
+        return
+    client = _client()
+    if not client:
+        return
+    try:
+        response = client.call(endpoint, {})
+    except (auth.AuthError, api.ApiError) as exc:
+        kodiutils.ok_dialog(str(exc), "Could not clear the %s" % name)
+        return
+    said = epg.action_text(response)
+    kodiutils.log("%s -> %s" % (endpoint, said or ", ".join(sorted(response))))
+    kodiutils.notify(said or ("%s cleared" % name.capitalize()))
+
+
 def route_export_oauth():
     """Show the YOUTUBETV_OAUTH secret the repository's online check needs.
 
@@ -2412,6 +2477,10 @@ def main():
         _sign_in()
     elif action == "export_oauth":
         route_export_oauth()
+    elif action == "multiview_pick":
+        route_multiview_pick(params.get("video_id", ""), params.get("label", ""))
+    elif action == "clear_history":
+        route_clear_history(params.get("what", ""))
     elif action == "signout":
         if xbmcgui.Dialog().yesno("YouTube TV", "Forget the stored session?"):
             auth.sign_out()
