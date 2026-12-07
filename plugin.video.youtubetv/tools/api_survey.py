@@ -47,6 +47,36 @@ def _addon_source():
 
 
 KNOWN = _addon_source()
+RESPONSES = []
+
+# Skip Buttons needs a recap, an intro and where the credits start. Where a
+# service has them, they are in the player's or the watch page's metadata
+# under names like these -- searched by key name, so nothing has to be known
+# about where they would be.
+_MARKERISH = re.compile(r"marker|chapter|intro|credit|recap|skip|segment|"
+                        r"cue|endscreen|keyplay|highlight|timeline|heatmap",
+                        re.I)
+_ENUM = re.compile(r"^[A-Z][A-Z0-9_]{1,40}$")
+
+
+def hunt(node, path, found):
+    """Every key that sounds like a marker: its path, type, and -- only for
+    an ALL_CAPS enum -- its value. Indices collapse to [] so the paths
+    count."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            here = "%s.%s" % (path, key) if path else key
+            if _MARKERISH.search(key):
+                kind = type(value).__name__
+                if isinstance(value, str) and _ENUM.match(value):
+                    kind = "str %s" % value
+                elif isinstance(value, (list, dict)):
+                    kind = "%s of %d" % (kind, len(value))
+                found[(here, kind)] += 1
+            hunt(value, here, found)
+    elif isinstance(node, list):
+        for value in node:
+            hunt(value, path + "[]", found)
 TOTALS = {"renderer": collections.Counter(), "command": collections.Counter()}
 WHERE = collections.defaultdict(set)
 
@@ -76,6 +106,7 @@ def survey(label, fetch):
                                   re.sub(r"https?://\S+", "<url>", str(exc))[:160]
                                   if not status else status))
         return None
+    RESPONSES.append((label, response))
     renderers, commands, keys = collections.Counter(), collections.Counter(), []
     walk(response, renderers, commands, keys)
     print("\n== %s: top-level keys %s" % (label, ", ".join(sorted(keys))))
@@ -152,8 +183,27 @@ def main():
     live = _first([(s, a) for s in stations for a in s.airings],
                   lambda pair: pair[1].video_id and pair[1].on_air)
     vod = _first(items, lambda item: item.video_id)
+    # The kinds of title a skip marker would be on: a recording, an episode
+    # of a series, a film.
+    library = next((r for l, r in RESPONSES if l == "library"), None)
+    recording = _first(epg.parse_items(library) if library else [],
+                       lambda item: item.video_id)
+    show = next((r for l, r in RESPONSES
+                 if l == "a show page (from the guide)"), None)
+    episode = _first(epg.parse_items(show) if show else [],
+                     lambda item: item.video_id)
+    film = None
+    for label, response in list(RESPONSES):
+        if label.startswith("browse ") and response:
+            film = _first(epg.parse_items(response),
+                          lambda item: item.video_id and not item.browse_id)
+            if film:
+                break
     for label, video_id in (("live", live[1].video_id if live else ""),
-                            ("on demand", vod.video_id if vod else "")):
+                            ("on demand", vod.video_id if vod else ""),
+                            ("a recording", recording.video_id if recording else ""),
+                            ("an episode", episode.video_id if episode else ""),
+                            ("a film", film.video_id if film else "")):
         if not video_id:
             print("\n== player (%s): nothing to ask for" % label)
             continue
@@ -167,6 +217,17 @@ def main():
                     print("   %-14s keys: %s" % (key, ", ".join(sorted(part))))
         survey("next (%s; not used by the add-on)" % label,
                lambda video_id=video_id: client.call("next", {"videoId": video_id}))
+
+    print("\n== marker hunt: keys named like a marker, on every page")
+    any_found = False
+    for label, response in RESPONSES:
+        found = collections.Counter()
+        hunt(response, "", found)
+        for (path, kind), count in sorted(found.items()):
+            any_found = True
+            print("   %-34s %-72s %-22s x%d" % (label[:34], path[-72:], kind, count))
+    if not any_found:
+        print("   none on any page")
 
     print("\n== NEW across every page: in the answers, nowhere in the add-on")
     for kind in ("renderer", "command"):
