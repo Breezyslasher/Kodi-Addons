@@ -330,9 +330,26 @@ def aux_report(fragment, init=b""):
     samples = 0
     data_offset = None
     total_bytes = 0
-    for trun in _boxes_named(fragment, b"trun"):
+    # Only inside the moof, and only a box whose size can hold what it
+    # claims. _boxes_named searches bytes, not boxes, and this used to search
+    # the whole fragment: four bytes spelling "trun" anywhere in the media --
+    # caption text rides in the clear on live TV -- became a "box" with a
+    # random sample count, and the loop below ran for it. This runs while the
+    # session's lock is held, so it stalled every request behind it: a live
+    # channel froze 10 s in, both tracks timed out at 20 s, and the retry
+    # found the segment had been waiting in the cache all along.
+    moof_end = (moof + moof_size) if moof is not None and moof_size else 0
+    for trun in _boxes_named(fragment[:moof_end], b"trun"):
+        size = _u(fragment, trun, 4)
+        if size < 16 or trun + size > moof_end:
+            continue
         flags = _u(fragment, trun + 9, 3)
         count = _u(fragment, trun + 12, 4)
+        width = (4 if flags & 0x000100 else 0) + (4 if flags & 0x000200 else 0) \
+              + (4 if flags & 0x000400 else 0) + (4 if flags & 0x000800 else 0)
+        fixed = 16 + (4 if flags & 0x000001 else 0) + (4 if flags & 0x000004 else 0)
+        if fixed + count * width > size:
+            continue
         samples += count
         at = trun + 16
         if flags & 0x000001:
@@ -343,8 +360,6 @@ def aux_report(fragment, init=b""):
             at += 4
         if flags & 0x000004:
             at += 4
-        width = (4 if flags & 0x000100 else 0) + (4 if flags & 0x000200 else 0) \
-              + (4 if flags & 0x000400 else 0) + (4 if flags & 0x000800 else 0)
         if flags & 0x000200:
             size_at = at + (4 if flags & 0x000100 else 0)
             for i in range(count):

@@ -226,9 +226,17 @@ class Session(object):
                 entry, seen[first], covered, first, last))
         return claims
 
-    def fetch(self):
-        """One exchange, one at a time. Returns the sequences that completed."""
+    def fetch(self, ready=None):
+        """One exchange, one at a time. Returns the sequences that completed.
+
+        ``ready`` is asked again once the lock is held. A request that queued
+        behind another thread's exchange often finds its segment arrived on
+        that exchange, and starting one more -- at the live edge, a wait of
+        seconds for the next segment -- only delays an answer already here.
+        """
         with self._lock:
+            if ready is not None and ready():
+                return []
             return self._fetch()
 
     def _fetch(self):
@@ -452,11 +460,13 @@ class Session(object):
                 # that ISA would read as a broken segment.
                 raise SabrError("segment %d of %d is behind the session"
                                 % (sequence, itag))
-            if not self.fetch() and attempt:
-                # Nothing came back: the live edge has not produced it yet.
-                time.sleep(1)
+            got = self.fetch(
+                ready=lambda: sequence in (self.segments.get(itag) or {}))
             if sequence in (self.segments.get(itag) or {}):
                 return self.segments[itag][sequence]
+            if not got and attempt:
+                # Nothing came back: the live edge has not produced it yet.
+                time.sleep(1)
         # What the session actually holds, so a stall says whether the
         # segment never arrived or was never asked for correctly.
         held = sorted(self.segments.get(itag) or {})
