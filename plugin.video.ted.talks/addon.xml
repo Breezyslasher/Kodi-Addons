@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.ted.talks" name="TED Talks" version="2026.12.6" provider-name="Breezyslasher (from moreginger, rwparris2)">
+<addon id="plugin.video.ted.talks" name="TED Talks" version="2026.12.7" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -23,6 +23,9 @@ TED is a nonprofit devoted to spreading ideas, usually in the form of short, pow
 			<icon>icon.png</icon>
 		</assets>
 		<news>
+2026.12.7 - Add-on author shown as Breezyslasher (the original authors
+  are credited in the README)
+
 2026.12.6 - Working again
 - Rebuilt on the API ted.com's own website uses. Version 5.0.0 (from the
   Kodi repository) scraped pages ted.com no longer has: no talk played,
