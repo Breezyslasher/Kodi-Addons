@@ -173,6 +173,122 @@ def _shape(node, indent, key="", depth=0):
     return [pad + "%s = %s" % (key, type(node).__name__)]
 
 
+def _caption_line(label, response):
+    """One title's captions: tracks by language, kind and name -- no text."""
+    status = (response.get("playabilityStatus") or {}).get("status")
+    renderer = (response.get("captions") or {}).get(
+        "playerCaptionsTracklistRenderer") or {}
+    tracks = renderer.get("captionTracks") or []
+    states = sorted({t.get("captionsInitialState") for t in
+                     renderer.get("audioTracks") or [] if t.get("captionsInitialState")})
+    described = ["%s/%s/%s%s" % (t.get("languageCode", "?"), t.get("kind") or "-",
+                                 t.get("trackName") or "-",
+                                 "/translatable" if t.get("isTranslatable") else "")
+                 for t in tracks]
+    print("   %-28s %-9s %d track(s) %s %s"
+          % (label[:28], status, len(tracks), ", ".join(described),
+             ", ".join(states)))
+    return tracks
+
+
+def _fetch_formats(client, track):
+    """The first track in each format the caption service offers: status,
+    type, size, first token and cue count. Never the text."""
+    from urllib.parse import urlencode, urlparse, parse_qsl, urlunparse
+    base = track.get("baseUrl") or ""
+    if not base:
+        print("      no baseUrl")
+        return
+    if base.startswith("/"):
+        base = "https://tv.youtube.com" + base
+    parts = urlparse(base)
+    query = dict(parse_qsl(parts.query))
+    for fmt in ("", "vtt", "srv3", "json3", "ttml", "vtt+auth"):
+        q = dict(query)
+        if fmt:
+            q["fmt"] = fmt.split("+")[0]
+        url = urlunparse(parts._replace(query=urlencode(q)))
+        headers = {"User-Agent": api.UA, "Origin": api.ORIGIN}
+        if fmt.endswith("+auth"):
+            headers = dict(client._headers(), **headers)
+        try:
+            reply = client.session.get(url, timeout=20, headers=headers)
+        except Exception as exc:  # noqa: BLE001
+            print("      fmt=%-8s %s" % (fmt or "(none)", type(exc).__name__))
+            continue
+        body = reply.text or ""
+        head = body.lstrip()[:12].split("\n")[0]
+        head = head if re.match(r"^[\w<?{\[ .:\-\\\"]*$", head) else "(other)"
+        cues = (body.count("-->") or body.count("<p ") or body.count('"tStartMs"'))
+        print("      fmt=%-8s HTTP %d %-28s %7d bytes  starts %-14r cues %d"
+              % (fmt or "(none)", reply.status_code,
+                 (reply.headers.get("Content-Type") or "")[:28], len(body),
+                 head, cues))
+
+
+def caption_survey(client, stations):
+    """Many titles: which carry captions, and in what shape."""
+    print("\n== captions across titles (language/kind/trackName; no text)")
+    films, episodes, lives = [], [], []
+    for label, response in RESPONSES:
+        if not label.startswith("home") or not response:
+            continue
+        for section in epg.page_shelves(response):
+            title = (section.title or "").lower()
+            target = films if "movie" in title else (
+                episodes if "show" in title or "drama" in title
+                or "comed" in title else None)
+            if target is None:
+                continue
+            for item in section.items[:3]:
+                if item.browse_id:
+                    target.append(("home row", item.browse_id, item.params))
+    seen = set()
+    for station in stations:
+        for airing in station.airings:
+            if airing.show_id and airing.show_id not in seen and len(seen) < 6:
+                seen.add(airing.show_id)
+                episodes.append(("guide", airing.show_id, ""))
+            if airing.on_air and airing.video_id and len(lives) < 3:
+                lives.append(airing.video_id)
+
+    def playable(browse_id, params):
+        try:
+            page = client.browse(browse_id, params or None)
+        except Exception:  # noqa: BLE001
+            return None
+        found = _first(epg.parse_items(page), lambda i: i.video_id)
+        return found.video_id if found else None
+
+    samples = []
+    for kind, pool, limit in (("film", films, 8), ("episode", episodes, 8)):
+        count = 0
+        for _where, browse_id, params in pool:
+            if count >= limit:
+                break
+            video_id = playable(browse_id, params)
+            if video_id:
+                count += 1
+                samples.append(("%s %d" % (kind, count), video_id))
+    samples.extend(("live %d" % (i + 1), v) for i, v in enumerate(lives))
+
+    fetched = 0
+    totals = collections.Counter()
+    for label, video_id in samples:
+        try:
+            response = client.player(video_id, api.new_cpn())
+        except Exception as exc:  # noqa: BLE001
+            print("   %-28s %s" % (label, type(exc).__name__))
+            continue
+        tracks = _caption_line(label, response)
+        totals[(label.split()[0], bool(tracks))] += 1
+        if tracks and fetched < 4:
+            fetched += 1
+            _fetch_formats(client, tracks[0])
+    print("   totals: " + ", ".join("%s %s: %d" % (k, "with" if w else "without", n)
+                                    for (k, w), n in sorted(totals.items())))
+
+
 def _first(items, test):
     for item in items:
         if test(item):
@@ -298,6 +414,8 @@ def main():
                     print("   %-14s keys: %s" % (key, ", ".join(sorted(part))))
         survey("next (%s; not used by the add-on)" % label,
                lambda video_id=video_id: client.call("next", {"videoId": video_id}))
+
+    caption_survey(client, stations)
 
     print("\n== marker hunt: keys named like a marker, on every page")
     any_found = False
