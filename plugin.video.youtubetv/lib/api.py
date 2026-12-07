@@ -535,15 +535,22 @@ def player_js(session):
     # the landmark every other build, including the two the page points at,
     # lacks entirely. So ask for those first: same player, same release,
     # compiled without the opcode dispatcher hiding the transform.
+    #
+    # Whatever the page names, then: in 2026-12 it began naming
+    # player_es6_tcl some of the time, a build the swap above did not know.
+    # That one is ES6, which js2py cannot run, and it declares
+    # signatureTimestamp 20788001 where every other build of the same player
+    # says 20788. So any player_<x>.vflset is swapped, not only the two
+    # known names, and ias_tce -- ES5, and the build every extraction here
+    # was verified on -- stays first.
     candidates = []
+    build = re.search(r"/(player_[\w-]+\.vflset)/", url)
     for variant in ("player_ias_tce.vflset", "player_es6_tce.vflset",
                     "player_ias.vflset"):
-        for original in ("player_es6.vflset", "player_ias.vflset"):
-            if original in url and variant != original:
-                candidate = url.replace(original, variant)
-                if candidate not in candidates:
-                    candidates.append(candidate)
-                break
+        if build and build.group(1) != variant:
+            candidate = url.replace(build.group(1), variant)
+            if candidate not in candidates:
+                candidates.append(candidate)
     candidates.append(url)
 
     last = None

@@ -32,6 +32,12 @@ signature work, but it is not on this path.
 Verified end to end before being wired in: on player 06ab6907, the captured
 ``UQpyO2dm0XQSunbyNa`` transforms to ``ygW6YjigTA7D-Q``, which is byte for byte
 what the browser sent.
+
+Player 05692067 (2026-12) has no ``set("n", ...)`` to find: its strings are in
+one table and the transform is a branch of a dispatcher. For a player like
+that, solve() hands over to player_vm, which runs the player's own code under
+the vendored js2py rather than extracting anything. See player_vm.py and the
+protocol notes.
 """
 
 import json
@@ -194,9 +200,13 @@ def slice_function(js, name):
     a regex literal or a comment is not a brace -- a first attempt overshot by
     16 KB into unrelated code. This skips all three.
     """
-    match = re.search(r'\b%s\s*=\s*function\s*\(([^)]*)\)\s*\{' % re.escape(name), js)
+    # Not \b: a name may start with $, which is not a word character, so
+    # \b$M never matches. Nor may a property of the same name match.
+    match = re.search(r'(?<![\w$.])%s\s*=\s*function\s*\(([^)]*)\)\s*\{'
+                      % re.escape(name), js)
     if not match:
-        match = re.search(r'\bfunction\s+%s\s*\(([^)]*)\)\s*\{' % re.escape(name), js)
+        match = re.search(r'\bfunction\s+%s\s*\(([^)]*)\)\s*\{'
+                          % re.escape(name), js)
     if not match:
         raise NsigError("no function named %s in the player" % name)
     args = [a.strip() for a in match.group(1).split(",") if a.strip()]
@@ -275,10 +285,28 @@ def _reimported_solve(js, value):
     """
     import sys as _sys
     package = __name__.rsplit(".", 1)[0]
-    for module in ("jsinterp", "jsutils", "js2py_fixes"):
+    parent = _sys.modules.get(package)
+    for module in ("jsinterp", "jsutils", "js2py_fixes", "player_vm"):
         _sys.modules.pop(package + "." + module, None)
+        # `from . import js2py_fixes` reads the package's attribute before
+        # sys.modules, so without this it hands back the old, torn-down
+        # module -- whose "already applied" flag then leaves a fresh js2py
+        # uncorrected.
+        if parent is not None and hasattr(parent, module):
+            delattr(parent, module)
+    try:
+        name, _program = build_program(js, value)
+    except NsigError:
+        # A string-table player runs on js2py, which is imported once and
+        # kept in sys.modules like any other library -- so it can come back
+        # blanked the same way. Drop the whole family and import it again.
+        for module in list(_sys.modules):
+            if module.split(".")[0] in ("js2py", "pyjsparser"):
+                _sys.modules.pop(module, None)
+        import importlib
+        player_vm = importlib.import_module(package + ".player_vm")
+        return player_vm.solve_n(js, value, "")
     from .jsinterp import JSInterpreter
-    name, _program = build_program(js, value)
     return JSInterpreter(js).call_function(name, value)
 
 
@@ -302,7 +330,13 @@ def _keep(js, player_id):
         if not os.path.exists(player):
             with open(player, "w", encoding="utf-8") as handle:
                 handle.write(js)
-        name, program = build_program(js, "0123456789abcdefghij")
+        try:
+            name, program = build_program(js, "0123456789abcdefghij")
+        except NsigError:
+            # A string-table player: there is no program to build, and the
+            # player itself is the evidence worth keeping.
+            kodiutils.log("nsig: kept %s (%d bytes)" % (player, len(js)))
+            return
         built = os.path.join(where, "nsig-%s.js" % player_id)
         with open(built, "w", encoding="utf-8") as handle:
             handle.write(program)
@@ -495,28 +529,44 @@ def solve(js, value, player_id=""):
     # and so does this, in half a second. That takes a JavaScript runtime
     # off the list of things a box must have to play anything.
     name = ""
-    # The only path. There was a fallback to node/deno/bun/qjs through
-    # subprocess, and it is gone: the interpreter answers the player's own
-    # transform exactly, and the fallback could not run where it was most
-    # needed anyway -- there is no runtime to find on Android or LibreELEC,
-    # which is where the failures it was meant to cover actually happened.
+    # No JavaScript runtime is ever shelled out to. There was a fallback to
+    # node/deno/bun/qjs through subprocess, and it is gone: it could not run
+    # where it was most needed -- there is no runtime to find on Android or
+    # LibreELEC, which is where the failures it was meant to cover happened.
     runtime = "the built-in interpreter"
     result = ""
     try:
         name, _program = build_program(js, value)
-        result = _solve_with_interpreter(js, name, value)
+    except NsigError as exc:
+        # Player 05692067 (2026-12) on: no set("n", ...) left to find. The
+        # strings are in one table and the transform is a branch of a
+        # dispatcher, so it is run rather than extracted -- see player_vm.
+        name = ""
+        kodiutils.log("nsig: %s; running the player's own code instead" % exc)
+    try:
+        if name:
+            result = _solve_with_interpreter(js, name, value)
+        else:
+            from . import player_vm
+            runtime = "js2py"
+            name = "player_vm"
+            result = player_vm.solve_n(js, value, player_id)
     except Exception as exc:
-        kodiutils.log("nsig: the built-in interpreter could not solve it: %s"
-                      % exc)
+        kodiutils.log("nsig: %s could not solve it: %s" % (runtime, exc))
         result = ""
     why = bailed(result, value) if result else ""
-    if why:
-        kodiutils.log("nsig: the built-in interpreter %s" % why)
-        _report_dates(js)
+    if why or (not result and name == "player_vm"):
+        kodiutils.log("nsig: %s %s" % (runtime, why or "produced nothing"))
+        if name != "player_vm":
+            _report_dates(js)
         # The likeliest cause by far, and now the only thing to try. See
         # _emptied_modules: a torn-down module is the difference between
         # the first solve of a session and every one after a playback.
+        # The js2py path is retried on fresh modules either way: nothing
+        # probed here would show js2py's own globals gone.
         emptied = _emptied_modules()
+        if name == "player_vm" and not emptied:
+            emptied = ["js2py (not probed; retrying on fresh modules)"]
         if emptied:
             kodiutils.log("nsig: helpers no longer callable -- %s"
                           % ", ".join(emptied))

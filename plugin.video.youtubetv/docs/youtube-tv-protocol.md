@@ -3694,3 +3694,82 @@ playback finds it waiting. If it has not landed yet, playback cold starts --
 pure arithmetic, instant, good for thirty minutes rather than twelve hours --
 and the minted token replaces it when it arrives. Neither path asks for
 anything to be installed.
+
+## Player 05692067: the strings moved into a table, and n is run, not sliced
+
+Settled 2026-12-07. Every play on a real box failed at the same step:
+`nsig: ... no set("n", ...) call found in the player`, then `The media url
+could not be signed`. Sign-in, the guide, Home and the `player` call itself
+were all fine. Player e937390a, the one the box last solved with, still
+solves exactly as the box logged it (`VdQTX0FzKMA-LXBQnhu` ->
+`ZzOyllrl4pFTUg`), so the interpreter had not changed -- the player had.
+
+**What changed.** Not one of the builds Google publishes for 05692067 (ias,
+es6, ias_tce, es6_tce) contains `.set("n",` any more:
+
+- Every string is in one table near the top,
+  `da='prototype;C;call;...;-Dme7U0rp9ItKIBy93-_w8_;...'.split(";")`, 89
+  entries, the bail string among them.
+- Most reads of it are keyed, `da[e^7030]`, with `e` worked out at run time
+  as `b^a` from the function's own first two arguments.
+- Functions are dispatchers. `rr(a,b,c,d)` holds five unrelated routines --
+  rotate, splice, swap, reverse-rotate, and "set n" -- and `a` picks which
+  run. The transform is the `(a|88)==a` branch of `rr`, which calls
+  `Jq(3, e^14421, value)`; `Jq` is another dispatcher, and its `a=3` branch
+  builds the usual array of constants and helpers and hands it to its own
+  `a=4` branch, the operation program.
+
+The url site kept the old shape,
+`(h=c[da[f^2247]][da[f^2294]]||null)&&(h=rr(f^2194,f^5069,h,c))`, and that is
+the handle. `rr`'s key is `(f^5069)^(f^2194)` = `5069^2194` = 7007, whatever
+`f` is; `da[7007^7030]` is `"set"` and `da[7007^7011]` is `"n"`.
+
+**What the addon does now** (`lib/player_vm.py`). Nothing is read out of the
+dispatchers. The site gives the function and its key; each small `a` is
+tried with a stand-in url whose `set` records what it is handed, and the
+branch that sets `"n"` is the transform -- 05692067's is `rr(88, 6919, value,
+url)`. It runs under js2py, which is a whole ES5 engine and already vendored
+for BotGuard. Definitions are loaded as the code reaches them: 26 of the
+player's 6,000-odd functions, where following every name statically pulls in
+3,135. A `typeof` sentinel never throws, so those are loaded by looking; and
+inside loaded code a ReferenceError is rethrown, because the player's own
+catch blocks would otherwise turn "not loaded yet" into the bail string.
+
+**Three things js2py got wrong, each of which made it bail.** All three are
+corrected in `lib/js2py_fixes.py`, and `tools/checks/test_player_vm.py`
+fails if any one is taken out.
+
+- `new Date("1970-01-01T07:16:00.000+07:15")` threw: js2py parses ISO dates
+  with Z or with nothing, never a numeric offset. The transform writes its
+  array indices this way (`c[new Date(...)/1000]`), as the old one did.
+- One-argument `splice` removed nothing. This one was already corrected in
+  `FIXES_JS` for BotGuard; the player context simply was not loading it.
+  Without it every rotate-right is a no-op, the array drifts, and a helper
+  thirty calls later is handed its arguments in the wrong order.
+- `continue` inside a `switch` restarted the switch. js2py translates a
+  switch into `while 1: ... break`, so the JavaScript `continue` became a
+  Python `continue` of that block -- js2py's own source has a TODO saying
+  so. With a for-update clause it advanced and was merely wrong; without
+  one, as in the transform's `for(;++f<91;){switch(f){...continue...}}`
+  alphabet, it hung.
+
+**Also seen.** The page began naming a fifth build, `player_es6_tcl`, some of
+the time. It is ES6, which js2py cannot run, and it declares
+`signatureTimestamp:20788001` where every other build of the same player says
+`20788`. `player_js` now swaps whatever build the page names for
+`player_ias_tce` first, so neither reaches a request.
+
+**Not verified against V8.** Running the player in node, to compare, was not
+available while this was written, and a public video's media url cannot
+settle it either: a `MWEB` url answered 403 to the transformed `n`, the raw
+`n` and a deliberately wrong one alike. What is known: the answers have the
+right shape (14 to 16 base64url characters, a different one per input,
+stable across runs), the synthetic player's answer matches one worked out
+independently in Python, and each js2py correction was checked against what
+a browser does. The first real test is a box playing a channel.
+
+**Not fixed.** The signature cipher has the same new shape
+(`p=Ea(9,1545,Fa(25,7487,h.s))`) and `cipher.parse` cannot read it. Nothing
+that plays depends on it: the SABR url carries no signature, and the one
+caller, `_file_url`, feeds only the diagnostics that compare a SABR fetch
+with a plain file fetch.

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.8.31.77" provider-name="Breezyslasher">
+<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.7.78" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -35,6 +35,19 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 			<fanart>resources/fanart.png</fanart>
 		</assets>
 		<news>
+2026.12.7.78 - Play again on YouTube's new player
+- Every play failed with "The media url could not be signed". YouTube's
+  player 05692067 keeps all its strings in one table and makes the n
+  transform one branch of a dispatcher function, so there was nothing left
+  for the addon to extract. It now runs the player's own code for it,
+  in Python, loading only the parts that actually run.
+- Three things the bundled JavaScript engine got wrong, each enough to
+  make the transform fail: dates written with a time zone offset, a
+  splice with one argument, and continue inside a switch.
+- The page sometimes names an ES6 build of the player now, which also
+  declares a different signatureTimestamp. The addon asks for the ES5
+  build whatever the page names.
+
 2026.8.31.77 - Say what a shelf's rows actually carry
 - Family Feud's Season 24 episodes carry no synopsis at all: the field
   read last build came back empty on every one of the 186, where Rick and

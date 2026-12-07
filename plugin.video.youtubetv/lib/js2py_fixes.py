@@ -46,6 +46,13 @@ def apply():
         return
     _applied = True
     _vendor()
+    # Marked on js2py itself, not only here: this module can be imported
+    # again while js2py stays loaded (nsig's fresh-module retry does that),
+    # and patching twice would wrap the translator twice.
+    import js2py as _js2py
+    if getattr(_js2py, "_youtubetv_fixed", False):
+        return
+    _js2py._youtubetv_fixed = True
     # -- Python 3.12 --------------------------------------------------
     # The translator names a try/catch's temporaries with
     # random.randrange(1e8), and 3.12 stopped taking a float there. Before
@@ -67,6 +74,100 @@ def apply():
     import js2py.base as base
     import js2py.constructors.jsobject as jsobject
     from js2py.base import Js, undefined
+
+    # -- new Date("...+07:15") -------------------------------------------
+    # The n transform computes array indices as
+    #     new Date("1970-01-01T07:16:00.000+07:15") / 1E3
+    # and js2py's parser takes an ISO date with Z or with nothing, never
+    # with a numeric offset: it throws TypeError, the player catches it and
+    # answers with its bail constant. So read ISO dates here, offset and
+    # all, and leave everything else to the original. Everything it needs
+    # is bound as a default argument, because Kodi blanks module globals
+    # at the end of a script while the service keeps running -- see
+    # jsinterp._js_date, which exists for the same reason.
+    import re as _re
+    import js2py.constructors.jsdate as _jsdate
+
+    def _parse_date(text, _original=_jsdate.parse_date, _pattern=_re.compile(
+            r"^\s*(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})"
+            r"(?:\.(\d{1,6})\d*)?\s*(?:(Z)|([+-])(\d{2}):?(\d{2}))?\s*$")):
+        found = _pattern.match(text or "")
+        if not found:
+            return _original(text)
+        import datetime as _dt
+        when = _dt.datetime(*(int(found.group(i)) for i in range(1, 7)))
+        when += _dt.timedelta(
+            microseconds=int((found.group(7) or "0").ljust(6, "0")))
+        if found.group(9):
+            offset = _dt.timedelta(hours=int(found.group(10)),
+                                   minutes=int(found.group(11)))
+            when -= offset if found.group(9) == "+" else -offset
+        # js2py reads an ISO date with no offset as UTC; so does this.
+        return (when - _dt.datetime(1970, 1, 1)).total_seconds() * 1000.0
+
+    _jsdate.parse_date = _parse_date
+
+    # -- continue inside a switch -----------------------------------------
+    # js2py translates a switch into a Python `while 1: ... break` block, so
+    # a JavaScript `continue` inside one became a Python `continue` of that
+    # block: the switch ran again with the same value, forever. Its own
+    # source says so ("there will be a problem with continue in a switch
+    # statement.... FIX IT"). With an update clause the loop advanced and the
+    # answer was merely wrong -- for(;++f<8;){switch(f){case 2:f=4;case 9:
+    # continue}h.push(f)} gave 1,4,5,7 where a browser gives 1,5,7 -- and
+    # without one it hung, which is how the n transform of player 05692067
+    # builds its alphabet.
+    #
+    # So inside a switch an unlabelled continue sets that switch's flag and
+    # leaves it, and after the switch the flag does the real continue -- or
+    # hands it to the switch around this one. Labelled continue already
+    # works: it raises, and an exception leaves any number of blocks.
+    import js2py.translators.translating_nodes as _tn
+
+    _frames = []      # ("loop", None) or ("switch", flag), innermost last
+    _used = set()     # switch flags some continue actually set
+    _count = [0]
+    _enter, _leave = _tn.LoopController.enter, _tn.LoopController.leave
+    _continue, _switch = _tn.ContinueStatement, _tn.SwitchStatement
+
+    def enter(self, update=""):
+        _frames.append(("loop", None))
+        return _enter(self, update)
+
+    def leave(self):
+        if _frames:
+            _frames.pop()
+        return _leave(self)
+
+    def ContinueStatement(type, label):
+        if not label and _frames and _frames[-1][0] == "switch":
+            flag = _frames[-1][1]
+            _used.add(flag)
+            return "%s = True\nbreak\n" % flag
+        return _continue(type, label)
+
+    def SwitchStatement(type, discriminant, cases):
+        _count[0] += 1
+        flag = "PyJsSwitchContinue%d" % _count[0]
+        _frames.append(("switch", flag))
+        try:
+            code = _switch(type, discriminant, cases)
+        finally:
+            _frames.pop()
+        if flag not in _used:
+            return code
+        if _frames and _frames[-1][0] == "switch":
+            outer = _frames[-1][1]
+            _used.add(outer)
+            then = "%s = True\nbreak\n" % outer
+        else:
+            then = _continue("ContinueStatement", None)
+        return ("%s = False\n" % flag + code
+                + "if %s:\n" % flag + _tn.indent(then))
+
+    _tn.LoopController.enter, _tn.LoopController.leave = enter, leave
+    _tn.ContinueStatement = ContinueStatement
+    _tn.SwitchStatement = SwitchStatement
 
     # -- % poisons every number it produces ------------------------------
     # js2py interns a PyJsNumber for every integer from -1024 to 16383 and
