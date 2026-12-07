@@ -34,5 +34,8 @@
   {"name": "Tubi", "spec": "", "script": "plugin.video.tubitv/tools/check_endpoints.py", "issue_label": "tubi-endpoint",
    "paths": ["plugin.video.tubitv/", "script.module.skipbuttons/lib/"]},
   {"name": "Plex On Demand", "spec": "", "script": "plugin.video.plexondemand/tools/check_endpoints.py", "issue_label": "plexondemand-endpoint",
-   "paths": ["plugin.video.plexondemand/", "script.module.skipbuttons/lib/"]}
+   "paths": ["plugin.video.plexondemand/", "script.module.skipbuttons/lib/"]},
+  {"name": "YouTube TV", "spec": "", "script": "plugin.video.youtubetv/tools/smoke_test.py", "issue_label": "youtubetv-endpoint",
+   "secrets": ["YOUTUBETV_OAUTH"],
+   "paths": ["plugin.video.youtubetv/", "tools/checks/stubs/"]}
 ]

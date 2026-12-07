@@ -34,3 +34,20 @@ one baked into the build -- and that half a pair is skipped rather than sent.
 Each check in `test_pages.py` was verified by breaking the fix it covers and
 watching it fail: removing the popup lookup fails three, the start-time
 dedupe key two, the page-level continuation one, the row-major cell index two.
+
+## The online check
+
+Everything above runs offline. `plugin.video.youtubetv/tools/smoke_test.py`
+is the one that talks to Google, and it runs on GitHub as the "YouTube TV"
+line in `.github/endpoint-check/addons.json`: daily on `main` (a failure
+opens or updates one issue labelled `youtubetv-endpoint`), and on any push
+that touches the add-on.
+
+    python3 plugin.video.youtubetv/tools/smoke_test.py
+
+Without credentials it checks what breaks playback most often and needs no
+account: that a page still names a player, and that `n` can be found and
+solved in it. With the `YOUTUBETV_OAUTH` repository secret -- a JSON object
+of `client_id`, `client_secret` and `refresh_token` -- it also signs in and
+reads the guide, Home, the Library and search, and asks `player` for what is
+on the first channel. It fetches no media and sends no heartbeat.

@@ -37,6 +37,8 @@ on:
       - 'plugin.video.jafc/**'
       - 'plugin.video.tubitv/**'
       - 'plugin.video.plexondemand/**'
+      - 'plugin.video.youtubetv/**'
+      - 'tools/checks/stubs/**'
       - 'script.module.skipbuttons/lib/**'
 
 concurrency:
