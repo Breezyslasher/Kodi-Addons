@@ -3788,3 +3788,43 @@ plan and the js2py run agree on every one. Nothing that plays depends on
 it: the one caller, `_file_url`, feeds the diagnostics that compare a SABR
 fetch with a plain file fetch, which say "no file url ... so the bytes
 cannot be compared" without it.
+
+## No skip markers: why Skip Buttons is not wired in
+
+Checked 2026-12-07, signed in, with `tools/api_survey.py` on GitHub's runners
+(the YOUTUBETV_OAUTH secret). `script.module.skipbuttons` needs a recap, an
+intro and where the credits start, in seconds into the video. Other add-ons
+take them from their service's own metadata (Starz, Netflix). YouTube TV's
+answers have none, so the add-on does not use the module -- using it would
+mean inventing the times.
+
+Every answer was searched for keys named like a marker (marker, chapter,
+intro, credit, recap, skip, segment, cue, endscreen, keyplay, highlight,
+timeline, heatmap): `player` and `next` for a live channel, an on-demand
+item, an episode from a show's page and a film from Home's films row, and
+every page the add-on browses. What turned up, and why none of it serves:
+
+| Found | Where | What it is |
+| --- | --- | --- |
+| `epgTimeline` | the guide | the guide's own time ruler |
+| `highlightOptions` | Home, `unpluggedLensWatchCommand` | multiview |
+| `hideCueRangeMarker` | `player`, inside `adPlacements` | a flag on an ad break |
+| `unpluggedEndScreenRenderer` | `next` for the film | `referenceTabIdentifier` and `trackingParams`, nothing else -- no time |
+| `playerOverlayAutoplayRenderer` | `next` for the film | the next title and `countDownSecs = 10`; it never says where in the film the countdown starts |
+| `playbackStartConfig` | `player`, every title | `startSeconds = 0` |
+
+YouTube's own chapter and marker shapes (`decoratedPlayerBarRenderer`,
+`markersMap`, `macroMarkersListRenderer`, `chapterRenderer`) appear in no
+answer at all.
+
+Not reached: a DVR recording as such. The Library's filter tabs list shows,
+not playable items. An episode reached from a show's page is the same kind of
+item and had none. If YouTube TV starts sending markers, the survey's marker
+hunt is what will show it.
+
+**Captions, on the other hand, exist for films**: `player` for the film
+carried `captions.playerCaptionsTracklistRenderer` with two `captionTracks`
+(`languageCode: en`, `trackName: CC1`, a `baseUrl` each) and
+`captionsInitialState: CAPTIONS_INITIAL_STATE_OFF_RECOMMENDED`. The live
+channel and the episode carried no `captions` key. The add-on reads none of
+this yet.
