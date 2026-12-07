@@ -19,6 +19,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import types
 import urllib.parse
 
@@ -275,16 +276,24 @@ SETTINGS["home_market"] = SETTINGS["home_city"] = ""
 
 genres = step("Live radio by genre", "action=genres")
 u, _ = first(genres)
-step("  a genre's stations", q(u))
-step("Recommended stations", "action=featured")
+genre_st = step("  a genre's stations", q(u))
+featured_st = step("Recommended stations", "action=featured")
 
-# Now playing on a music station (Z100 plays music around the clock).
+# Now playing on a music station. Any one station can be in a break (ads,
+# news) for minutes, with no song on air: try several, and again shortly.
 import lib.api as api_mod  # noqa: E402
+music = [1469, 4802, 6191] + [int(m.group(1)) for u, _l, _f in genre_st + featured_st
+                              for m in [re.search(r"action=play&id=(\d+)", u)] if m]
+music = list(dict.fromkeys(music))[:15]
 meta = None
-for sid in (1469, 4802, 6191):
-    meta = api_mod.IHeart({}).now_playing(sid)
+for attempt in range(2):
+    for sid in music:
+        meta = api_mod.IHeart({}).now_playing(sid)
+        if meta:
+            break
     if meta:
         break
+    time.sleep(30)
 check(bool(meta), "now playing on a music station", "%s - %s" % ((meta or {}).get("artist"), (meta or {}).get("title")))
 
 cats = step("Podcasts", "action=podcast_categories")
