@@ -179,13 +179,12 @@ class Session(object):
         # Where the next exchange asks the server to send from, when that
         # is not the session's own position: see _segment.
         self._seek = None
-        self._fresh = False
         # What ISA was last given for each audio sequence, whichever track
         # it came from: (real itag, sequence) -> (label, bytes). See
         # _stand_in.
         self._heard = {}
-        # Sequences already asked for without the playback cookie.
-        self._fresh_tried = set()
+        # A multiview mosaic (set by the bridge): see _below_floor.
+        self.composite = False
         self.post = post
         self.info = sabr.client_info(client_id, client_version)
         self.client_name = client_name
@@ -331,7 +330,7 @@ class Session(object):
                     + _spacing(seen), first, last))
         return claims
 
-    def fetch(self, ready=None, seek=None, fresh=False):
+    def fetch(self, ready=None, seek=None):
         """One exchange, one at a time. Returns the sequences that completed.
 
         ``ready`` is asked again once the lock is held. A request that queued
@@ -343,7 +342,6 @@ class Session(object):
             if ready is not None and ready():
                 return []
             self._seek = seek
-            self._fresh = fresh
             return self._fetch()
 
     def _fetch(self):
@@ -352,7 +350,7 @@ class Session(object):
     def _exchange(self):
         self._exchange_track = self.track
         position = self.position if self._seek is None else self._seek
-        fresh, self._seek, self._fresh = self._fresh, None, False
+        self._seek = None
         body = sabr.build_request(
             self.config, audio=self.audio, video=self.video,
             player_time_ms=position,
@@ -361,14 +359,14 @@ class Session(object):
             buffered=self._buffered(),
             context=sabr.streamer_context(info=self.info,
                                           po_token=self.po_token,
-                                          echo=b"" if fresh else self.echo),
+                                          echo=self.echo),
             elapsed_ms=int((time.time() - self.started) * 1000))
         data = self.post(self.url, body)
         if not data:
             return []
-        return self._absorb(data, keep_echo=fresh)
+        return self._absorb(data)
 
-    def _absorb(self, data, keep_echo=False):
+    def _absorb(self, data):
         done = []
         for part_type, payload in sabr.parse_ump(data):
             if part_type == 44:
@@ -383,8 +381,7 @@ class Session(object):
                     done.append(finished)
             elif part_type == 35:
                 for number, _wire, value in sabr.fields(payload):
-                    if (number == 7 and isinstance(value, bytes)
-                            and not keep_echo):
+                    if number == 7 and isinstance(value, bytes):
                         self.echo = value
         # Where the player has got to. It was set once, from the first
         # response, and never moved -- so every later request asked the
@@ -575,18 +572,24 @@ class Session(object):
             if sequence in held:
                 return self._served(number, held[sequence], sequence, itag)
             if number is not None:
+                if attempt and self.track != number:
+                    # Another request switched tracks while this one was
+                    # pumping: ISA has moved on, and carrying on would
+                    # switch the session back to the track it left. The
+                    # bridge now answers ISA "not yet" and keeps pumping in
+                    # the background (license_proxy), so an abandoned
+                    # request outlives the switch that abandoned it.
+                    kodiutils.log("sabr session: dropping %d of %d -- the "
+                                  "audio moved to track %d"
+                                  % (sequence, itag, self.track))
+                    return b""
                 # ISA asks for the track Kodi's audio menu is on. A request
                 # for another track's audio is the switch.
                 self.select_track(number)
-                if any(s > sequence for s in held):
-                    # The server has moved this track past the segment, and
-                    # will not go back for it in this session (see
-                    # _stand_in) -- unless asked as a session that has sent
-                    # nothing yet, which is how a switch at the start of a
-                    # play always got its segment.
-                    fresh = self._fresh_ask(itag, sequence)
-                    if fresh is not None:
-                        return self._served(number, fresh, sequence, itag)
+                if any(s > sequence for s in held) or self._below_floor(sequence):
+                    # The server has moved this track past the segment, or
+                    # never sends a mosaic's audio that far behind its
+                    # video, and will not go back for it (see _stand_in).
                     stand_in = self._stand_in(itag, sequence)
                     if stand_in is not None:
                         return stand_in
@@ -649,49 +652,23 @@ class Session(object):
         for key in [k for k in self._heard if k[1] < sequence - 40]:
             del self._heard[key]
 
-    def _fresh_ask(self, itag, sequence):
-        """One ask for this sequence without the playback cookie.
+    def _below_floor(self, sequence):
+        """Whether a mosaic's server will refuse this audio sequence.
 
-        The floor (see _stand_in) follows what the server has sent in this
-        session, and the server keeps no session of its own: what it has
-        sent travels in the NEXT_REQUEST_POLICY blob echoed back on every
-        request. A switch at the very start of a play -- before any video
-        had run ahead -- always got its segment. So the segment is asked for
-        once as a request with no echo, and the cookie that answer brings is
-        not kept: the session's own carries on as it was. Whether the server
-        honours it is for a box to say; if it does not, the stand-in covers
-        the segment as before."""
-        if sequence in self._fresh_tried:
-            return None
-        self._fresh_tried.add(sequence)
-        for old in [s for s in self._fresh_tried if s < sequence - 40]:
-            self._fresh_tried.discard(old)
-        seek = self._start_of(sequence)
-        if seek is None:
-            return None
-        try:
-            got = self.fetch(
-                ready=lambda: sequence in (self.segments.get(itag) or {}),
-                seek=seek, fresh=True)
-        except SabrError as exc:
-            kodiutils.log("sabr session: asked for %d of %d without the "
-                          "cookie: refused (%s)" % (sequence, itag, exc))
-            return None
-        data = (self.segments.get(itag) or {}).get(sequence)
-        came = sorted(s for i, s in got or () if i == itag)
-        if data is not None and sequence in came:
-            said = "got it"
-        elif data is not None:
-            # fetch() asks nothing when the segment is already here, and an
-            # exchange on another thread can land it while this one waits
-            # for the lock -- which is not the cookie's doing, and saying
-            # "got it" then would claim a result nobody measured.
-            said = "not needed -- another request brought it meanwhile"
-        else:
-            said = "got %s" % (came or "nothing for this track")
-        kodiutils.log("sabr session: asked for %d of %d without the cookie: "
-                      "%s" % (sequence, itag, said))
-        return data
+        Every multiview switch logged on a box fits it: the server sends a
+        switched-to track's audio no further back than two segments behind
+        the newest video it has sent (2170/2173, 2258/2261, 2415/2418,
+        2463/2466, 6049/6053...). Asking anyway cost an exchange, and the
+        cookieless ask .88 added cost one more and brought nothing nine
+        times in nine. Single channels are not like this -- a Secondary
+        track on E! came from 1220724, four behind its video -- so they are
+        always asked."""
+        if not self.composite:
+            return False
+        video = [max(seen) for itag, seen in self.held.items()
+                 if seen and self.track_of(itag) is None
+                 and itag not in self._audio_itags]
+        return bool(video) and sequence < max(video) - 2
 
     def _stand_in(self, itag, sequence):
         """The same segment of another track, for the one segment a switch

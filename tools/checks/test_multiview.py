@@ -111,11 +111,9 @@ def header(hid, itag, seq):
 positions = []
 # The newest video sequence this fake server has sent in the session.
 video_sent = [0]
-# Where the server keeps that: "cookie" -- in the NEXT_REQUEST_POLICY blob
-# the client echoes, so a request without it has no floor -- or "server",
-# where nothing a request carries moves it. Which one YouTube does is for a
-# box to say; the session has to cope with both.
-floor_kept = ["cookie"]
+# Whether this fake keeps a mosaic's floor (below). A single channel's
+# server does not: Secondary audio on E! came from four behind its video.
+floor_on = [True]
 
 
 def claimed(body):
@@ -151,11 +149,9 @@ def post(url, body):
     # whatever the request says -- every switch on a box fits it: wanted
     # 2463 with video sent to 2466, it sent 2464, though the request claimed
     # video only to 2464; asked again from earlier, nothing older.
-    echoed = re.search(rb"vs:(\d+);", body)
-    if floor_kept[0] == "server":
-        floor = video_sent[0] - 2
-    else:
-        floor = int(echoed.group(1)) - 2 if echoed else 0
+    # Nothing a request carries moves it: asked without the playback cookie,
+    # a box got nothing for the track nine times in nine.
+    floor = video_sent[0] - 2 if floor_on[0] else 0
     audio_start = max(start, floor)
     seqs = []
     for key, seq in (("audio:" + xtags[0], audio_start), ("video", start)):
@@ -172,10 +168,7 @@ def post(url, body):
         out += ump(20, header(hid, itag, seq))
         out += ump(21, bytes([hid]) + data)
         out += ump(22, bytes([hid]))
-    # A cookie minted for a request that carried none is marked, so a check
-    # can tell whether the session adopted it.
-    return out + ump(35, sabr._b(7, b"vs:%d;%s" % (video_sent[0],
-                                                  b"" if echoed else b"fresh")))
+    return out + ump(35, sabr._b(7, b"vs:%d;" % video_sent[0]))
 
 
 track_entries = []
@@ -187,6 +180,7 @@ session = sabr_session.Session("https://example/videoplayback", "", track_entrie
                                [sabr_bridge._entry(VIDEO)], "TVHTML5_UNPLUGGED", 7, "1.0",
                                post, live=True)
 session.set_tracks(track_entries, 0, {n: label for n, (_id, label, _l) in enumerate(tracks)})
+session.composite = True
 
 check("track 0 asked for its own audio",
       session.segment(1149, 101), b"audio:X2:101")
@@ -204,9 +198,9 @@ check("track 0 is no longer claimed as buffered",
 # -- the box's case: a switch to the segment ISA is playing ----------------
 # FOX plays; ISA reads video three segments past the audio; the switch to a
 # new track resumes on the segment being played, which is more than two
-# behind the newest video sent, so the server will not send it for the new
-# track in this session. Asked once without the playback cookie -- where
-# this fake, like (perhaps) YouTube, keeps that floor -- it does.
+# behind the newest video sent, so a mosaic's server will not send it for
+# the new track. The session knows that without asking: what ISA was given
+# for that segment stands in, straight away.
 import time as _time
 session.select_track(0)
 playing = counter[0] + 1
@@ -216,36 +210,50 @@ for n in range(playing, playing + 3):
 for n in range(playing + 3, playing + 6):
     session.segment(146, n)            # ISA's video thread runs ahead
 behind = playing + 2                   # where ISA resumes the new track
-cookie = session.echo
+asked = len(positions)
 started = _time.time()
 try:
     got = session.segment(3149, behind)
 except sabr_session.SabrError as exc:
     got = "error: %s" % exc
-check("a switch the session's cookie holds back is asked for without it, and comes",
-      (got, round(_time.time() - started) < 2),
-      (("audio:X4:%d" % behind).encode(), True))
-check("from inside the segment before it",
-      (behind - 1) * 5000 <= positions[-1] < behind * 5000, True)
-check("and the session keeps its own cookie, not that answer's",
-      (session.echo.startswith(b"vs:"), session.echo.endswith(b"fresh")), (True, False))
+check("a mosaic switch below the server's floor is what was playing, at once",
+      (got, round(_time.time() - started) < 1),
+      (("audio:X2:%d" % behind).encode(), True))
+check("without asking the server for what it will not send",
+      len(positions), asked)
 started = _time.time()
-check("and the new track is heard from the next segment",
+check("and the new track is heard from the next segment, from the server",
       (session.segment(3149, behind + 1), round(_time.time() - started) < 2),
       (("audio:X4:%d" % (behind + 1)).encode(), True))
+check("asked from inside the segment before it",
+      behind * 5000 <= positions[-1] < (behind + 1) * 5000, True)
+
+# -- a single channel's second audio is always asked for ---------------------
+# E! on a box: Secondary audio came from 1220724, four behind its video.
+# Standing in there would play Primary where the server would have sent
+# Secondary, so outside a mosaic the floor is not assumed.
+session.composite, floor_on[0] = False, False
+for n in range(behind + 2, behind + 5):
+    session.segment(146, n)
+asked = len(positions)
+check("(the segment asked for is more than two behind the video)",
+      behind + 1 < max(session.segments[146]) - 2, True)
+got = session.segment(2149, behind + 1)
+check("outside a mosaic a switch below the video is asked for, and comes",
+      (got, len(positions) > asked), (("audio:X0:%d" % (behind + 1)).encode(), True))
+session.composite, floor_on[0] = True, True
 
 # -- a server whose floor no request moves: the stand-in ---------------------
 # FOX News on a box: its audio held 2255 and 2256 from the start, ISA came
 # back to it wanting 2258, the server sent 2259 and 2260, and the claim
-# "2255..2260" then told it 2258 was already here. With the floor kept
-# where no request reaches it, the segment comes from what was playing.
-floor_kept[0] = "server"
-for n in range(behind + 2, behind + 4):
-    session.segment(3149, n)           # now the new track plays
+# "2255..2260" then told it 2258 was already here.
+base = counter[0] + 1
+for n in range(base, base + 2):
+    session.segment(3149, n)           # MS NOW plays
     session.segment(146, n)
-for n in range(behind + 4, behind + 7):
+for n in range(base + 2, base + 5):
     session.segment(146, n)
-wanted = behind + 3
+wanted = base + 1
 started = _time.time()
 try:
     got = session.segment(2149, wanted)
@@ -259,7 +267,27 @@ check("and the next segment is served at once, from the server or a stand-in",
       (nxt in (("audio:X0:%d" % (wanted + 1)).encode(),
                ("audio:X4:%d" % (wanted + 1)).encode()),
        round(_time.time() - started) < 2), (True, True))
-floor_kept[0] = "cookie"
+
+# -- an abandoned ask does not switch the audio back -------------------------
+# The bridge now answers ISA "not yet" and keeps pumping in the background,
+# so the ask ISA made for the old track before a switch is still running
+# after it. It must give up, not select the old track again.
+orphan = sabr_session.Session("https://example/videoplayback", "", track_entries[0],
+                              [sabr_bridge._entry(VIDEO)], "TVHTML5_UNPLUGGED", 7, "1.0",
+                              None, live=True)
+orphan.set_tracks(track_entries, 0, {0: "FOX", 1: "CNN", 2: "MS NOW"})
+calls = []
+
+
+def switch_meanwhile(url, body):
+    calls.append(1)
+    orphan.track = 1                   # another ask switched to CNN
+    return b""
+
+
+orphan.post = switch_meanwhile
+check("an ask for the old track that outlives a switch gives up",
+      (orphan.segment(1149, 900), orphan.track, len(calls)), (b"", 1, 1))
 
 # What ISA was given beats whichever track happens to hold the sequence: on
 # a box one switch played FOX, then MS NOW, then BBC for its stand-ins.

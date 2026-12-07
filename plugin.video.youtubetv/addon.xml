@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.7.89" provider-name="Breezyslasher">
+<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.7.90" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -35,6 +35,18 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 			<fanart>resources/fanart.png</fanart>
 		</assets>
 		<news>
+2026.12.7.90 - Faster audio switching on live TV
+- Changing audio track on a live channel or a multiview took around nine
+  seconds: Kodi waited twice for a request the add-on was holding open
+  until YouTube made the next segment. Those requests are now answered
+  "not yet" after a second and a half, and Kodi asks again, so a switch
+  waits at most about that long at each point. Kodi's log shows these
+  as "Download failed, HTTP error 503" with a retry: that is expected.
+- Multiview: when YouTube will not send the new channel's sound for the
+  moment Kodi resumes on, the add-on no longer asks it first; it plays
+  what was already playing for that moment straight away.
+- Removed the .88 cookie-less request: YouTube never answered it.
+
 2026.12.7.89 - A clearer log line for audio switching
 - No change to playback. When the add-on asks YouTube for a switched
   track's audio without the session cookie, the log now says whether

@@ -70,7 +70,7 @@ def forget(key):
 def set_context(url, config, audio, video, client_name, drm_params="",
                 candidates=None, max_height=1080, video_id="",
                 is_live=True, audio_url="", authorized=None,
-                audio_tracks=None):
+                audio_tracks=None, composite=False):
     """Leave everything the service needs to open the session itself.
 
     The url must already have its n solved: the plugin has the player JS and
@@ -115,6 +115,10 @@ def set_context(url, config, audio, video, client_name, drm_params="",
         # Multiview: one audio track per channel, default first, each
         # [audioTrack id, label]. Empty for everything else.
         "audio_tracks": audio_tracks or [],
+        # A multiview mosaic, where the server will not send a switched-to
+        # track's audio from behind the video it has sent (see
+        # sabr_session._segment).
+        "composite": bool(composite),
     })
     return key
 
@@ -367,6 +371,7 @@ def lookup(key):
         if len(track_entries) > 1:
             session.set_tracks(track_entries, 0, labels)
             session.track_languages = languages
+            session.composite = bool(stored.get("composite"))
             kodiutils.log("sabr bridge: %d audio tracks -- %s; "
                           "playing %s first"
                           % (len(track_entries),
@@ -1116,7 +1121,10 @@ def playable_url(player_response, max_height=1080):
                           "initialAuthorizedDrmTrackTypes") or [],
                       is_live=bool((player_response.get("videoDetails") or {}
                                     ).get("isLive")),
-                      audio_tracks=tracks)
+                      audio_tracks=tracks,
+                      composite=len(((player_response.get("playerConfig") or {})
+                                     .get("compositeVideoConfig") or {})
+                                    .get("sourceConfigs") or []) >= 2)
     kodiutils.log("sabr bridge: session %s, audio itag %s, video itag %s (%sp)"
                   % (key, audio.get("itag"), video.get("itag"),
                      video.get("height")))

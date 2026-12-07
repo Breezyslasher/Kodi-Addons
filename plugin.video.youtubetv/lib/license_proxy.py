@@ -51,6 +51,83 @@ TIMEOUT = 30
 # same-user local code can read, so a forged request cannot guess it.
 _SECRET = None
 
+# How long a segment request is held before ISA is told "not yet" (503).
+#
+# At the live edge ISA asks for a segment about five seconds before YouTube
+# has made it, and the bridge used to hold the request that whole time. ISA
+# cannot stop a download mid-request -- its worker checks for a stop only
+# between attempts (inputstream.adaptive 21, AdaptiveStream::worker) -- so
+# every audio switch waited for two of those holds: one to stop the old
+# audio's worker, one to stop the video's for the seek that follows. A box
+# log: switch picked 12:35:49.1, old audio released 53.4, new audio first
+# asked for 58.5.
+#
+# So the first few asks for a segment are held only briefly, and the pump
+# carries on in the background for the retry to collect. ISA retries a
+# failed segment after 500 ms and gives up after six attempts for a stream
+# it does not know is live, which ours is not marked as; after
+# SHORT_ANSWERS short answers the next ask waits as long as it takes, so
+# that limit is never reached on account of this.
+SHORT_WAIT_S = 1.5
+SHORT_ANSWERS = 3
+_JOBS = {}
+_JOBS_LOCK = threading.Lock()
+
+
+class _Job(object):
+    """One segment being pumped, which several asks may wait on."""
+
+    def __init__(self):
+        self.done = threading.Event()
+        self.body = b""
+        self.error = None
+        self.started = time.time()
+        self.short = 0
+
+
+def _job_for(key, session, itag, number):
+    job_key = (key, itag, number)
+    with _JOBS_LOCK:
+        now = time.time()
+        for stale in [k for k, j in _JOBS.items()
+                      if now - j.started > (60 if j.done.is_set() else 300)]:
+            del _JOBS[stale]
+        job = _JOBS.get(job_key)
+        if job is None:
+            job = _Job()
+            _JOBS[job_key] = job
+
+            def run():
+                try:
+                    job.body = session.segment(itag, number)
+                except Exception as exc:  # noqa: BLE001 -- handed to the asker
+                    job.error = exc
+                finally:
+                    job.done.set()
+
+            threading.Thread(target=run, daemon=True).start()
+    return job_key, job
+
+
+def segment_answer(key, session, itag, number):
+    """(status, body, short answers given) for one ISA segment ask.
+
+    None for the body means "not yet": the caller sends 503 and ISA asks
+    again. A SabrError from the pump is raised here, as it was when the
+    handler pumped for itself."""
+    job_key, job = _job_for(key, session, itag, number)
+    patient = job.short >= SHORT_ANSWERS
+    if not job.done.wait(None if patient else SHORT_WAIT_S):
+        with _JOBS_LOCK:
+            job.short += 1
+        return 503, None, job.short
+    with _JOBS_LOCK:
+        if _JOBS.get(job_key) is job:
+            del _JOBS[job_key]
+    if job.error is not None:
+        raise job.error
+    return (200 if job.body else 503), job.body, job.short
+
 
 def _bearer():
     """The credential for the licence exchange.
@@ -233,12 +310,19 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             if path == "/sabr/segment":
                 number = int((query.get("n") or ["0"])[0] or 0)
-                body = session.segment(itag, number)
+                status, body, short = segment_answer(key, session, itag,
+                                                     number)
+                if body is None:
+                    # Not yet: still being pumped (see SHORT_WAIT_S).
+                    self._send(503)
+                    return
                 kodiutils.log("sabr bridge: ISA asked itag %d for %d -> "
-                              "%d bytes" % (itag, number, len(body)))
+                              "%d bytes%s" % (itag, number, len(body),
+                                              " (after %d \"not yet\")" % short
+                                              if short else ""))
                 # 503, not an empty 200 and not 404: ISA retries a 503 and
                 # treats the other two as a segment that is broken or gone.
-                self._send(200 if body else 503, body, "video/mp4")
+                self._send(status, body, "video/mp4")
                 return
         except sabr_session.SabrError as exc:
             kodiutils.log_error("sabr bridge: %s" % exc)

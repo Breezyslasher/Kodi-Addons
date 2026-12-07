@@ -4044,3 +4044,50 @@ now **what ISA was last given for that sequence**, whichever track it came
 from, so what is heard does not hop between channels. The box log will say
 which: "asked for N of I without the cookie: got it", or what came instead.
 
+**The cookie was not it (2026.12.7.90).** A multiview log on .89: every
+cookie-less ask came back with nothing for the new track, nine in nine. The
+floor is not carried in the echoed blob, and the ask is gone. The stand-in
+stayed on one channel, as .88 meant it to. Single channels are different:
+switching E! from Primary to Secondary, the server sent 1220724 -- four
+behind the newest video -- so the floor is a mosaic's, and only a mosaic
+session (marked by the bridge from `compositeVideoConfig`) assumes it: an
+audio ask more than two segments behind the newest video held is served from
+what ISA was last given for it, without an exchange.
+
+## Why switching audio took nine seconds
+
+Not the bridge's pumping: ISA's own waiting. In that log the switch to BBC
+News was picked at 12:35:49.1; Kodi's "Waiting for audio thread to exit"
+came at 53.4, the instant the old audio's ask for 6054 was answered; the new
+audio was first asked for at 58.5, the instant the video's ask for 6055 was.
+Both were asks for segments YouTube had not made yet, which the bridge held
+open until it had -- around five seconds at the live edge, where ISA always
+is, because the manifest is static and ISA reads ahead as fast as it is
+served.
+
+inputstream.adaptive 21 (`AdaptiveStream::worker`) checks for a stop only
+between download attempts, so a held ask cannot be interrupted: stopping the
+audio for the switch, then the video for the seek that follows it, each
+waited for one. The same code says what a "not yet" costs: a failed attempt
+is retried after 500 ms, up to 6 attempts for a stream not marked live (10
+and 1000 ms for live), after which the stream is stopped.
+
+From 2026.12.7.90 the bridge holds an ask for at most `SHORT_WAIT_S` (1.5 s)
+and answers 503 if the segment is not there, with the pump carrying on in a
+background job that the retry collects. After `SHORT_ANSWERS` (3) such
+answers for one segment the next ask waits it out, so the six attempts are
+never spent on the live edge -- three short answers and their retries cover
+about six seconds, more than the five a segment takes. A switch now waits at
+most about 1.5 s at each of its two stops. The cost is in Kodi's log: ISA
+logs each 503 as "Download failed, HTTP error 503" and the retry as "Segment
+download failed, attempt N", usually once or twice per stream per segment
+at the live edge.
+
+A job outlives the ask that started it, so an ask for the old track made
+just before a switch is still pumping after it; it now gives up when it
+finds another track selected, instead of selecting its own again.
+
+The other way out, a dynamic manifest with an availabilityStartTime that
+keeps ISA from asking before a segment exists, was not taken: it changes how
+every live channel starts and seeks, for a delay the short holds remove.
+
