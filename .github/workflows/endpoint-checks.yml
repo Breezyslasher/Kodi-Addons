@@ -34,6 +34,7 @@ on:
       - 'plugin.video.nasa/**'
       - 'plugin.video.redbull.tv/**'
       - 'plugin.video.ted.talks/**'
+      - 'plugin.video.jafc/**'
       - 'plugin.video.tubitv/**'
       - 'plugin.video.plexondemand/**'
       - 'script.module.skipbuttons/lib/**'

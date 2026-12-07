@@ -25,6 +25,8 @@
   {"name": "iHeartRadio", "spec": "", "script": "plugin.audio.iheart/tools/smoke_test.py", "issue_label": "iheart-endpoint",
    "secrets": ["IHEART_EMAIL", "IHEART_PASSWORD"],
    "paths": ["plugin.audio.iheart/"]},
+  {"name": "Japanese Animated Film Classics", "spec": "", "script": "plugin.video.jafc/tools/smoke_test.py", "issue_label": "jafc-endpoint",
+   "paths": ["plugin.video.jafc/"]},
   {"name": "TED Talks", "spec": "", "script": "plugin.video.ted.talks/tools/smoke_test.py", "issue_label": "tedtalks-endpoint",
    "paths": ["plugin.video.ted.talks/"]},
   {"name": "Tubi (auth)", "spec": "plugin.video.tubitv/tools/endpoints.json", "script": "", "issue_label": "tubi-endpoint",
