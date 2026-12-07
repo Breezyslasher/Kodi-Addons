@@ -361,6 +361,35 @@ def hunt_multi(node, path, found):
             hunt_multi(value, path + "[]", found)
 
 
+AUDIO_TOTALS = collections.Counter()
+
+
+def audio_line(label, response):
+    """A title's audio tracks: id, YouTube's own name for it, default or
+    not, every other audioTrack field, and the codecs it comes in."""
+    formats = (response.get("streamingData") or {}).get("adaptiveFormats") or []
+    tracks = collections.OrderedDict()
+    for f in formats:
+        if "audio/" not in (f.get("mimeType") or ""):
+            continue
+        track = f.get("audioTrack") or {}
+        key = track.get("id") or "(no audioTrack)"
+        entry = tracks.setdefault(key, {"track": track, "codecs": [], "xtags": set()})
+        entry["codecs"].append("%s:%s" % (f.get("itag"), (f.get("mimeType") or "")
+                                          .split('codecs="')[-1].rstrip('"')))
+        entry["xtags"].add(_xtags(f.get("xtags")))
+    kind = label.split()[0]
+    AUDIO_TOTALS[(kind, len(tracks))] += 1
+    for key, entry in tracks.items():
+        track = entry["track"]
+        other = {k: v for k, v in track.items()
+                 if k not in ("id", "displayName", "audioIsDefault")}
+        print("      audio %-8s %-24r default=%-5s %s  xtags[%s]  %s"
+              % (key, track.get("displayName"), track.get("audioIsDefault"),
+                 " ".join(entry["codecs"]), "/".join(sorted(entry["xtags"])),
+                 other or ""))
+
+
 def caption_survey(client, stations):
     """Many titles: which carry captions, and in what shape."""
     print("\n== captions across titles (language/kind/trackName; no text)")
@@ -384,7 +413,7 @@ def caption_survey(client, stations):
             if airing.show_id and airing.show_id not in seen and len(seen) < 14:
                 seen.add(airing.show_id)
                 episodes.append(("guide", airing.show_id, ""))
-            if airing.on_air and airing.video_id and len(lives) < 3:
+            if airing.on_air and airing.video_id and len(lives) < 40:
                 lives.append(airing.video_id)
 
     def playable(browse_id, params):
@@ -405,16 +434,24 @@ def caption_survey(client, stations):
             if video_id:
                 count += 1
                 samples.append(("%s %d" % (kind, count), video_id))
+    # Many live channels, because local ones are refused from GitHub's
+    # runners; the loop below stops trying once eight have played.
     samples.extend(("live %d" % (i + 1), v) for i, v in enumerate(lives))
 
     fetched = 0
     totals = collections.Counter()
+    played_live = 0
     for label, video_id in samples:
+        if label.startswith("live") and played_live >= 8:
+            break
         try:
             response = client.player(video_id, api.new_cpn())
         except Exception as exc:  # noqa: BLE001
-            print("   %-28s %s" % (label, type(exc).__name__))
+            if not label.startswith("live"):
+                print("   %-28s %s" % (label, type(exc).__name__))
             continue
+        if label.startswith("live"):
+            played_live += 1
         # Markers, title by title: player and the watch page (next).
         for where, answer in (("player", response), ("next", None)):
             if answer is None:
@@ -443,6 +480,7 @@ def caption_survey(client, stations):
                     break
         tracks = _caption_line(label, response)
         totals[(label.split()[0], bool(tracks))] += 1
+        audio_line(label, response)
         if tracks and label.split()[-1] in ("1", "2"):
             # The add-on's own path, on real data: files written, languages,
             # and how many cues each holds. Not the text.
@@ -457,6 +495,8 @@ def caption_survey(client, stations):
             _fetch_formats(client, tracks[0])
     print("   totals: " + ", ".join("%s %s: %d" % (k, "with" if w else "without", n)
                                     for (k, w), n in sorted(totals.items())))
+    print("   audio tracks per title: " + ", ".join(
+        "%s with %d: %d" % (k, n, c) for (k, n), c in sorted(AUDIO_TOTALS.items())))
 
     print("\n== markers across titles: every key named like one, and on how"
           " many of the titles asked")
