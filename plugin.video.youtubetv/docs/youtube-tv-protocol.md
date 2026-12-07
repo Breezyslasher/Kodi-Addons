@@ -4184,10 +4184,16 @@ send a second that would bring the same video. Background exchanges no
 longer move the session's position at all (`_absorb(move=False)`), since
 restoring it afterwards could undo a newer one read meanwhile.
 
-Not yet seen on a box: two requests in flight at once on one SABR session.
-The earlier trouble with concurrent fetches was ours -- parts of two
-answers interleaved in one `_open` map -- which reading each answer whole
-removes.
+Two requests in flight at once on one SABR session: the earlier trouble
+with concurrent fetches was ours -- parts of two answers interleaved in one
+`_open` map -- which reading each answer whole removes. On a box (.96,
+2026-12-07 15:41, ESPN / ESPN2 / NFL Network / FS1) the server raised no
+objection, and three switches went from Kodi's "Closing stream player 1" to
+the new channel's audio in 0.95, 1.2 and 0.3 s, each one's first segments
+(8277..8278, 8279..8281, 8281..8283) served from what the background had
+fetched -- no stand-in anywhere. What is left is Kodi's own: stopping the
+old audio and seeking waits for ISA's in-flight attempt, up to the 0.5 s
+hold or, in the fifth (patient) attempt, the segment itself (the 1.2 s one).
 
 ## A kept client and an expired token
 
