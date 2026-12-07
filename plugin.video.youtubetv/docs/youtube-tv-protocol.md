@@ -4278,6 +4278,35 @@ Also named: `check_client_freshness`, `end_free_preview`,
 -- YouTube TV does not have them (it records instead) -- and no pause for
 watch history; its Privacy settings are the two clears.
 
+## Follow, one channel of a multiview, clear history (2026.12.7.97)
+
+Built from the ytvlr command table above and checked against a signed-in
+TV's answers (tools/api_menus.py, 2026-12-07):
+
+- **Follow.** Seven of the title pages sampled carry, in the header,
+  `unpluggedContentDetailsHeaderRenderer.bellFollowButton.
+  unpluggedBellFollowButtonRenderer` with a `startBellFollowEndpoint` and a
+  `stopBellFollowEndpoint`, each `{unpluggedBellFollowEndpoint:
+  {bellFollowParams, id}}`. The params decode to
+  `2 { 1 { 1: 1, 2: <the page's browse id> } 2: 1 3: 1 }` -- 3 is 1 to
+  follow, 0 to stop. Sports teams carry the same command inside a side
+  sheet (`unpluggedSportsActionMenuItemRenderer.onSelectCommand` /
+  `onUnselectCommand`, a 24-character team id). `route_follow` fetches the
+  show's page and sends the button's own command to `bell_follow`; nothing
+  is rebuilt.
+- **One channel of a multiview.** `watchEndpointCompositeConfig`
+  (`defaultActiveSourceVideoId` inside) was on 4 of 4 "Watch in multiview"
+  tiles and 0 of ~400 other play links, so it marks a mosaic. Its player
+  answer lists each channel's own live video id
+  (`compositeVideoConfig.sourceConfigs[].videoId`); `route_multiview_pick`
+  names them from the guide and plays the one picked. A multiview tile's
+  own side sheet (`requestType` `UNPLUGGED_SIDESHEET_REQUEST_TYPE_MULTIVIEW`)
+  holds a `commandExecutorCommand` and the mosaic's `watchEndpoint`.
+- **Clear watch / search history**: `history/clear_watch_history` and
+  `history/clear_search_history` with `{}`, as YouTube TV's Privacy
+  settings send them; settings buttons, each behind a confirmation.
+- **Reminders**: none. YouTube TV's app has no reminder call.
+
 ## Remove from Resume watching: not yet
 
 The request is known: the TV app's own code posts `{"feedbackTokens":
