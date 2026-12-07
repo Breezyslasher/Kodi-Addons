@@ -235,10 +235,12 @@ if u:
     check(PROPS.get("iheart.station") == dict(urllib.parse.parse_qsl(q(u)))["id"], "  now-playing service told",
           PROPS.get("iheart.name", ""))
     check(PROPS.get("lyricsview.handler") == "plugin.audio.iheart", "  Lyrics View hands lyrics to this add-on")
-    SETTINGS["use_hls"] = "true"
-    check_station_play("  play the HLS stream (setting)", q(u))
-    check(PROPS.get("iheart.hls") == "1", "  service told it is HLS")
-    SETTINGS["use_hls"] = "false"
+# The HLS setting, on an iHeart station that has an HLS stream (Z100): the
+# stations near the runner may be partner stations with only AAC.
+SETTINGS["use_hls"] = "true"
+check_station_play("  play the HLS stream (setting), Z100", "action=play&id=1469")
+check(PROPS.get("iheart.hls") == "1", "  service told it is HLS")
+SETTINGS["use_hls"] = "false"
 nxt, _ = first(near, folder=True, contains="offset=")
 if nxt:
     step("  next page", q(nxt))
@@ -377,6 +379,11 @@ def iptv_call(route, source):
     return got.get("data") or {}
 
 
+# A city with iHeart's own music stations, whatever city the runner is
+# placed in (Roanoke Rapids has six partner stations, with no songs listed).
+SELECTS[:] = [0]
+INPUTS[:] = ["15222"]
+run("action=choose_city")
 ch = iptv_call("/iptv/channels", "2")  # my city
 streams = ch.get("streams") or []
 check(len(streams) > 10 and all(s.get("radio") is True for s in streams), "IPTV Manager: city radio channels",
@@ -411,6 +418,7 @@ groups = sorted(set(g for s in both for g in s.get("group") or []))
 check(any(s["id"] == "iheart.1469" for s in both) and len(groups) >= 2, "  My Stations and my city together",
       "%d channels, groups %s" % (len(both), groups))
 run("action=unfollow&id=1469&name=test")
+SETTINGS["home_market"] = SETTINGS["home_city"] = ""
 
 
 # -- account ------------------------------------------------------------------
