@@ -48,13 +48,40 @@ def _addon_source():
 
 KNOWN = _addon_source()
 RESPONSES = []
+MARKER_TITLES = collections.defaultdict(set)
+MARKER_VALUES = collections.defaultdict(list)
+SHAPED = set()
+
+
+def _value_at(node, path):
+    """The first value at a hunt path (indices collapsed to [])."""
+    parts = [p for p in re.split(r"\.", path) if p]
+    def walk(node, parts):
+        if not parts:
+            return node
+        head = parts[0]
+        many = head.endswith("[]")
+        key = head[:-2] if many else head
+        while key.endswith("[]"):
+            key = key[:-2]
+        value = node.get(key) if isinstance(node, dict) else None
+        if many:
+            while isinstance(value, list):
+                value = value[0] if value else None
+        return walk(value, parts[1:]) if value is not None else None
+    found = walk(node, parts)
+    if isinstance(found, str) and found.isdigit():
+        return int(found)
+    return found if isinstance(found, (int, float)) else None
 
 # Skip Buttons needs a recap, an intro and where the credits start. Where a
 # service has them, they are in the player's or the watch page's metadata
 # under names like these -- searched by key name, so nothing has to be known
 # about where they would be.
 _MARKERISH = re.compile(r"marker|chapter|intro|credit|recap|skip|segment|"
-                        r"cue|endscreen|keyplay|highlight|timeline|heatmap",
+                        r"cue|endscreen|keyplay|highlight|timeline|heatmap|"
+                        r"outro|ending|endcard|autoplay|countdown|upnext|"
+                        r"nextepisode|binge|(?:ms|millis|seconds|secs)$",
                         re.I)
 _ENUM = re.compile(r"^[A-Z][A-Z0-9_]{1,40}$")
 # Keys whose value is never printed, whatever it looks like: an id in
@@ -74,6 +101,13 @@ def hunt(node, path, found):
                 if (isinstance(value, str) and _ENUM.match(value)
                         and not _PRIVATE_KEY.search(key)):
                     kind = "str %s" % value
+                elif isinstance(value, bool):
+                    kind = "bool %s" % value
+                elif isinstance(value, (int, float)):
+                    kind = "num"
+                elif (isinstance(value, str) and value.isdigit()
+                        and not _PRIVATE_KEY.search(key)):
+                    kind = "num-as-str"
                 elif isinstance(value, (list, dict)):
                     kind = "%s of %d" % (kind, len(value))
                 found[(here, kind)] += 1
@@ -240,13 +274,13 @@ def caption_survey(client, stations):
                 or "comed" in title else None)
             if target is None:
                 continue
-            for item in section.items[:3]:
+            for item in section.items[:4]:
                 if item.browse_id:
                     target.append(("home row", item.browse_id, item.params))
     seen = set()
     for station in stations:
         for airing in station.airings:
-            if airing.show_id and airing.show_id not in seen and len(seen) < 6:
+            if airing.show_id and airing.show_id not in seen and len(seen) < 14:
                 seen.add(airing.show_id)
                 episodes.append(("guide", airing.show_id, ""))
             if airing.on_air and airing.video_id and len(lives) < 3:
@@ -261,7 +295,7 @@ def caption_survey(client, stations):
         return found.video_id if found else None
 
     samples = []
-    for kind, pool, limit in (("film", films, 8), ("episode", episodes, 8)):
+    for kind, pool, limit in (("film", films, 12), ("episode", episodes, 12)):
         count = 0
         for _where, browse_id, params in pool:
             if count >= limit:
@@ -280,6 +314,32 @@ def caption_survey(client, stations):
         except Exception as exc:  # noqa: BLE001
             print("   %-28s %s" % (label, type(exc).__name__))
             continue
+        # Markers, title by title: player and the watch page (next).
+        for where, answer in (("player", response), ("next", None)):
+            if answer is None:
+                try:
+                    answer = client.call("next", {"videoId": video_id})
+                except Exception as exc:  # noqa: BLE001
+                    MARKER_TITLES[label].add(("%s failed" % where, type(exc).__name__))
+                    continue
+            found = collections.Counter()
+            hunt(answer, "", found)
+            for (path, kind), _count in found.items():
+                MARKER_TITLES[label].add((where + ": " + path, kind))
+                if kind in ("num", "num-as-str"):
+                    value = _value_at(answer, path)
+                    if value is not None:
+                        MARKER_VALUES[(where + ": " + path, label.split()[0])].append(value)
+            for name in ("playerOverlayAutoplayRenderer", "unpluggedEndScreenRenderer",
+                         "autoplay", "endscreen", "endScreen"):
+                if (name, label.split()[0]) in SHAPED:
+                    continue
+                for node in _find_all(answer, name):
+                    SHAPED.add((name, label.split()[0]))
+                    print("      shape of %s on %s (%s):" % (name, label, where))
+                    for line in _shape(node, 2):
+                        print("        " + line)
+                    break
         tracks = _caption_line(label, response)
         totals[(label.split()[0], bool(tracks))] += 1
         if tracks and label.split()[-1] in ("1", "2"):
@@ -296,6 +356,25 @@ def caption_survey(client, stations):
             _fetch_formats(client, tracks[0])
     print("   totals: " + ", ".join("%s %s: %d" % (k, "with" if w else "without", n)
                                     for (k, w), n in sorted(totals.items())))
+
+    print("\n== markers across titles: every key named like one, and on how"
+          " many of the titles asked")
+    asked = collections.Counter(label.split()[0] for label in MARKER_TITLES)
+    on = collections.defaultdict(collections.Counter)
+    for label, hits in MARKER_TITLES.items():
+        for path, kind in hits:
+            on[(path, kind)][label.split()[0]] += 1
+    if not on:
+        print("   none, on any title")
+    for (path, kind), kinds in sorted(on.items()):
+        values = ""
+        if kind in ("num", "num-as-str"):
+            sample = sorted({v for k in kinds
+                             for v in MARKER_VALUES.get((path, k), [])})
+            values = " values %s" % (sample[:6],)
+        print("   %-90s %-20s %s%s" % (path[-90:], kind, ", ".join(
+            "%s %d/%d" % (k, n, asked[k]) for k, n in sorted(kinds.items())),
+            values))
 
 
 def _first(items, test):
