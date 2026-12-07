@@ -4134,6 +4134,32 @@ playing. Two waits remained:
   track has a lock of its own; an exchange reads track and audio together
   under it, and judges what is active by the track it offered.
 
+### Hearing the old channel after a switch, and keeping every channel
+
+On .94 (2026-12-07, 15:25) switches were quick but, in the user's words,
+"it still plays old audio for a few seconds after it comes back, then new
+audio starts". That was the stand-in, working as designed: ISA resumes the
+new audio on the segment it is playing, three behind the newest video
+(PosTime 53.4 s, video held to 8099, audio wanted 8096), the floor was
+8097, and the old channel's 8096 -- up to five seconds of it -- stood in.
+
+The floor is about what the server will send *now*. A channel's segment
+asked for while it is among the newest two or three comes. So from .95,
+once the mosaic is playing (`keep_tracks`, set after `prime_tracks`),
+every exchange that brings something is followed by `_refresh_others`: for
+each channel not being played, short exchanges offering only that channel,
+from three behind the newest video, until it holds up to the video --
+normally one exchange per channel per segment, about 87 KB of audio, on a
+background thread taking the exchange lock one exchange at a time. They
+restore the session's position afterwards, so the playing channel's
+exchanges ask from where they were. A switch then finds the segment it
+resumes on already held for the channel picked; serving it from the cache
+selects that channel for the exchanges that follow. The stand-in is left
+for the first segments after the start, before a round has run.
+
+Log: "keeping CNN's audio up with the video: asked from N, now holds to M"
+once per playback, and again for any of these exchanges over 1.5 s.
+
 ## A kept client and an expired token
 
 The service builds one `api.Api` for the heartbeat and one for position

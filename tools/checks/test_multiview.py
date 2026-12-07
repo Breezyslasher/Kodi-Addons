@@ -114,6 +114,9 @@ video_sent = [0]
 # Whether this fake keeps a mosaic's floor (below). A single channel's
 # server does not: Secondary audio on E! came from four behind its video.
 floor_on = [True]
+# The newest segment the live stream has made, when a check sets it; the
+# fake sends nothing past it. Unset, it makes one per exchange.
+made = [None]
 
 
 def claimed(body):
@@ -158,12 +161,16 @@ def post(url, body):
         while seq in holds.get(key, ()):
             seq += 1
         seqs.append(seq)
-    counter[0] = max([counter[0]] + seqs)
-    video_sent[0] = max(video_sent[0], seqs[1])
+    if made[0] is not None:
+        seqs = [seq if seq <= made[0] else None for seq in seqs]
+    counter[0] = max([counter[0]] + [seq for seq in seqs if seq is not None])
+    video_sent[0] = max(video_sent[0], seqs[1] or 0)
     out = b""
     for (hid, itag, data), seq in zip(
-            ((1, 149, "audio:%s:%d" % (xtags[0], seqs[0])),
-             (2, 146, "video:%d" % seqs[1])), seqs):
+            ((1, 149, "audio:%s:%s" % (xtags[0], seqs[0])),
+             (2, 146, "video:%s" % seqs[1])), seqs):
+        if seq is None:
+            continue
         data = data.encode()
         out += ump(20, header(hid, itag, seq))
         out += ump(21, bytes([hid]) + data)
@@ -321,6 +328,35 @@ gate.set()
 pump.join()
 check("a switch's stand-in is served while an exchange waits at the edge",
       (got, took < 0.5, busy.track), (b"fox 702", True, 1))
+
+# -- the switch plays the channel picked, from the first segment ----------
+# .94 on a box: after picking CNN, FOX went on for up to five seconds -- the
+# stand-in -- because the server would not send CNN's audio for the segment
+# being played once the video was three ahead. Kept up as they are made,
+# every channel's segments are already here when the switch comes.
+kept = sabr_session.Session("https://example/videoplayback", "", track_entries[0],
+                            [sabr_bridge._entry(VIDEO)], "TVHTML5_UNPLUGGED", 7, "1.0",
+                            post, live=True)
+kept.set_tracks(track_entries, 0, {0: "FOX", 1: "CNN", 2: "MS NOW"})
+kept.composite, kept.background = True, False
+kept.prime_tracks()
+made[0] = counter[0]
+for step in range(8):                  # forty seconds of a live mosaic
+    made[0] += 1                       # YouTube makes the next segment,
+    kept.segment(146, made[0])         # ISA's video takes it at once,
+    if step >= 3:
+        kept.segment(1149, made[0] - 3)    # and FOX plays three behind it
+resume = made[0] - 3                   # where a switch resumes the audio
+asked = len(positions)
+check("(the segment resumed on is below the mosaic's floor)",
+      resume < video_sent[0] - 2, True)
+check("a switch plays the picked channel's own audio for it, not the old one",
+      (kept.segment(3149, resume), kept.track),
+      (("audio:X4:%d" % resume).encode(), 2))
+check("without an exchange to get it", len(positions), asked)
+check("and every other channel was kept up too",
+      resume in (kept.segments.get(2149) or {}), True)
+made[0] = None
 
 # What ISA was given beats whichever track happens to hold the sequence: on
 # a box one switch played FOX, then MS NOW, then BBC for its stand-ins.

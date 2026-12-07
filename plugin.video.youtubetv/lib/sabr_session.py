@@ -185,6 +185,13 @@ class Session(object):
         self._heard = {}
         # A multiview mosaic (set by the bridge): see _below_floor.
         self.composite = False
+        # Whether the other channels' audio is kept up with the video (see
+        # _refresh_others). Off until prime_tracks has run; tests turn
+        # ``background`` off to have it happen inline.
+        self.keep_tracks = False
+        self.background = True
+        self._refreshing = False
+        self._refresh_said = False
         self.post = post
         self.info = sabr.client_info(client_id, client_version)
         self.client_name = client_name
@@ -354,17 +361,29 @@ class Session(object):
             if ready is not None and ready():
                 return []
             self._seek = seek
-            return self._fetch()
+            done = self._fetch()
+            refresh = bool(done) and self._start_refresh()
+        if refresh:
+            if self.background:
+                threading.Thread(target=self._refresh_others,
+                                 name="sabr-tracks", daemon=True).start()
+            else:
+                self._refresh_others()
+        return done
 
     def _fetch(self):
         return self._exchange()
 
-    def _exchange(self):
+    def _exchange(self, track=None):
         with self._track_lock:
             # Track and audio together: a switch between reading one and
             # the other would offer one track's audio and file what came
             # back under another.
-            self._exchange_track, audio = self.track, list(self.audio)
+            if track is None:
+                self._exchange_track, audio = self.track, list(self.audio)
+            else:
+                self._exchange_track = track
+                audio = list(self.track_entries[track])
         position = self.position if self._seek is None else self._seek
         self._seek = None
         body = sabr.build_request(
@@ -586,6 +605,11 @@ class Session(object):
         for attempt in range(PUMP_LIMIT):
             held = self.segments.get(itag) or {}
             if sequence in held:
+                if number is not None and not attempt and self.keep_tracks:
+                    # Another channel's audio already here -- kept up by
+                    # _refresh_others -- is still the switch: the exchanges
+                    # from now on offer this track.
+                    self.select_track(number)
                 return self._served(number, held[sequence], sequence, itag)
             if number is not None:
                 if attempt and self.track != number:
@@ -765,6 +789,101 @@ class Session(object):
                       % (PUMP_LIMIT, counts or "nothing"))
         return bool(self.segments)
 
+    # -- the other channels' audio -----------------------------------------
+    #
+    # A mosaic's server sends a newly offered track's audio no further back
+    # than two segments behind the newest video it has sent, and ISA plays
+    # about three behind that -- so the segment a switch resumes on could
+    # never come from the server, and the old channel's stood in for it:
+    # up to five seconds of FOX after picking CNN (2026-12-07, .94: "it
+    # still plays old audio for a few seconds"). Asked for while they are
+    # new, every channel's segments do come. So after each exchange that
+    # brought something, each channel not being played is asked for what it
+    # lacks up to the newest video -- one short exchange per channel per
+    # segment, about 87 KB of audio each -- and a switch finds the segment
+    # it resumes on already here, in the channel picked.
+
+    REFRESH_PER_TRACK = 4
+
+    def _newest(self, number=None):
+        """Newest sequence held for audio track ``number``, or for video
+        when None; None when there is none."""
+        try:
+            found = [max(seen) for itag, seen in list(self.segments.items())
+                     if seen and (self.track_of(itag) == number if number
+                                  is not None else (self.track_of(itag) is None
+                                                    and itag not in
+                                                    self._audio_itags))]
+        except RuntimeError:    # another thread added a track meanwhile
+            return None
+        return max(found) if found else None
+
+    def _behind(self):
+        """The channels not being played whose audio stops short of the
+        video, for a mosaic once it is playing."""
+        if not (self.keep_tracks and self.composite
+                and len(self.track_entries) > 1):
+            return []
+        video = self._newest()
+        if video is None:
+            return []
+        behind = []
+        for number in range(len(self.track_entries)):
+            newest = self._newest(number)
+            if number != self.track and (newest is None or newest < video):
+                behind.append(number)
+        return behind
+
+    def _start_refresh(self):
+        with self._track_lock:
+            if self._refreshing or not self._behind():
+                return False
+            self._refreshing = True
+            return True
+
+    def _refresh_others(self):
+        """Bring every other channel's audio up to the newest video, one
+        exchange at a time so ISA's own asks get in between."""
+        try:
+            for number in self._behind():
+                for _ in range(self.REFRESH_PER_TRACK):
+                    with self._lock:
+                        if number == self.track:
+                            break
+                        video = self._newest()
+                        before = self._newest(number)
+                        if video is None or (before is not None
+                                             and before >= video):
+                            break
+                        want = video - 3 if before is None else max(
+                            before + 1, video - 3)
+                        # The playing channel's position is the session's;
+                        # asking for another channel from further back must
+                        # not move it.
+                        position = self.position
+                        self._seek = self._start_of(want)
+                        started = time.time()
+                        try:
+                            self._exchange(track=number)
+                        finally:
+                            self.position = position
+                        took = time.time() - started
+                        if took > 1.5 or not self._refresh_said:
+                            self._refresh_said = True
+                            kodiutils.log(
+                                "sabr session: keeping %s's audio up with the "
+                                "video: asked from %d, now holds to %s (%.1fs)"
+                                % (self.track_labels.get(number, number), want,
+                                   self._newest(number), took))
+                        if self._newest(number) == before:
+                            break    # nothing newer made yet
+        except Exception as exc:  # noqa: BLE001 -- a refresh is optional
+            kodiutils.log("sabr session: could not keep the other channels' "
+                          "audio: %s" % exc)
+        finally:
+            with self._track_lock:
+                self._refreshing = False
+
     def _start_of(self, sequence):
         """A player time that makes the server send segment ``sequence``.
 
@@ -804,6 +923,7 @@ class Session(object):
                 if not self.fetch() and attempt:
                     time.sleep(1)
         self.select_track(playing)
+        self.keep_tracks = True
 
     def first_sequence(self, itag):
         held = self.segments.get(itag) or {}
