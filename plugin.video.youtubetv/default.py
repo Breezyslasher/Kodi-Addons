@@ -2285,12 +2285,66 @@ def route_iptv(what, port):
         manager.send_epg()
 
 
+def route_export_oauth():
+    """Show the YOUTUBETV_OAUTH secret the repository's online check needs.
+
+    tools/smoke_test.py signs in the way this add-on does: a Google API
+    project and a refresh token. Both are here, the project from wherever
+    oauth.credentials() finds it -- this add-on's settings, the YouTube
+    add-on's, or the build -- and the token from the stored sign-in. The
+    refresh token only works with the project that minted it, which is the
+    one credentials() answers with as long as nothing has changed since.
+
+    Shown, and kept in the profile for copying off the box, but never
+    logged: logs get shared, and this is the account.
+    """
+    import json
+    import os
+    from lib import oauth
+    client_id, secret = oauth.credentials()
+    refresh_token = oauth.load().get("refresh_token") or ""
+    missing = [what for what, value in (
+        ("no Google API project is set up", client_id and secret),
+        ("this add-on is not signed in", refresh_token)) if not value]
+    if missing:
+        kodiutils.ok_dialog("Nothing to export yet: %s. Sign in first, then "
+                            "try again." % " and ".join(missing),
+                            "Export sign-in")
+        return
+    blob = json.dumps({"client_id": client_id, "client_secret": secret,
+                       "refresh_token": refresh_token}, separators=(",", ":"))
+    path = os.path.join(kodiutils.profile_dir(), "youtubetv_oauth.json")
+    try:
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600),
+                  "w") as handle:
+            handle.write(blob)
+        saved = "It is also saved, readable only by you, as\n%s\n\n" % path
+    except Exception as exc:
+        kodiutils.log_error("export sign-in: could not save the file: %s"
+                            % type(exc).__name__)
+        saved = ""
+    kodiutils.log("export sign-in: shown on screen%s; the values are not "
+                  "logged" % (" and saved to the profile" if saved else ""))
+    xbmcgui.Dialog().textviewer(
+        "YOUTUBETV_OAUTH",
+        "On GitHub: the repository's Settings > Secrets and variables > "
+        "Actions > New repository secret. Name it YOUTUBETV_OAUTH and paste "
+        "this whole line as its value:\n\n%s\n\n%s"
+        "Anyone who has this line can use your YouTube TV account. Paste it "
+        "only into GitHub's secret settings -- never into an issue, a chat "
+        "or a log. Signing out of the add-on does not cancel it; removing "
+        "the app's access at myaccount.google.com/connections does."
+        % (blob, saved))
+
+
 def main():
     params = dict(parse_qsl(sys.argv[2][1:])) if len(sys.argv) > 2 else {}
     action = params.get("action")
 
     if action == "signin":
         _sign_in()
+    elif action == "export_oauth":
+        route_export_oauth()
     elif action == "signout":
         if xbmcgui.Dialog().yesno("YouTube TV", "Forget the stored session?"):
             auth.sign_out()

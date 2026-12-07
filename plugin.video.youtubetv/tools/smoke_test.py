@@ -19,8 +19,9 @@ often and the part that broke playback every time it did:
 **Signed in -- needs the YOUTUBETV_OAUTH secret.** A JSON object,
 ``{"client_id": ..., "client_secret": ..., "refresh_token": ...}``: the
 Google API project the add-on signs in with and a refresh token from a
-signed-in box (the add-on keeps it in its profile, in oauth.json). Skipped
-when unset. Then:
+signed-in box. The add-on assembles it for you: Settings > Account >
+"Export sign-in for the GitHub check" (shown at the Advanced settings level).
+Skipped when unset. Then:
 
 - the refresh token still trades for an access token;
 - the guide parses into stations with airings;
@@ -156,6 +157,21 @@ def check_n():
     return "%s -> %s in %.1fs" % (PROBE, result, time.time() - started)
 
 
+def check_signature():
+    """The url signature can be found and run. Not proof it is right --
+    nothing public can say that -- but a player change that hides the site
+    fails here the morning it ships."""
+    from lib import cipher
+    player_id, js = STATE["player"]
+    signer = cipher.transform(js, player_id)
+    probe = "AOq0QJ8wRgIhAKmvW2bJZ9Vv7yJ5o3VdR0Kz1iG0bQ5nC1qJ7mW8xY2zAiEA"
+    signed = signer(probe) if callable(signer) else cipher.apply(signer, probe)
+    if not signed or signed == probe or abs(len(signed) - len(probe)) > 4:
+        raise AssertionError("an implausible signature: %r" % signed)
+    how = "run under js2py" if callable(signer) else "read as a plan"
+    return "%d chars -> %d chars, %s" % (len(probe), len(signed), how)
+
+
 def check_known_n():
     reply = requests.get(KNOWN_URL, timeout=30,
                          headers={"User-Agent": api.UA})
@@ -273,6 +289,7 @@ def main():
             step("player js", check_player):
         step("signatureTimestamp", check_sts)
         step("n on today's player", check_n)
+        step("signature on today's player", check_signature)
     step("n on player %s" % KNOWN_PLAYER, check_known_n)
 
     blob = os.environ.get("YOUTUBETV_OAUTH", "")

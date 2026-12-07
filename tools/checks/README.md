@@ -48,6 +48,8 @@ that touches the add-on.
 Without credentials it checks what breaks playback most often and needs no
 account: that a page still names a player, and that `n` can be found and
 solved in it. With the `YOUTUBETV_OAUTH` repository secret -- a JSON object
-of `client_id`, `client_secret` and `refresh_token` -- it also signs in and
+of `client_id`, `client_secret` and `refresh_token`, which the add-on shows
+under Settings > Account > "Export sign-in for the GitHub check" -- it also
+signs in and
 reads the guide, Home, the Library and search, and asks `player` for what is
 on the first channel. It fetches no media and sends no heartbeat.

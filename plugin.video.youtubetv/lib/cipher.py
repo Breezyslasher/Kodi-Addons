@@ -182,6 +182,27 @@ def descramble(js, signature):
     return apply(parse(js), signature)
 
 
+def transform(js, player_id=""):
+    """What resolve() needs for this player: a plan, or a callable.
+
+    A plan where the transform can still be read (parse). Player 05692067
+    (2026-12) put its strings in a table and its scramble behind dispatcher
+    functions, so there is nothing to read; for a player like that the
+    player's own code is run instead, and that comes back as a callable.
+    """
+    try:
+        return parse(js)
+    except CipherError as exc:
+        from . import player_vm
+        kodiutils.log("cipher: %s; running the player's own code instead"
+                      % exc)
+        try:
+            return player_vm.signature_function(js, player_id)
+        except Exception as inner:
+            raise CipherError("%s, and running it failed too: %s"
+                              % (exc, inner))
+
+
 def resolve(cipher, plan):
     """Turn a ``signatureCipher`` value into a usable URL.
 
@@ -199,7 +220,7 @@ def resolve(cipher, plan):
         raise CipherError("signatureCipher carried no url")
     if not scrambled:
         return url
-    signature = apply(plan, scrambled)
+    signature = plan(scrambled) if callable(plan) else apply(plan, scrambled)
     joiner = "&" if "?" in url else "?"
     return "%s%s%s=%s" % (url, joiner, param, quote(signature, safe=""))
 

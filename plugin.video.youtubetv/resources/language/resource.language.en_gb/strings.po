@@ -261,3 +261,11 @@ msgstr ""
 msgctxt "#30090"
 msgid "Z to A"
 msgstr ""
+
+msgctxt "#30091"
+msgid "Export sign-in for the GitHub check"
+msgstr ""
+
+msgctxt "#30092"
+msgid "Shows the YOUTUBETV_OAUTH secret for the repository's online check: this add-on's Google API project and the refresh token it signed in with. Anyone who has it can use your YouTube TV account -- paste it only into GitHub's secret settings, never into an issue, a chat or a log."
+msgstr ""

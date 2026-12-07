@@ -79,6 +79,10 @@ var l=[Ha,h,3];(0,l[0])(l[2],l[1])}catch(z){return T[14]+c}
 return h[T[f^%(t_join)d]]("")}};
 Dq=function(a,b,c,d){var e=b^a,f,h;(a&114)==a&&d[T[e^%(d_set)d]](T[e^%(d_undef)d],c);
 (a|88)==a&&(f=Tr(3,e^%(d_tr)d,c),d[T[e^%(d_set)d]](T[e^%(d_n)d],f),h=[]);return h};
+Dc=function(a,b,c){var f=b^a;if(a===25)return decodeURIComponent(c)};
+Ec=function(a,b,c){var f=b^a;if(a===34)return encodeURIComponent(c)};
+Sx=function(a,b,c){var f=b^a;if(a===9){var h=c[T[2]]("");h[T[10]]();var t=h[0];h[0]=h[2];h[2]=t;return h[T[3]]("")}};
+Fu=function(h){var l={set:function(){}};if(h.s){var m=l,n=h.sp,p=Sx(9,1545,Dc(25,7487,h.s));m[T[5]](n,Ec(34,6447,p))}return l};
 Uu=function(c){var f=5,h;(h=c[T[f^%(u_j)d]][T[f^%(u_n)d]]||null)&&(h=Dq(f^77,f^%(u_k)d,h,c));return h};
 })(_yt_player);
 """ % {
@@ -135,6 +139,29 @@ check("a satisfies (a|88)==a", (solver.recipe[1] | 88) == solver.recipe[1], True
 check("the sentinel was loaded", "Xa" in solver.vm.loaded, True)
 check("only what ran was loaded", sorted(solver.vm.loaded),
       ["Dq", "Ha", "Rt", "Tr", "Xa"])
+
+# -- the url signature ------------------------------------------------------
+def expected_signature(scrambled):
+    from urllib.parse import unquote
+    h = list(unquote(scrambled))[::-1]
+    h[0], h[2] = h[2], h[0]
+    return "".join(h)
+
+
+from lib import cipher
+check("the signature site is read",
+      player_vm.signature_expression(PLAYER),
+      "Ec(34,6447,(Sx(9,1545,Dc(25,7487,__s))))")
+signer = cipher.transform(PLAYER, "synthetic")
+check("a string-table player's signature is run, not read", callable(signer), True)
+for scrambled in ("AB%3DCDEF==", "0123456789abcdef"):
+    check("signature of %s" % scrambled, signer(scrambled),
+          expected_signature(scrambled))
+check("resolve writes it into sp, encoded once",
+      cipher.resolve("s=AB%253DCDEF%3D%3D&sp=sig&url=https%3A%2F%2Fx%2Fv%3Fid%3D1",
+                     signer),
+      "https://x/v?id=1&sig=" + __import__("urllib.parse").parse.quote(
+          expected_signature("AB%3DCDEF=="), safe=""))
 
 # -- through nsig.solve: no set("n",...) here, so it must route to js2py ----
 nsig._MEMO.clear()

@@ -137,6 +137,15 @@
 						<hidden>true</hidden>
 					</control>
 				</setting>
+				<!-- For the repository's online check, not for playback:
+				     shows the YOUTUBETV_OAUTH secret on screen. -->
+				<setting id="export_oauth" type="action" label="30091" help="30092">
+					<level>2</level>
+					<data>RunPlugin(plugin://plugin.video.youtubetv/?action=export_oauth)</data>
+					<control type="button" format="action">
+						<close>true</close>
+					</control>
+				</setting>
 			</group>
 		</category>
 		<category id="integration" label="30045">

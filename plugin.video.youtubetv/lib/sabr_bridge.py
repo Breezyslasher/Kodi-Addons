@@ -915,8 +915,8 @@ def _file_url(fmt):
     import requests
     session = requests.Session()
     try:
-        _player_id, js = api.player_js(session)
-        url = cipher.resolve(blob, cipher.parse(js))
+        player_id, js = api.player_js(session)
+        url = cipher.resolve(blob, cipher.transform(js, player_id))
     except Exception as exc:
         kodiutils.log("sabr bridge: could not resolve the signature for itag "
                       "%s: %s" % (fmt.get("itag"), exc))

@@ -293,3 +293,77 @@ def solve_n(js, value, player_id=""):
     if solver is None:
         solver = _SOLVERS[key] = NSolver(js)
     return solver.solve(value)
+
+
+# -- the url signature ---------------------------------------------------------
+#
+# The signatureCipher site in 05692067, in the function that turns a format
+# into a url:
+#
+#     if(h.s){var m=l,n=h.sp,p=Ea(9,1545,Fa(25,7487,h.s));m[da[41]](n,Ga(34,6447,p))}
+#
+# Run separately, Fa(25,7487,x) is decodeURIComponent, Ea(9,1545,x) is the
+# scramble, and Ga(34,6447,x) is encodeURIComponent -- the classic
+# url.set(sp, encodeURIComponent(descramble(decodeURIComponent(s)))) behind
+# dispatchers. The whole expression is evaluated and its answer decoded
+# once, so cipher.resolve can encode the bare signature as it always has,
+# whatever this player or the next one wraps around the call.
+
+_SIG_SITE = re.compile(r"if\(\s*([\w$]+)\.s\s*\)\s*\{")
+
+
+def signature_expression(js):
+    """The site's expression, with ``__s`` where the scrambled value goes."""
+    for found in _SIG_SITE.finditer(js):
+        holder = found.group(1)
+        body = js[found.end():js.find("}", found.end())]
+        uses_s = re.compile(r"(?<![\w$])%s\.s(?![\w$])" % re.escape(holder))
+        for assign in re.finditer(r"(?<![\w$.])([\w$]+)\s*=\s*", body):
+            end = _scan_value(body, assign.end())
+            inner = body[assign.end():end]
+            if not uses_s.search(inner):
+                continue
+            inner = uses_s.sub("__s", inner)
+            var = re.compile(r"(?<![\w$.])%s(?![\w$])" % re.escape(assign.group(1)))
+            # url[da[41]](sp, ...) here; url.set(sp, ...) in older players.
+            outer = re.search(r"(?:\]|\.[\w$]+)\s*\(\s*[\w$.]+\s*,\s*",
+                              body[end:])
+            if outer:
+                start = end + outer.end()
+                wrapped = body[start:_scan_value(body, start)]
+                if var.search(wrapped):
+                    return var.sub(lambda _m: "(%s)" % inner, wrapped)
+            return inner
+    return None
+
+
+class SignatureSolver(object):
+    """The signature descramble of one player, run rather than read."""
+
+    def __init__(self, js):
+        self.expression = signature_expression(js)
+        if not self.expression:
+            raise PlayerVMError("no signatureCipher site in the player")
+        self.vm = PlayerVM(js)
+        kodiutils.log("cipher: the signature is %s, run under js2py"
+                      % self.expression.replace("__s", "s"))
+
+    def __call__(self, scrambled):
+        from urllib.parse import unquote
+        result = self.vm.eval("(function(__s){return %s})(%s)"
+                              % (self.expression, json.dumps(scrambled)))
+        if not isinstance(result, str) or not result:
+            raise PlayerVMError("the signature came back as %r" % (result,))
+        return unquote(result)
+
+
+_SIGNERS = {}
+
+
+def signature_function(js, player_id=""):
+    """A callable that descrambles a signature with the player's own code."""
+    key = player_id or str(len(js))
+    signer = _SIGNERS.get(key)
+    if signer is None:
+        signer = _SIGNERS[key] = SignatureSolver(js)
+    return signer

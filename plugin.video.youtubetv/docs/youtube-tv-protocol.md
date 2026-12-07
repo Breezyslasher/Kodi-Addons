@@ -3769,8 +3769,22 @@ player in node to compare was not available, and a public video's `MWEB` url
 answered 403 to the transformed `n`, the raw one and a deliberately wrong one
 alike, so it could not tell them apart.
 
-**Not fixed.** The signature cipher has the same new shape
-(`p=Ea(9,1545,Fa(25,7487,h.s))`) and `cipher.parse` cannot read it. Nothing
-that plays depends on it: the SABR url carries no signature, and the one
-caller, `_file_url`, feeds only the diagnostics that compare a SABR fetch
-with a plain file fetch.
+**The signature cipher, the same way** (2026.12.7.79). Its site kept its
+shape too:
+
+    if(h.s){var m=l,n=h.sp,p=Ea(9,1545,Fa(25,7487,h.s));m[da[41]](n,Ga(34,6447,p))}
+
+Run one at a time, `Fa(25,7487,x)` is `decodeURIComponent`, `Ea(9,1545,x)` is
+the scramble and `Ga(34,6447,x)` is `encodeURIComponent` -- the classic
+`url.set(sp, encodeURIComponent(descramble(decodeURIComponent(s))))`. So the
+whole expression is run and its answer decoded once, and `cipher.resolve`
+encodes the bare signature as it always has. `cipher.transform` still reads
+a plan where it can, and hands over to `player_vm` where it cannot.
+
+Checked against something independent: e937390a has the same site written
+plainly (`n=VHa(mO(h.s));l.set(m,yIa(n))`) *and* a transform `cipher.parse`
+can read, so both can be run on it -- and on 200 random signatures the read
+plan and the js2py run agree on every one. Nothing that plays depends on
+it: the one caller, `_file_url`, feeds the diagnostics that compare a SABR
+fetch with a plain file fetch, which say "no file url ... so the bytes
+cannot be compared" without it.

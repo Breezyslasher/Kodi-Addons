@@ -31,9 +31,11 @@ def check(what, got, want):
 
 
 source = open(ADDON + "/default.py", encoding="utf-8").read()
-# The service and the IPTV bridge build plugin urls of their own.
+# The service and the IPTV bridge build plugin urls of their own, and a
+# settings button is a url too: RunPlugin(plugin://...?action=export_oauth).
 elsewhere = ""
-for name in ("service.py", "lib/iptv.py", "lib/kodiutils.py", "lib/manifest.py"):
+for name in ("service.py", "lib/iptv.py", "lib/kodiutils.py", "lib/manifest.py",
+             "resources/settings.xml"):
     try:
         elsewhere += open(ADDON + "/" + name, encoding="utf-8").read()
     except OSError:
