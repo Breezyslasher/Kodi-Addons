@@ -185,20 +185,49 @@ def main():
     vod = _first(items, lambda item: item.video_id)
     # The kinds of title a skip marker would be on: a recording, an episode
     # of a series, a film.
+    # A recording: the Library's filter tabs, the way route_library reads
+    # them -- a tab's own items, or the page its token leads to.
     library = next((r for l, r in RESPONSES if l == "library"), None)
-    recording = _first(epg.parse_items(library) if library else [],
-                       lambda item: item.video_id)
+    recording = None
+    if library:
+        _rows, filters = epg.parse_library(library)
+        for section in filters:
+            candidates = list(section.items or [])
+            if not candidates and section.token:
+                try:
+                    candidates = epg.parse_items(client.continuation(section.token))
+                except Exception:  # noqa: BLE001
+                    candidates = []
+            recording = _first(candidates, lambda item: item.video_id)
+            if recording:
+                break
     show = next((r for l, r in RESPONSES
                  if l == "a show page (from the guide)"), None)
     episode = _first(epg.parse_items(show) if show else [],
                      lambda item: item.video_id)
+    # A film: Home's films row leads to each film's page, and the page has
+    # the playable item -- the way route_play_movie gets there.
     film = None
-    for label, response in list(RESPONSES):
-        if label.startswith("browse ") and response:
-            film = _first(epg.parse_items(response),
-                          lambda item: item.video_id and not item.browse_id)
+    for label, response in RESPONSES:
+        if not label.startswith("home") or not response:
+            continue
+        for section in epg.page_shelves(response):
+            if "movie" not in (section.title or "").lower():
+                continue
+            for item in section.items:
+                if not item.browse_id:
+                    continue
+                try:
+                    page = client.browse(item.browse_id, item.params or None)
+                except Exception:  # noqa: BLE001
+                    continue
+                film = _first(epg.parse_items(page), lambda i: i.video_id)
+                if film:
+                    break
             if film:
                 break
+        if film:
+            break
     for label, video_id in (("live", live[1].video_id if live else ""),
                             ("on demand", vod.video_id if vod else ""),
                             ("a recording", recording.video_id if recording else ""),
