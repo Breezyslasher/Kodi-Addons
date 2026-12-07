@@ -29,6 +29,7 @@ on:
       - '.github/workflows/youtubetv-recon.yml'
       - 'plugin.video.youtubetv/tools/api_survey.py'
       - 'plugin.video.youtubetv/tools/api_endpoints.py'
+      - 'plugin.video.youtubetv/tools/api_autoplay.py'
 
 concurrency:
   group: youtubetv-recon-${{ github.ref }}
@@ -76,4 +77,13 @@ jobs:
           sed -i '/::add-mask::/d' endpoints.txt
           { echo '### YouTube TV endpoints'; echo '```'
             cat endpoints.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Autoplay and Resume watching (research; never fails the job)
+        env:
+          YOUTUBETV_OAUTH: ${{ secrets.YOUTUBETV_OAUTH }}
+        run: |
+          python3 plugin.video.youtubetv/tools/api_autoplay.py \
+            | tee autoplay.txt || true
+          sed -i '/::add-mask::/d' autoplay.txt
+          { echo '### Autoplay and Resume watching'; echo '```'
+            cat autoplay.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
