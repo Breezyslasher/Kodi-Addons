@@ -2224,18 +2224,21 @@ def play_book_from(item_id, position):
             cumulative += f.get('duration', 0) or 0
         first = max([i for i, s in enumerate(starts) if s <= position] or [0])
 
+        # Queue every part and start at the current one, so Kodi shows "Track 29 / 44"
+        # and previous-track can go back a part.
         pl = xbmc.PlayList(xbmc.PLAYLIST_MUSIC)
         pl.clear()
-        for i in range(first, len(files)):
+        for i in range(len(files)):
             overall = position if i == first else starts[i]
             li = xbmcgui.ListItem(label=title)
-            set_music_info(li, title=title, artist=author, duration=files[i].get('duration', 0))
+            set_music_info(li, title=title, artist=author, duration=files[i].get('duration', 0),
+                           tracknumber=i + 1)
             if cover:
                 li.setArt({'thumb': cover, 'poster': cover, 'fanart': cover, 'icon': cover})
             li.setProperty('IsPlayable', 'true')
             pl.add(build_url(action='play_at_position', item_id=item_id, file_ino=files[i].get('ino'),
                              seek_time=overall - starts[i], overall_time=overall), li)
-        xbmc.Player().play(pl)
+        xbmc.Player().play(pl, startpos=first)
     except Exception as e:
         xbmc.log(f"[PLAY] play_book_from error: {e}", xbmc.LOGERROR)
         xbmcgui.Dialog().notification('Error', 'Playback failed', xbmcgui.NOTIFICATION_ERROR)
@@ -2268,25 +2271,27 @@ def _play_offline_book_from(item_id, position):
         xbmcgui.Dialog().notification('Error', 'Not found', xbmcgui.NOTIFICATION_ERROR)
         return
 
-    positions = [position]
+    # Every part, starting at the one holding `position` (see play_book_from).
+    positions, first = [position], 0
     if info.get('is_multifile'):
-        cumulative = 0.0
+        starts, cumulative = [], 0.0
         for f in sorted(info.get('files', []), key=lambda x: x.get('index', 0)):
-            if cumulative > position:
-                positions.append(cumulative)
+            starts.append(cumulative)
             cumulative += f.get('duration', 0) or 0
+        first = max([i for i, st in enumerate(starts) if st <= position] or [0])
+        positions = [position if i == first else st for i, st in enumerate(starts)]
 
     cover = info.get('cover_path')
     pl = xbmc.PlayList(xbmc.PLAYLIST_MUSIC)
     pl.clear()
-    for p in positions:
+    for n, p in enumerate(positions):
         li = xbmcgui.ListItem(label=info.get('title', 'Unknown'))
-        set_music_info(li, title=info.get('title', 'Unknown'), artist=info.get('author', ''))
+        set_music_info(li, title=info.get('title', 'Unknown'), artist=info.get('author', ''), tracknumber=n + 1)
         if cover and os.path.exists(cover):
             li.setArt({'thumb': cover, 'poster': cover, 'fanart': cover, 'icon': cover})
         li.setProperty('IsPlayable', 'true')
         pl.add(build_url(action='play_offline_at', item_id=item_id, seek_time=p), li)
-    xbmc.Player().play(pl)
+    xbmc.Player().play(pl, startpos=first)
 
 
 def play_at_position(item_id, file_ino, seek_time, overall_time=None):
