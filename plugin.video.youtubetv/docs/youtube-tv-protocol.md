@@ -4390,10 +4390,13 @@ interface word masked:
 - A sports event's buttons open a team picker (`sportsBellFollowEndpoint`,
   `sportsDvrEndpoint` -> `unpluggedPopupEndpoint`) instead.
 
-So a tile's context menu has one entry, "library and reminder...", which
-reads the show's page when chosen and offers only what applies: Add to *or*
-Remove from library, Remind me *or* Turn off the reminder
-(`route_show_options`). On a show's own page, where the header is already
+So a tile's context menu has two entries, "add to / remove from library"
+and "reminder", each reading the show's page when chosen: adding or setting
+goes straight ahead, removing or turning off asks first, and a show with no
+reminder says so (`route_in_library`, `route_reminder`; .100 had one entry
+and a list, .101 two). A context menu is drawn with the list, before
+anything is asked, so the entries cannot be worded by the state themselves
+without a page request per tile. On a show's own page, where the header is already
 read, the menu holds the one record entry and the one reminder entry that
 apply (`_dvr_one`, `_reminder_one`).
 

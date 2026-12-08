@@ -584,19 +584,23 @@ def route_station(station_id, name):
 
 
 def _show_menu(browse_id, name):
-    """One entry for a show's library and reminder, for a tile.
+    """A show's library and reminder entries, for a tile.
 
     A tile does not say whether its show is in the library or has a
     reminder on (the record toggles in tile menus carry no isToggled), and
-    offering both ways round is how a recording gets cancelled by somebody
-    aiming for the other one. The show's own page does say -- dvrOn and
-    bellFollowState in its header -- so this entry reads it when chosen and
-    offers only what applies (route_show_options)."""
+    a context menu is drawn when the list is, before anything is asked. The
+    show's own page does say -- dvrOn and bellFollowState in its header --
+    so each entry reads it when chosen: adding or setting goes straight
+    ahead, removing or turning off asks first (route_in_library,
+    route_reminder)."""
     if not browse_id:
         return []
-    return [("YouTube TV: library and reminder...",
-             "RunPlugin(%s)" % url(action="show_options",
-                                   browse_id=browse_id, name=name))]
+    return [("YouTube TV: add to / remove from library",
+             "RunPlugin(%s)" % url(action="in_library", browse_id=browse_id,
+                                   name=name)),
+            ("YouTube TV: reminder",
+             "RunPlugin(%s)" % url(action="reminder", browse_id=browse_id,
+                                   name=name))]
 
 
 def _reminder_one(browse_id, name, state):
@@ -613,37 +617,63 @@ def _reminder_one(browse_id, name, state):
     return {"on": [off], "off": [on]}.get(state, [on, off])
 
 
-def route_show_options(browse_id, name):
-    """What a show's page says applies to it, to pick from: add to or
-    remove from the library, and set or turn off a reminder."""
+def _show_page(browse_id, name):
+    """A show's page, or None having said why not."""
     client = _client()
     if not client:
+        return None
+    try:
+        return client.browse(browse_id)
+    except (auth.AuthError, api.ApiError) as exc:
+        kodiutils.ok_dialog(str(exc), "Could not open %s" % (name or browse_id))
+        return None
+
+
+def _either(what, labels):
+    """Which of two, when the page does not say; None on backing out."""
+    picked = xbmcgui.Dialog().select(what, labels)
+    return None if picked < 0 else picked == 0
+
+
+def route_in_library(browse_id, name):
+    """Add a show to the library, or -- after asking -- take it out, by
+    what its page says it is."""
+    page = _show_page(browse_id, name)
+    if page is None:
         return
     what = name or browse_id
-    try:
-        page = client.browse(browse_id)
-    except (auth.AuthError, api.ApiError) as exc:
-        kodiutils.ok_dialog(str(exc), "Could not open %s" % what)
-        return
     recording = epg.dvr_state(page)
-    reminder = epg.reminder_state(page)
-    choices = []
-    if recording is not False:
-        choices.append(("Remove from library", lambda: route_dvr(
-            browse_id, name, False)))
-    if recording is not True:
-        choices.append(("Add to library", lambda: route_dvr(
-            browse_id, name, True)))
-    if reminder in ("off", "unknown"):
-        choices.append(("Remind me when it airs", lambda: route_follow(
-            browse_id, name, True, page)))
-    if reminder in ("on", "unknown"):
-        choices.append(("Turn off the reminder", lambda: route_follow(
-            browse_id, name, False, page)))
-    picked = xbmcgui.Dialog().select(what, [label for label, _do in choices])
-    if picked < 0:
+    if recording is None:
+        add = _either(what, ["Add to library", "Remove from library"])
+        if add is not None:
+            route_dvr(browse_id, name, add)
+    elif not recording:
+        route_dvr(browse_id, name, True)
+    elif xbmcgui.Dialog().yesno("YouTube TV", "%s is in your library. "
+                                "Remove it, and stop recording it?" % what):
+        route_dvr(browse_id, name, False)
+
+
+def route_reminder(browse_id, name):
+    """Set a show's reminder, or -- after asking -- turn it off, by what its
+    page says; say so when YouTube TV offers none for it."""
+    page = _show_page(browse_id, name)
+    if page is None:
         return
-    choices[picked][1]()
+    what = name or browse_id
+    state = epg.reminder_state(page)
+    if state is None:
+        kodiutils.notify("YouTube TV doesn't offer a reminder for %s" % what)
+    elif state == "off":
+        route_follow(browse_id, name, True, page)
+    elif state == "on":
+        if xbmcgui.Dialog().yesno("YouTube TV", "The reminder for %s is on. "
+                                  "Turn it off?" % what):
+            route_follow(browse_id, name, False, page)
+    else:
+        on = _either(what, ["Remind me when it airs", "Turn off the reminder"])
+        if on is not None:
+            route_follow(browse_id, name, on, page)
 
 
 def route_follow(browse_id, name, on, page=None):
@@ -2574,8 +2604,10 @@ def main():
         _sign_in()
     elif action == "export_oauth":
         route_export_oauth()
-    elif action == "show_options":
-        route_show_options(params.get("browse_id", ""), params.get("name", ""))
+    elif action == "in_library":
+        route_in_library(params.get("browse_id", ""), params.get("name", ""))
+    elif action == "reminder":
+        route_reminder(params.get("browse_id", ""), params.get("name", ""))
     elif action == "follow":
         route_follow(params.get("browse_id", ""), params.get("name", ""),
                      params.get("on") == "1")

@@ -168,7 +168,8 @@ def page(dvr_on, bell):
     if bell:
         button["bellFollowState"] = bell
     return {"header": {"unpluggedContentDetailsHeaderRenderer": {
-        "subscribeButton": {"dvrButtonRenderer": {"dvrOn": dvr_on}},
+        "subscribeButton": {"dvrButtonRenderer": {} if dvr_on is None
+                            else {"dvrOn": dvr_on}},
         "bellFollowButton": {"unpluggedBellFollowButtonRenderer": button}}}}
 
 
@@ -191,32 +192,46 @@ check("a page's reminder entry is the one that applies",
        for state in ("off", "on", "unknown", None)],
       [["remind me when X airs"], ["turn off the reminder for X"],
        ["remind me when X airs", "turn off the reminder for X"], []])
-check("a tile has one entry, which asks the page when chosen",
-      [(label, "action=show_options" in cmd)
+check("a tile has two entries, each asking the page when chosen",
+      [(label, cmd.split("action=")[1].split("&")[0])
        for label, cmd in default._show_menu("id", "X")],
-      [("YouTube TV: library and reminder...", True)])
+      [("YouTube TV: add to / remove from library", "in_library"),
+       ("YouTube TV: reminder", "reminder")])
 check("and none without a show", default._show_menu("", "X"), [])
 
 ran = []
 default.route_dvr = lambda b, n, on: ran.append(("dvr", on))
 default.route_follow = lambda b, n, on, page=None: ran.append(("reminder", on))
-for dvr_on, bell, pick, want_labels, want_ran in (
-        (False, OFF, 1, ["Add to library", "Remind me when it airs"],
-         ("reminder", True)),
-        (True, ON, 0, ["Remove from library", "Turn off the reminder"],
-         ("dvr", False)),
-        (True, OFF, 1, ["Remove from library", "Remind me when it airs"],
-         ("reminder", True))):
-    client = FollowClient(page(dvr_on, bell))
+
+
+def chosen(route, dvr_on, bell, yes=True, pick=0):
+    client = FollowClient(page(dvr_on, bell) if bell != "none" else
+                          {"header": {"x": {"subscribeButton": {
+                              "dvrButtonRenderer": {"dvrOn": dvr_on}}}}})
     default._client = lambda quiet=False: client
-    answers["select"], ran[:] = pick, []
-    default.route_show_options("id", "The Show")
-    check("in library %s, reminder %s: offered only what applies"
-          % (dvr_on, bell[-8:].strip("_")),
-          (answers["labels"], ran), (want_labels, [want_ran]))
-answers["select"], ran[:] = -1, []
-default.route_show_options("id", "The Show")
-check("backing out does nothing", ran, [])
+    answers["yesno"], answers["select"], ran[:], said[:] = yes, pick, [], []
+    route("id", "The Show")
+    return list(ran)
+
+
+check("library, not in it: added straight away",
+      chosen(default.route_in_library, False, OFF), [("dvr", True)])
+check("library, in it: removed once confirmed",
+      chosen(default.route_in_library, True, OFF), [("dvr", False)])
+check("library, in it, not confirmed: left alone",
+      chosen(default.route_in_library, True, OFF, yes=False), [])
+check("library, page silent: picked from both",
+      chosen(default.route_in_library, None, OFF, pick=1), [("dvr", False)])
+check("reminder, off: set straight away",
+      chosen(default.route_reminder, False, OFF), [("reminder", True)])
+check("reminder, on: turned off once confirmed",
+      chosen(default.route_reminder, False, ON), [("reminder", False)])
+check("reminder, on, not confirmed: left alone",
+      chosen(default.route_reminder, False, ON, yes=False), [])
+check("reminder, none offered: says so and sends nothing",
+      (chosen(default.route_reminder, False, "none"), said),
+      ([], ["YouTube TV doesn't offer a reminder for The Show"]))
+answers["yesno"] = True
 
 print("failures:", fails)
 sys.exit(1 if fails else 0)

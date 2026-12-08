@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.7.100" provider-name="Breezyslasher">
+<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.7.101" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -37,6 +37,11 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 			<fanart>resources/fanart.png</fanart>
 		</assets>
 		<news>
+2026.12.7.101 - Library and reminder as two menu items
+- A show's context menu has "add to / remove from library" and
+  "reminder". Each checks the show: adding or setting a reminder goes
+  straight ahead, removing or turning one off asks first.
+
 2026.12.7.100 - Library and reminder: only what applies
 - What YouTube TV calls Follow is a reminder, so it is called that now.
 - A show's context menu has one entry, "library and reminder...", which
