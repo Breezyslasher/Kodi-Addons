@@ -2116,6 +2116,18 @@ def use_video_player_for_long_files(list_item, file_duration):
         list_item.setMimeType('video/mp4')
         list_item.setContentLookup(False)
         xbmc.log(f"[PLAY] {file_duration / 3600:.1f}h file: playing with VideoPlayer", xbmc.LOGINFO)
+        return True
+    return False
+
+
+def set_start_position(list_item, seconds, total, video_player):
+    """Have Kodi start at `seconds` instead of playing from 0 and seeking later.
+    PAPlayer reads the audiobook_bookmark property; VideoPlayer a video resume point."""
+    if not seconds or seconds <= 0:
+        return
+    list_item.setProperty('audiobook_bookmark', str(int(seconds * 1000)))
+    if video_player:
+        list_item.getVideoInfoTag().setResumePoint(seconds, total or 0)
 
 
 def play_audio(play_url, title, duration, library_service, item_id, episode_id=None,
@@ -2153,8 +2165,10 @@ def play_audio(play_url, title, duration, library_service, item_id, episode_id=N
     list_item = xbmcgui.ListItem(path=play_url)
     set_music_info(list_item, title=title, artist=artist, duration=duration)
     # Single-file items: the file is the whole book/episode
-    use_video_player_for_long_files(list_item, file_duration if file_duration is not None
-                                    else (duration if not file_offset else None))
+    this_file = file_duration if file_duration is not None else (duration if not file_offset else None)
+    long_file = use_video_player_for_long_files(list_item, this_file)
+    # Podcast episode lists carry a video tag (their description), so they play in VideoPlayer too.
+    set_start_position(list_item, start_position, this_file or duration, long_file or is_podcast)
 
     # Set cover art so Kodi's now-playing screen has something to render.
     if library_service and item_id:
@@ -2637,7 +2651,8 @@ def play_offline_item(item_id, episode_id=None, seek_position=None, queued=False
     if download_info.get('is_multifile'):
         file_duration = next((f.get('duration') for f in download_info.get('files', [])
                               if f.get('path') == file_path), None)
-    use_video_player_for_long_files(list_item, file_duration)
+    long_file = use_video_player_for_long_files(list_item, file_duration)
+    set_start_position(list_item, start_pos, file_duration or duration, long_file)
 
     # Set cover art for the now-playing screen. Prefer the locally
     # downloaded cover; fall back to server URL if we're back online.

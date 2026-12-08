@@ -95,8 +95,8 @@ class PlaybackMonitor:
             if not self._wait_for_our_file():
                 xbmc.log("[MONITOR] Our file never started playing", xbmc.LOGWARNING)
                 return
-            
-            xbmc.sleep(1500)
+
+            xbmc.sleep(500)
             
             # Try to get duration from player if we don't have a valid one
             if self.duration <= 1:
@@ -229,6 +229,19 @@ class PlaybackMonitor:
     def _seek_to_start(self, attempts=3):
         """Seek to start_position and confirm the player got there, retrying if not."""
         target = self.start_position
+        # Kodi is normally told the start position up front; then no seek is needed.
+        # The first time it reports shows whether it did, so don't wait longer than that.
+        for _ in range(12):
+            try:
+                now = self.player.getTime()
+            except Exception:
+                now = 0
+            if abs(now - target) < 30:
+                xbmc.log(f"[MONITOR] Started at {target:.1f}s (no seek needed)", xbmc.LOGINFO)
+                return True
+            if now > 0:
+                break
+            xbmc.sleep(250)
         for attempt in range(1, attempts + 1):
             for _ in range(10):  # Wait (up to 5s) until the stream reports its length
                 try:
