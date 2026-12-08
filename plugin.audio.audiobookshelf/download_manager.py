@@ -4,9 +4,12 @@ import xbmc
 import xbmcgui
 import xbmcvfs
 import requests
+import copy
 import threading
 import subprocess
 from datetime import datetime
+
+_metadata_lock = threading.Lock()
 
 
 class Progress:
@@ -48,6 +51,7 @@ class DownloadManager:
         self.metadata_file = os.path.join(self.download_path, 'downloads.json')
         self.resume_file = os.path.join(self.download_path, 'resume_positions.json')
         self.downloads = self._load_metadata()
+        self._saved = copy.deepcopy(self.downloads)  # what this process last read or wrote
         self.resume_positions = self._load_resume_positions()
         self.active_downloads = {}
         
@@ -87,10 +91,23 @@ class DownloadManager:
         return {}
     
     def _save_metadata(self):
-        """Save download metadata"""
+        """Write only this process's changes into downloads.json. Other Kodi processes
+        (e.g. another download finishing) may have saved entries since we loaded it."""
         try:
-            with open(self.metadata_file, 'w') as f:
-                json.dump(self.downloads, f, indent=2)
+            with _metadata_lock:
+                on_disk = self._load_metadata()
+                for key in set(self._saved) | set(self.downloads):
+                    if key not in self.downloads:
+                        on_disk.pop(key, None)  # deleted here
+                    elif self.downloads[key] != self._saved.get(key):
+                        on_disk[key] = self.downloads[key]  # added or changed here
+                tmp = f"{self.metadata_file}.{os.getpid()}.tmp"
+                with open(tmp, 'w') as f:
+                    json.dump(on_disk, f, indent=2)
+                os.replace(tmp, self.metadata_file)
+                self.downloads.clear()
+                self.downloads.update(on_disk)
+                self._saved = copy.deepcopy(on_disk)
         except Exception as e:
             xbmc.log(f"Error saving download metadata: {str(e)}", xbmc.LOGERROR)
     
