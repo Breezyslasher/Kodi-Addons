@@ -1308,8 +1308,11 @@ def list_episodes(item_id, sort_by='date'):
         item = library_service.get_library_item_by_id(item_id, expanded=1)
         episodes = item.get('media', {}).get('episodes', [])
         feed_url = item.get('media', {}).get('metadata', {}).get('feedUrl', '')
-        
-        
+        try:  # Episodes downloaded by older versions have no author for offline playback
+            download_manager.fill_author(item_id, item.get('media', {}).get('metadata', {}).get('author'))
+        except Exception:
+            pass
+
         show_markers = get_setting_bool('show_progress_markers', True)
         min_for_sort = get_setting_int('min_episodes_for_sort', 10)
         autoplay_next = get_setting_bool('autoplay_next_episode', False)
@@ -2833,6 +2836,7 @@ def download_podcast(item_id):
     try:
         item = library_service.get_library_item_by_id(item_id, expanded=1)
         podcast_title = item.get('media', {}).get('metadata', {}).get('title', 'Unknown Podcast')
+        podcast_author = item.get('media', {}).get('metadata', {}).get('author') or ''
         all_episodes = [ep for ep in item.get('media', {}).get('episodes', []) if ep.get('audioFile')]
 
         if not all_episodes:
@@ -2906,6 +2910,7 @@ def download_podcast(item_id):
                 item_data = {
                     'title': ep.get('title', 'Unknown'),
                     'podcast_title': podcast_title,
+                    'author': podcast_author,
                     'duration': ep.get('duration', 0),
                     'publishedAt': ep.get('publishedAt', 0),
                     'audio_file': ep.get('audioFile'),
@@ -2943,10 +2948,12 @@ def download_episode(item_id, episode_id):
             raise ValueError("Episode not found")
         
         podcast_title = item.get('media', {}).get('metadata', {}).get('title', 'Unknown Podcast')
-        
+        podcast_author = item.get('media', {}).get('metadata', {}).get('author') or ''
+
         item_data = {
             'title': episode.get('title', 'Unknown'),
             'podcast_title': podcast_title,
+            'author': podcast_author,
             'duration': episode.get('duration', 0),
             'publishedAt': episode.get('publishedAt', 0),
             'audio_file': episode.get('audioFile'),

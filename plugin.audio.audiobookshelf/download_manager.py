@@ -212,6 +212,20 @@ class DownloadManager:
         
         return download_info.get('file_path')
     
+    def fill_author(self, item_id, author):
+        """Give downloads of item_id that were saved without an author this one
+        (older episode downloads didn't store it). Returns True if any changed."""
+        if not author:
+            return False
+        changed = False
+        for info in self.downloads.values():
+            if info.get('item_id') == item_id and not info.get('author'):
+                info['author'] = author
+                changed = True
+        if changed:
+            self._save_metadata()
+        return changed
+
     def get_download_info(self, item_id, episode_id=None):
         """Get download metadata"""
         key = f"{item_id}_{episode_id}" if episode_id else item_id
