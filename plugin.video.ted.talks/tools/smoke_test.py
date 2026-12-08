@@ -317,16 +317,10 @@ if dubbed_slug:
     SETTINGS.pop("prefer_dubbed", None)
     Dialog.select = lambda self, heading, options, *a, **k: 0
 
-# Audio only
-res = run("action=audio&slug=sir_ken_robinson_do_schools_kill_creativity")
-li = res.get("li")
-ok = bool(res.get("resolved")) and li is not None and li.path.endswith(".mp3")
-if ok:
-    r = requests.get(li.path, timeout=20, stream=True, headers={"User-Agent": "Mozilla/5.0"})
-    ok = r.status_code == 200 and "audio" in (r.headers.get("Content-Type") or "")
-print("%s  audio only                         %s" % ("OK  " if ok else "FAIL", li.path if li is not None else "not resolved"))
-if not ok:
-    failures.append("audio")
+# Audio-only talks (TED "Podcast (audio only)"). TED no longer serves a
+# separate MP3, so these play through their normal HLS stream like any talk.
+check_play("audio-only talk plays (HLS)",
+           "action=play&slug=sir_ken_robinson_sir_ken_robinson_still_wants_an_education_revolution")
 
 import lib.api as api_mod  # noqa: E402
 # Talks from the home rows and from search are completed: speaker photos,

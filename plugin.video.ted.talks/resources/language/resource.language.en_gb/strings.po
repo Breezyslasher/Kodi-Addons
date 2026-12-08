@@ -86,10 +86,6 @@ msgctxt "#32123"
 msgid "More like this"
 msgstr ""
 
-msgctxt "#32124"
-msgid "Listen (audio only)"
-msgstr ""
-
 msgctxt "#32125"
 msgid "Play in another language..."
 msgstr ""

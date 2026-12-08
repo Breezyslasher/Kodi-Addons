@@ -32,7 +32,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like
       "Chrome/131.0.0.0 Safari/537.36")
 PER_PAGE = 24
 VIDEO_FIELDS = ("id slug title description duration presenterDisplayName publishedAt recordedOn videoContext "
-                "viewedCount featured hasDubbedStreams audioDownload type { name } "
+                "viewedCount featured hasDubbedStreams type { name } "
                 "primaryImageSet { url aspectRatioName } topics { nodes { name slug } } "
                 "speakers { nodes { slug firstname middlename lastname photoUrl whoTheyAre } }")
 
@@ -241,12 +241,6 @@ class Ted(object):
         """Talks like this one (the talk page's 'Watch next')."""
         data = self._gql("{ video(%s) { relatedVideos { %s } } }" % (self._args(slug=slug), VIDEO_FIELDS))
         return list((data.get("video") or {}).get("relatedVideos") or [])
-
-    def audio(self, slug):
-        """(title, MP3 url) of a talk's audio-only version, or (title, '')."""
-        data = self._gql("{ video(%s) { title audioDownload } }" % self._args(slug=slug))
-        video = data.get("video") or {}
-        return video.get("title") or "", video.get("audioDownload") or ""
 
     def speakers(self, page=1):
         """([{slug, fullName, avatar, description}], more) from the speaker

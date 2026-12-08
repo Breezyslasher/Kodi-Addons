@@ -113,8 +113,6 @@ def talk_item(t):
     menu = [(ku.localize(32123), "Container.Update(%s)" % url_for(action="related", slug=slug))]
     if t.get("hasDubbedStreams"):
         menu.append((ku.localize(32125), "RunPlugin(%s)" % url_for(action="dubbed", slug=slug)))
-    if t.get("audioDownload") and not audio_only:
-        menu.append((ku.localize(32124), "PlayMedia(%s)" % url_for(action="audio", slug=slug)))
     for name in speakers[:2]:
         menu.append((ku.localize(32120) % name, "Container.Update(%s)" % url_for(action="speaker", name=name)))
     li.addContextMenuItems(menu)
@@ -172,16 +170,6 @@ def choose_dub(api, slug):
     pick = xbmcgui.Dialog().select(ku.localize(32125), [language_name(c) for c in langs])
     if pick >= 0:
         xbmc.executebuiltin("PlayMedia(%s)" % url_for(action="play", slug=slug, lang=langs[pick]))
-
-
-def play_audio(api, slug):
-    title, mp3 = api.audio(slug)
-    if not mp3:
-        raise ApiError("no audio for %s" % slug)
-    li = xbmcgui.ListItem(title, path=mp3, offscreen=True)
-    li.setMimeType("audio/mpeg")
-    li.setContentLookup(False)
-    xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
 
 def newest(api, after=None):
@@ -325,8 +313,6 @@ def router(paramstring):
             related(api, params["slug"])
         elif action == "dubbed":
             choose_dub(api, params["slug"])
-        elif action == "audio":
-            play_audio(api, params["slug"])
         elif action == "newest":
             newest(api, params.get("after"))
         elif action == "topics":
@@ -350,7 +336,7 @@ def router(paramstring):
     except Exception as exc:  # noqa: BLE001  surface, don't crash Kodi
         ku.log_error("%s failed: %r" % (action, exc))
         ku.notify(ku.localize(32122), icon=xbmcgui.NOTIFICATION_ERROR)
-        if action in ("play", "audio"):
+        if action == "play":
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
         elif action == "dubbed":
             pass
