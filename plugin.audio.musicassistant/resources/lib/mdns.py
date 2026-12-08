@@ -157,3 +157,170 @@ def discover(timeout=2.0, service=SERVICE, target=MDNS_ADDR):
     finally:
         sock.close()
     return list(found.values())
+
+
+# ------------------------------------------------------------- advertising
+def _encode_name(name):
+    return b''.join(bytes([len(p)]) + p.encode('utf-8') for p in name.strip('.').split('.')) + b'\0'
+
+
+def _record(name, rtype, rdata, ttl, unique):
+    cls = 0x8001 if unique else 1        # cache-flush bit on records only we own
+    return _encode_name(name) + struct.pack('>HHIH', rtype, cls, ttl, len(rdata)) + rdata
+
+
+def local_ip():
+    """This device's IPv4 address on the local network (no packet is sent)."""
+    for target in ('224.0.0.251', '10.255.255.255'):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect((target, 5353))
+            ip = s.getsockname()[0]
+            if _usable(ip):
+                return ip
+        except OSError:
+            pass
+        finally:
+            s.close()
+    return None
+
+
+def parse_questions(data):
+    """(id, [(name, type, unicast_wanted)]) of a DNS query; [] for answers."""
+    qid, flags, qd = struct.unpack_from('>HHH', data, 0)
+    if flags & 0x8000:
+        return qid, []
+    pos, out = 12, []
+    for _ in range(qd):
+        name, pos = _name(data, pos)
+        qtype, qclass = struct.unpack_from('>HH', data, pos)
+        pos += 4
+        out.append((name.lower(), qtype, bool(qclass & 0x8000)))
+    return qid, out
+
+
+class Advertiser:
+    """Announces one DNS-SD service (e.g. this speaker, `_sendspin._tcp`) and
+    answers queries for it on the local network, until stop()."""
+
+    T_ANY = 255
+
+    def __init__(self, service, instance, port, txt, host=None, ip=None):
+        import threading
+        self.service = service.strip('.').lower()
+        self.instance = f"{instance}.{self.service}"
+        self.port = port
+        self.txt = txt
+        self.ip = ip or local_ip()
+        self.host = (host or 'kodi-' + format(random.getrandbits(32), '08x')) + '.local'
+        self._sock = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name='mdns-advertiser', daemon=True)
+
+    def _records(self, ttl=120, which=None):
+        txt = b''.join(bytes([len(e)]) + e for e in
+                       (f'{k}={v}'.encode('utf-8')[:255] for k, v in self.txt.items())) or b'\0'
+        recs = {
+            'ptr': _record(self.service, T_PTR, _encode_name(self.instance), ttl, False),
+            'srv': _record(self.instance, T_SRV, struct.pack('>HHH', 0, 0, self.port) +
+                           _encode_name(self.host), ttl, True),
+            'txt': _record(self.instance, T_TXT, txt, ttl, True),
+        }
+        if self.ip:
+            recs['a'] = _record(self.host, T_A, socket.inet_aton(self.ip), ttl, True)
+        return [recs[k] for k in (which or recs) if k in recs]
+
+    def _message(self, qid, answers, additional, question=b''):
+        qd = 1 if question else 0
+        return struct.pack('>HHHHHH', qid, 0x8400, qd, len(answers), 0, len(additional)) + \
+            question + b''.join(answers) + b''.join(additional)
+
+    def answer(self, data):
+        """(reply bytes, unicast?) for a query, or (None, False)."""
+        try:
+            qid, questions = parse_questions(data)
+        except (ValueError, struct.error, IndexError):
+            return None, False
+        answers, additional, unicast = [], [], False
+        for name, qtype, qu in questions:
+            any_ = qtype == self.T_ANY
+            if name == self.service and qtype in (T_PTR, self.T_ANY):
+                answers += self._records(which=['ptr'])
+                additional += self._records(which=['srv', 'txt', 'a'])
+            elif name == self.instance.lower() and qtype in (T_SRV, T_TXT, self.T_ANY):
+                answers += self._records(which=(['srv', 'txt'] if any_ else
+                                                ['srv'] if qtype == T_SRV else ['txt']))
+                additional += self._records(which=['a'])
+            elif name == self.host.lower() and qtype in (T_A, self.T_ANY):
+                answers += self._records(which=['a'])
+            elif name == '_services._dns-sd._udp.local' and qtype in (T_PTR, self.T_ANY):
+                answers.append(_record(name, T_PTR, _encode_name(self.service), 120, False))
+            else:
+                continue
+            unicast = unicast or qu
+        if not answers:
+            return None, False
+        additional = [r for r in additional if r not in answers]
+        return self._message(0, answers, additional), unicast
+
+    def start(self):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if hasattr(socket, 'SO_REUSEPORT'):
+            try:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+            except OSError:
+                pass
+        s.bind(('', 5353))
+        iface = socket.inet_aton(self.ip) if self.ip else socket.inet_aton('0.0.0.0')
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(MDNS_ADDR[0]) + iface)
+        if self.ip:
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, iface)
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+        s.settimeout(1.0)
+        self._sock = s
+        self._thread.start()
+
+    def _announce(self, ttl=120):
+        try:
+            self._sock.sendto(self._message(0, self._records(ttl), []), MDNS_ADDR)
+        except OSError:
+            pass
+
+    def _run(self):
+        next_announce, announced = time.monotonic(), 0
+        while not self._stop.is_set():
+            if announced < 3 and time.monotonic() >= next_announce:
+                self._announce()                       # at start: 0, 1, 3 s (RFC 6762 8.3)
+                announced += 1
+                next_announce = time.monotonic() + 2 ** (announced - 1)
+            try:
+                data, sender = self._sock.recvfrom(9000)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            reply, unicast = self.answer(data)
+            if reply is None:
+                continue
+            try:
+                if sender[1] != 5353:
+                    # Legacy unicast query: same id and question, to its port.
+                    qid = struct.unpack_from('>H', data, 0)[0]
+                    end = _name(data, 12)[1] + 4
+                    reply = struct.pack('>H', qid) + reply[2:4] + struct.pack('>H', 1) + \
+                        reply[6:12] + data[12:end] + reply[12:]
+                    self._sock.sendto(reply, sender)
+                elif unicast:
+                    self._sock.sendto(reply, sender)
+                else:
+                    self._sock.sendto(reply, MDNS_ADDR)
+            except (OSError, IndexError, struct.error):
+                pass
+
+    def stop(self):
+        self._stop.set()
+        if self._sock:
+            self._announce(ttl=0)                    # goodbye
+            self._thread.join(2)
+            self._sock.close()

@@ -31,6 +31,13 @@ v2026.12.9
   reported for the old stream was taken for yours)
 - Speaker: first sync correction of a new stream comes sooner
 - Speaker: output sample rate setting (48 kHz or 44.1 kHz)
+- Speaker: Kodi's volume and mute are Music Assistant's (remote volume keys work;
+  setting)
+- Speaker: Kodi's repeat and shuffle buttons change Music Assistant's queue
+- Speaker: Kodi shows the track's length and remaining time
+- Speaker: TV/receiver delay is shared with Music Assistant (it can set it too)
+- Speaker: option to let Music Assistant find and connect to Kodi, no server
+  address needed
 
 v2026.12.8
 - Built-in speaker: this Kodi shows up in Music Assistant as a player by

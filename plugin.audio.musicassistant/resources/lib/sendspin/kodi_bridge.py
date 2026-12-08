@@ -20,6 +20,7 @@ they run on one worker thread, never on the Sendspin reader thread. The
 old stream is always ended (EOF) before a new one is started, so Kodi never
 waits on a stream we still hold open.
 """
+import json
 import logging
 import os
 import queue
@@ -174,15 +175,32 @@ class _Player(xbmc.Player):
         self.bridge.post('ended')
 
 
+class _Monitor(xbmc.Monitor):
+    """Kodi notifications the speaker follows: volume and the player's
+    repeat/shuffle buttons."""
+
+    def __init__(self, bridge):
+        super().__init__()
+        self.bridge = bridge
+
+    def onNotification(self, sender, method, data):
+        if method in ('Application.OnVolumeChanged', 'Player.OnPropertyChanged'):
+            try:
+                self.bridge.post(method.replace('.', '_'), json.loads(data) if data else {})
+            except ValueError:
+                pass
+
+
 class Speaker(Listener):
     """One instance per service run; restart() on settings changes."""
 
     def __init__(self):
-        self.monitor = xbmc.Monitor()
+        self.monitor = _Monitor(self)
         self.player = _Player(self)
         self.events = queue.Queue()
         self.kodi_jobs = queue.Queue()
         self.client = None
+        self.advertiser = None
         self.pipeline = None
         self.client_thread = None
         self.metadata = {}
@@ -193,6 +211,7 @@ class Speaker(Listener):
         self.yielded = False
         self.expect_stop = False       # the next Kodi stop was caused by us
         self.startup_us = 0            # learned: how late Kodi starts a stream
+        self.revert_props = 0          # Kodi playlist changes we made ourselves
         self.sync = []
         self.sync_from = 0
         self.adjusted = False          # this stream had its first correction
@@ -205,38 +224,71 @@ class Speaker(Listener):
     def _config(self):
         return (setting('server_url'), setting('username'), setting_bool('speaker_enabled'),
                 speaker_name(), setting_int('speaker_lead_ms', 3000),
-                44100 if setting('speaker_sample_rate') == '1' else 48000)
+                44100 if setting('speaker_sample_rate') == '1' else 48000, kodi_volume_mode(),
+                server_connects())
 
     def start(self):
         self.config = self._config()
         server, _, enabled, name, lead = self.config[:5]
         _setup_logging(setting_bool('speaker_debug', False))
         self.next_discovery = 0
-        if enabled and not server:
+        inbound = server_connects()
+        if enabled and not server and not inbound:
             server = self._discover()
-        if not enabled or not server:
+        if not enabled or not (server or inbound):
             log.info('speaker disabled')
             WINDOW.clearProperty(PROP_PORT)
             return
         lead = max(1000, min(4500, lead))
         token = ''
-        try:
-            token = get_token()
-        except Exception as e:
-            log.warning('speaker: login failed: %s', e)
+        if not inbound:
+            try:
+                token = get_token()
+            except Exception as e:
+                log.warning('speaker: login failed: %s', e)
         cid = client_id()
+        delay = setting_int('speaker_delay_ms', 0)
         self.client = SendspinClient(
-            sendspin_url(server), cid, name, self, token=token or None,
+            sendspin_url(server or 'listen'), cid, name, self, token=token or None,
             software_version=xbmcaddon.Addon().getAddonInfo('version'),
-            mac_address=_mac(), lead_time_ms=lead, sample_rate=self.config[5])
+            mac_address=_mac(), lead_time_ms=lead, sample_rate=self.config[5],
+            output_delay_ms=max(0, delay))
         self.pipeline = AudioPipeline(self.client.clock, lead_ms=lead, rate=self.config[5])
-        self.pipeline.output_delay_us = setting_int('speaker_delay_ms', 0) * 1000
+        self._apply_delay(delay)
+        if kodi_volume_mode():
+            self.client.volume, self.client.muted = _kodi_volume()
         self.pipeline.on_skip = self._on_skip
         WINDOW.setProperty(PROP_PORT, str(self.pipeline.port))
         WINDOW.setProperty(PROP_CLIENT, cid)
+        if inbound:
+            # Music Assistant finds this speaker on the network and connects
+            # to it (spec 6.1): no server address or login needed.
+            from mdns import Advertiser
+            port = self.client.listen(8928)
+            self.advertiser = Advertiser('_sendspin._tcp.local', name[:63], port,
+                                         {'path': '/sendspin', 'name': name},
+                                         host='kodi-' + cid[-12:].replace('_', '-'))
+            try:
+                self.advertiser.start()
+                log.info('speaker: waiting for Music Assistant on port %d (advertised as "%s", %s)',
+                         port, name, self.advertiser.ip)
+            except OSError as e:
+                log.warning('speaker: cannot advertise on the network (%s); '
+                            'Music Assistant will not find this speaker', e)
+                self.advertiser = None
         self.client_thread = threading.Thread(target=self.client.run, name='ma-speaker', daemon=True)
         self.client_thread.start()
         log.info('speaker "%s" (%s) starting, local port %d', name, cid, self.pipeline.port)
+
+    def _apply_delay(self, delay_ms):
+        """The delay after Kodi (TV, receiver; ms, positive = it delays the
+        sound): Music Assistant compensates a positive one, sending the audio
+        earlier (Sendspin output_delay_ms, 0-5000). The spec has no negative
+        delay, so that part is applied here, by playing later."""
+        if self.client:
+            self.client.set_output_delay(max(0, delay_ms))
+        if self.pipeline:
+            self.pipeline.output_delay_us = min(0, delay_ms) * 1000
 
     def _discover(self):
         """No server address: use the one Music Assistant on the network,
@@ -256,6 +308,9 @@ class Speaker(Listener):
         return ''
 
     def stop(self):
+        if self.advertiser:
+            self.advertiser.stop()
+            self.advertiser = None
         if self.client:
             self.client.stop()
         if self.pipeline:
@@ -285,7 +340,7 @@ class Speaker(Listener):
                 if self.next_discovery and time.monotonic() >= self.next_discovery:
                     self.start()
                 continue
-            self.pipeline.output_delay_us = setting_int('speaker_delay_ms', 0) * 1000
+            self._apply_delay(setting_int('speaker_delay_ms', 0))
             self._apply_pending_metadata()
             self._auto_sync()
         self.stop()
@@ -380,7 +435,10 @@ class Speaker(Listener):
     def on_connected(self, server_name):
         WINDOW.setProperty(PROP_STATE, 'connected')
         if self.pipeline:
-            self.pipeline.set_volume(self.client.volume, self.client.muted)
+            if kodi_volume_mode():
+                self.pipeline.set_volume(100, False)   # Kodi's volume does it
+            else:
+                self.pipeline.set_volume(self.client.volume, self.client.muted)
         if self.yielded:
             self.client.set_available(False)
 
@@ -439,7 +497,103 @@ class Speaker(Listener):
             self.post('metadata')
 
     def on_volume(self, volume, muted):
-        self.pipeline.set_volume(volume, muted)
+        if kodi_volume_mode():
+            # Music Assistant's volume for this speaker is Kodi's volume.
+            self.post('set_kodi_volume', volume, muted)
+        else:
+            self.pipeline.set_volume(volume, muted)
+
+    def on_output_delay(self, delay_ms):
+        # Set in Music Assistant: keep it (spec: persisted), as the setting.
+        self.post('set_delay', delay_ms)
+
+    def on_controller_state(self, state):
+        self.post('controller', dict(state))
+
+    # ------------------------------------------ volume, delay, controls
+    def _ev_set_kodi_volume(self, volume, muted):
+        cur_volume, cur_muted = _kodi_volume()
+        if cur_volume != volume:
+            _rpc('Application.SetVolume', volume=int(volume))
+        if cur_muted != muted:
+            _rpc('Application.SetMute', mute=bool(muted))
+
+    def _ev_set_delay(self, delay_ms):
+        if setting_int('speaker_delay_ms', 0) != delay_ms:
+            log.info('speaker: Music Assistant set the output delay to %d ms', delay_ms)
+            xbmcaddon.Addon().setSetting('speaker_delay_ms', str(int(delay_ms)))
+
+    def _ev_Application_OnVolumeChanged(self, data):
+        if self.client and kodi_volume_mode():
+            volume = int(round(float(data.get('volume', self.client.volume))))
+            muted = bool(data.get('muted', self.client.muted))
+            if (volume, muted) != (self.client.volume, self.client.muted):
+                self.client.set_volume(volume, muted)
+
+    def _ev_Player_OnPropertyChanged(self, data):
+        """Kodi's repeat/shuffle buttons while our stream plays: they act on
+        Music Assistant's queue. Kodi's own playlist stays in order (it holds
+        the Previous/Next items around the stream)."""
+        prop = data.get('property') or {}
+        if self.revert_props:
+            self.revert_props -= 1
+            return
+        if not (self.playing_ours and self.client):
+            return
+        c = self.client.controller or {}
+        if 'repeat' in prop:
+            # One press = MA's next mode (off -> all -> one -> off).
+            nxt = {'off': 'repeat_all', 'all': 'repeat_one', 'one': 'repeat_off'}[c.get('repeat') or 'off']
+            self.client.command(nxt)
+            self.revert_props += 1
+            _rpc('Player.SetRepeat', playerid=0, repeat='off')
+        if 'shuffled' in prop:
+            self.client.command('unshuffle' if c.get('shuffle') else 'shuffle')
+            if prop['shuffled']:
+                # Kodi reordered [previous, stream, next] and unshuffling
+                # does not put it back: rebuild it around the same stream.
+                self.kodi_jobs.put(('rebuild',))
+
+    def _ev_controller(self, state):
+        old = getattr(self, '_last_modes', None)
+        modes = (state.get('repeat') or 'off', bool(state.get('shuffle')))
+        self._last_modes = modes
+        WINDOW.setProperty('musicassistant.speaker.repeat', modes[0])
+        WINDOW.setProperty('musicassistant.speaker.shuffle', 'true' if modes[1] else 'false')
+        if old is not None and old != modes and self.playing_ours:
+            xbmcgui.Dialog().notification(
+                'Music Assistant', 'Repeat: %s, shuffle %s' % (modes[0], 'on' if modes[1] else 'off'),
+                xbmcgui.NOTIFICATION_INFO, 2500, False)
+
+    def _duration_s(self, kodi_time=None):
+        """The track's length on Kodi's clock: Kodi counts from the start of
+        the stream, not of the track, so the end of the track lands at the
+        stream time it started at plus its length. That way Kodi's progress
+        bar and remaining time are right; its elapsed time is too when the
+        stream began with this track (a new stream starts for every play,
+        skip and seek)."""
+        dur = ((self.metadata or {}).get('progress') or {}).get('track_duration') or 0
+        pos = self._track_position_ms()
+        if not dur or pos is None:
+            return None
+        if kodi_time is None:
+            try:
+                kodi_time = self.player.getTime() if self.playing_ours else 0.0
+            except RuntimeError:
+                kodi_time = 0.0
+        return max(1.0, kodi_time - pos / 1000.0 + dur / 1000.0)
+
+    def _track_position_ms(self):
+        """The current track's position (spec 17.1.2), or None."""
+        m = self.metadata or {}
+        prog = m.get('progress')
+        if not prog or not self.client:
+            return None
+        now = self.client.clock.server_time(now_us())
+        pos = prog.get('track_progress', 0) + (now - (m.get('timestamp') or now)) * \
+            prog.get('playback_speed', 1000) / 1_000_000
+        dur = prog.get('track_duration') or 0
+        return max(0, min(pos, dur) if dur else pos)
 
     def _ev_metadata(self):
         self._update_now_playing()
@@ -452,7 +606,7 @@ class Speaker(Listener):
             self._update_now_playing()
 
     # ------------------------------------------------- Kodi Now Playing
-    def _listitem(self, url=''):
+    def _listitem(self, url='', duration_s=None):
         m = self.metadata or {}
         title = m.get('title') or 'Music Assistant'
         li = xbmcgui.ListItem(label=title, path=url)
@@ -467,6 +621,8 @@ class Speaker(Listener):
                 tag.setYear(int(m['year']))
             if m.get('track'):
                 tag.setTrack(int(m['track']))
+            if duration_s:
+                tag.setDuration(int(round(duration_s)))
             tag.setMediaType('song')
         except AttributeError:   # Kodi 19
             li.setInfo('music', {'title': title, 'artist': artist, 'album': m.get('album') or ''})
@@ -479,7 +635,7 @@ class Speaker(Listener):
         if not self.playing_ours:
             return
         try:
-            self.player.updateInfoTag(self._listitem(self.player.getPlayingFile()))
+            self.player.updateInfoTag(self._listitem(self.player.getPlayingFile(), self._duration_s()))
         except Exception as e:
             log.debug('now playing update failed: %s', e)
 
@@ -495,16 +651,23 @@ class Speaker(Listener):
                     if self._is_ours():
                         self.expect_stop = True
                         self.player.stop()
+                elif kind == 'rebuild':
+                    if self._is_ours():
+                        self.revert_props += 1
+                        _rpc('Player.SetShuffle', playerid=0, shuffle=False)
+                        self._play_current(rebuild=True)
                 elif kind == 'pause':
                     if self._is_ours() and not xbmc.getCondVisibility('Player.Paused'):
                         self.player.pause()
             except Exception as e:
                 log.warning('speaker: Kodi %s failed: %s', job[0], e)
 
-    def _play_current(self):
+    def _play_current(self, rebuild=False):
         pipeline = self.pipeline
         if not pipeline or not pipeline.active:
             return
+        if rebuild:
+            log.info('speaker: rebuilding Kodi playlist (shuffle pressed)')
         # Drop stale 'play' jobs: only the newest session matters.
         while True:
             try:
@@ -568,6 +731,32 @@ class Speaker(Listener):
                 self.startup_us = max(-limit, min(limit, self.pipeline.session_delta_us))
         else:
             log.debug('speaker: in sync (%+.0f ms)', median)
+
+
+def server_connects():
+    """Connection setting: Music Assistant connects to this Kodi (it finds
+    the speaker on the network) instead of Kodi connecting to the server."""
+    return setting('speaker_connection') == '1'
+
+
+def kodi_volume_mode():
+    """Music Assistant's volume for this speaker is Kodi's own volume (the
+    remote's volume keys reach Music Assistant), else a separate level."""
+    return setting_bool('speaker_kodi_volume', True)
+
+
+def _rpc(method, **params):
+    reply = xbmc.executeJSONRPC(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method,
+                                            'params': params}))
+    try:
+        return json.loads(reply).get('result')
+    except ValueError:
+        return None
+
+
+def _kodi_volume():
+    r = _rpc('Application.GetProperties', properties=['volume', 'muted']) or {}
+    return int(round(r.get('volume', 100))), bool(r.get('muted', False))
 
 
 def _mac():

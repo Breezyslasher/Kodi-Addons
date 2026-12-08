@@ -73,10 +73,11 @@ def _proxy_for(scheme, host):
 
 
 class WebSocket:
-    """A connected WebSocket. Use connect() to make one."""
+    """A connected WebSocket. Use connect() or accept() to make one."""
 
-    def __init__(self, sock):
+    def __init__(self, sock, server_side=False):
         self._sock = sock
+        self._server_side = server_side      # servers send unmasked frames
         self._buf = bytearray()
         self._send_lock = threading.Lock()
         self.closed = False
@@ -113,7 +114,7 @@ class WebSocket:
         mask = self._take(4) if b2 & 0x80 else None
         data = self._take(length)
         if mask:
-            data = bytes(c ^ mask[i % 4] for i, c in enumerate(data))
+            data = _xor(data, mask)
         return bool(fin), opcode, data
 
     def recv(self):
@@ -160,22 +161,21 @@ class WebSocket:
     def _send_frame(self, opcode, data):
         header = bytearray([0x80 | opcode])
         n = len(data)
+        bit = 0 if self._server_side else 0x80
         if n < 126:
-            header.append(0x80 | n)
+            header.append(bit | n)
         elif n < 65536:
-            header.append(0x80 | 126)
+            header.append(bit | 126)
             header += struct.pack('!H', n)
         else:
-            header.append(0x80 | 127)
+            header.append(bit | 127)
             header += struct.pack('!Q', n)
-        mask = os.urandom(4)
-        header += mask
-        # XOR with the repeated mask as one big integer (fast for big frames)
-        if n:
-            key = (mask * (n // 4 + 1))[:n]
-            masked = (int.from_bytes(data, 'big') ^ int.from_bytes(key, 'big')).to_bytes(n, 'big')
+        if self._server_side:
+            masked = bytes(data)
         else:
-            masked = b''
+            mask = os.urandom(4)
+            header += mask
+            masked = _xor(data, mask)
         with self._send_lock:
             if self.closed:
                 raise WebSocketClosed('connection is closed')
@@ -215,6 +215,15 @@ class WebSocket:
             self._sock.close()
         except OSError:
             pass
+
+
+def _xor(data, mask):
+    """data XOR the repeated 4-byte mask, as one big integer (fast)."""
+    n = len(data)
+    if not n:
+        return b''
+    key = (mask * (n // 4 + 1))[:n]
+    return (int.from_bytes(data, 'big') ^ int.from_bytes(key, 'big')).to_bytes(n, 'big')
 
 
 def _read_http_head(sock):
@@ -288,3 +297,47 @@ def connect(url, timeout=10, headers=None, user_agent='Kodi Music Assistant'):
     ws = WebSocket(sock)
     ws._buf += rest
     return ws
+
+
+def accept(sock, path='/sendspin', timeout=10):
+    """Server side of the handshake on an accepted socket: a WebSocket, or
+    None after refusing it. Requests with an Origin header (a web page on
+    the network) are refused, as Sendspin requires."""
+    sock.settimeout(timeout)
+    try:
+        data = b''
+        while b'\r\n\r\n' not in data:
+            chunk = sock.recv(4096)
+            if not chunk or len(data) > 65536:
+                raise WebSocketError('bad request')
+            data += chunk
+        head, rest = data.split(b'\r\n\r\n', 1)
+        lines = head.decode('latin-1').split('\r\n')
+        method, target = (lines[0].split(' ') + ['', ''])[:2]
+        headers = {}
+        for line in lines[1:]:
+            if ':' in line:
+                k, v = line.split(':', 1)
+                headers[k.strip().lower()] = v.strip()
+        key = headers.get('sec-websocket-key')
+        ok = (method == 'GET' and target.split('?', 1)[0] == path and key and
+              'websocket' in headers.get('upgrade', '').lower() and 'origin' not in headers)
+        if not ok:
+            code = '403 Forbidden' if 'origin' in headers else '404 Not Found'
+            sock.sendall(f'HTTP/1.1 {code}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'.encode())
+            sock.close()
+            return None
+        accept_key = base64.b64encode(hashlib.sha1(key.encode() + _GUID).digest()).decode()
+        sock.sendall(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n'
+                      'Connection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n' % accept_key).encode())
+        sock.settimeout(None)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        ws = WebSocket(sock, server_side=True)
+        ws._buf += rest
+        return ws
+    except (OSError, WebSocketError, UnicodeError):
+        try:
+            sock.close()
+        except OSError:
+            pass
+        return None

@@ -12,12 +12,14 @@
     <category label="Speaker">
         <setting id="speaker_enabled" type="bool" label="Use this Kodi as a Music Assistant speaker" default="true" />
         <setting id="sendspin_player_name" type="text" label="Speaker name (blank = Kodi device name)" default="" enable="eq(-1,true)" />
-        <setting id="speaker_yield_video" type="bool" label="Step aside while Kodi plays video" default="true" enable="eq(-2,true)" />
-        <setting id="speaker_auto_sync" type="bool" label="Automatic sync with other speakers" default="true" enable="eq(-3,true)" />
-        <setting id="speaker_delay_ms" type="slider" label="Extra delay for TV/receiver (ms, + = later)" default="0" range="-500,10,1000" option="int" enable="eq(-4,true)" />
-        <setting id="speaker_sample_rate" type="enum" label="Expert: output sample rate (Music Assistant converts to it)" values="48000 Hz|44100 Hz (CD)" default="0" enable="eq(-5,true)" />
-        <setting id="speaker_lead_ms" type="slider" label="Expert: audio sent ahead to Kodi (ms)" default="3000" range="1000,100,4500" option="int" enable="eq(-6,true)" />
-        <setting id="speaker_debug" type="bool" label="Expert: debug logging" default="false" enable="eq(-7,true)" />
+        <setting id="speaker_connection" type="enum" label="Connection" values="Kodi connects to the server above|Music Assistant finds and connects to Kodi" default="0" enable="eq(-2,true)" />
+        <setting id="speaker_yield_video" type="bool" label="Step aside while Kodi plays video" default="true" enable="eq(-3,true)" />
+        <setting id="speaker_kodi_volume" type="bool" label="Music Assistant volume is Kodi's volume (remote volume keys)" default="true" enable="eq(-4,true)" />
+        <setting id="speaker_auto_sync" type="bool" label="Automatic sync with other speakers" default="true" enable="eq(-5,true)" />
+        <setting id="speaker_delay_ms" type="slider" label="Delay of your TV/receiver (ms; Music Assistant can set it too)" default="0" range="-500,10,5000" option="int" enable="eq(-6,true)" />
+        <setting id="speaker_sample_rate" type="enum" label="Expert: output sample rate (Music Assistant converts to it)" values="48000 Hz|44100 Hz (CD)" default="0" enable="eq(-7,true)" />
+        <setting id="speaker_lead_ms" type="slider" label="Expert: audio sent ahead to Kodi (ms)" default="3000" range="1000,100,4500" option="int" enable="eq(-8,true)" />
+        <setting id="speaker_debug" type="bool" label="Expert: debug logging" default="false" enable="eq(-9,true)" />
     </category>
     <category label="Display">
         <setting id="items_per_page" type="number" label="Items per page" default="50" />

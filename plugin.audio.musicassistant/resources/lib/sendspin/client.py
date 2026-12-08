@@ -21,6 +21,8 @@ must return quickly (MA drops a client that stops answering pings).
 """
 import json
 import logging
+import queue
+import socket
 import struct
 import threading
 import time
@@ -41,6 +43,7 @@ PCM_FORMAT = {'codec': 'pcm', 'channels': 2, 'sample_rate': 48000, 'bit_depth': 
 
 def pcm_format(rate=48000):
     return dict(PCM_FORMAT, sample_rate=rate)
+PLAYER_COMMANDS = ('volume', 'mute', 'set_output_delay')
 CONTROLLER_COMMANDS = ('play', 'pause', 'stop', 'next', 'previous', 'volume', 'mute',
                        'repeat_off', 'repeat_one', 'repeat_all', 'shuffle', 'unshuffle',
                        'switch', 'seek', 'seek_relative')
@@ -60,6 +63,7 @@ class Listener:
     def on_controller_state(self, state): pass
     def on_group(self, group): pass
     def on_volume(self, volume, muted): pass
+    def on_output_delay(self, delay_ms): pass
 
 
 def sendspin_url(server_url):
@@ -75,8 +79,12 @@ def sendspin_url(server_url):
 class SendspinClient:
     def __init__(self, url, client_id, name, listener=None, token=None,
                  product='Kodi', software_version=None, mac_address=None,
-                 lead_time_ms=3000, buffer_capacity=2_000_000, sample_rate=48000):
+                 lead_time_ms=3000, buffer_capacity=2_000_000, sample_rate=48000,
+                 output_delay_ms=0):
         self.url = url
+        self.output_delay_ms = max(0, min(5000, int(output_delay_ms)))
+        self.listen_port = None      # set by listen(): Music Assistant connects to us
+        self._listener = None
         self.format = pcm_format(sample_rate)
         self.client_id = client_id
         self.name = name[:64]
@@ -95,6 +103,7 @@ class SendspinClient:
         self.active_roles = []
         self.server_name = None
         self.controller_commands = []
+        self.controller = {}         # latest server/state controller object
 
         self._ws = None
         self._stop = threading.Event()
@@ -109,6 +118,8 @@ class SendspinClient:
     # ------------------------------------------------------------ public API
     def run(self):
         """Connect and keep reconnecting until stop(). Blocks."""
+        if self.listen_port is not None:
+            return self._serve()
         backoff = 1
         while not self._stop.is_set():
             started = time.monotonic()
@@ -130,6 +141,64 @@ class SendspinClient:
             log.info('sendspin: reconnecting in %ss (%s)', backoff, reason)
             self._stop.wait(backoff)
             backoff = min(backoff * 2, 30)
+
+    # ----------------------------------------- server-initiated connections
+    def listen(self, port=8928):
+        """Let Music Assistant connect to us (spec 6.1) instead: bind the
+        Sendspin endpoint now, so the port can be advertised. Returns it."""
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            srv.bind(('0.0.0.0', port))
+        except OSError:
+            srv.bind(('0.0.0.0', 0))            # 8928 taken: any free port
+        srv.listen(4)
+        srv.settimeout(1.0)
+        self._listener = srv
+        self.listen_port = srv.getsockname()[1]
+        return self.listen_port
+
+    def _serve(self):
+        incoming = queue.Queue()
+
+        def acceptor():
+            while not self._stop.is_set():
+                try:
+                    sock, addr = self._listener.accept()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    return
+                ws = ws_mod.accept(sock)
+                if ws is None:
+                    continue
+                if self._connected.is_set() or not incoming.empty():
+                    # One server at a time: a second one is turned away.
+                    try:
+                        ws.send_text(json.dumps({'type': 'client/goodbye',
+                                                 'payload': {'reason': 'another_server'}}))
+                    except ws_mod.WebSocketError:
+                        pass
+                    ws.close()
+                    log.info('sendspin: refused a second server connection from %s', addr[0])
+                    continue
+                log.info('sendspin: Music Assistant connected from %s', addr[0])
+                incoming.put(ws)
+
+        threading.Thread(target=acceptor, name='sendspin-accept', daemon=True).start()
+        while not self._stop.is_set():
+            try:
+                ws = incoming.get(timeout=1.0)
+            except queue.Empty:
+                continue
+            reason = 'stopped'
+            try:
+                self._session(ws)
+            except Exception as e:
+                reason = str(e) or type(e).__name__
+            finally:
+                self._teardown(reason)
+        self._listener.close()
 
     def stop(self):
         self._stop.set()
@@ -158,6 +227,13 @@ class SendspinClient:
         if muted is not None:
             self.muted = bool(muted)
         self._send_state()
+
+    def set_output_delay(self, delay_ms):
+        """Report a local change of the delay after Kodi (TV, receiver)."""
+        delay_ms = max(0, min(5000, int(delay_ms)))
+        if delay_ms != self.output_delay_ms:
+            self.output_delay_ms = delay_ms
+            self._send_state()
 
     def command(self, command, **args):
         """Send a controller command (play, pause, next, ...) for our group."""
@@ -210,12 +286,14 @@ class SendspinClient:
         return {
             'volume': self.volume,
             'muted': self.muted,
-            'output_delay_ms': 0,
+            # Delay after Kodi's audio output (TV, receiver): MA sends our
+            # audio that much earlier (spec "Output delay").
+            'output_delay_ms': self.output_delay_ms,
             # Kodi must have `lead` ms of audio in hand before it plays, so
             # ask MA to start streams (and keep live streams) that far ahead.
             'required_lead_time_ms': lead + 500,
             'min_buffer_ms': min(5000, lead + 500),
-            'supported_commands': ['volume', 'mute'],
+            'supported_commands': list(PLAYER_COMMANDS),
         }
 
     def _send_state(self):
@@ -228,11 +306,12 @@ class SendspinClient:
         self._state_sent = self._state_sent or ok
         return ok
 
-    def _session(self):
-        ws = ws_mod.connect(self.url, timeout=15)
+    def _session(self, ws=None):
+        accepted = ws is not None
+        ws = ws or ws_mod.connect(self.url, timeout=15)
         self._ws = ws
         ws.settimeout(15)
-        if self.token:
+        if self.token and not accepted:
             ws.send_text(json.dumps({'type': 'auth', 'token': self.token,
                                      'client_id': self.client_id}))
             try:
@@ -343,6 +422,7 @@ class SendspinClient:
             if p.get('metadata') is not None:
                 self.listener.on_metadata(p['metadata'])
             if p.get('controller') is not None:
+                self.controller = p['controller']
                 self.controller_commands = p['controller'].get('supported_commands') or []
                 self.listener.on_controller_state(p['controller'])
         elif kind == 'group/update':
@@ -353,6 +433,11 @@ class SendspinClient:
                 self.volume = max(0, min(100, int(cmd['volume'])))
             elif cmd.get('command') == 'mute' and 'mute' in cmd:
                 self.muted = bool(cmd['mute'])
+            elif cmd.get('command') == 'set_output_delay' and 'output_delay_ms' in cmd:
+                self.output_delay_ms = max(0, min(5000, int(cmd['output_delay_ms'])))
+                self.listener.on_output_delay(self.output_delay_ms)
+                self._send_state()
+                return
             else:
                 return
             self.listener.on_volume(self.volume, self.muted)

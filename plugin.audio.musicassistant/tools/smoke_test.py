@@ -232,6 +232,85 @@ check('mDNS never uses a loopback sender address',
       mdns.servers_from(rec, sender='127.0.0.1') == [])
 check('mDNS: nothing found is an empty list', mdns.discover(timeout=0.3, target=('127.0.0.1', 9)) == [])
 
+# Music Assistant connects to Kodi (spec 6.1): advertised as _sendspin._tcp,
+# Sendspin endpoint served here. A fake server plays Music Assistant's part.
+adv = mdns.Advertiser('_sendspin._tcp.local', 'Kodi MA test', 8928,
+                      {'path': '/sendspin', 'name': 'Kodi MA test'}, host='kodi-test', ip='192.168.1.90')
+reply, _ = adv.answer(mdns.build_query('_sendspin._tcp.local'))
+rec = mdns.parse_response(reply)
+srv = [v for n, t, v in rec if t == mdns.T_SRV]
+txt = [v for n, t, v in rec if t == mdns.T_TXT]
+check('advertiser answers _sendspin._tcp with port, path and address',
+      srv == [('kodi-test.local', 8928)] and txt == [{'path': '/sendspin', 'name': 'Kodi MA test'}]
+      and ('kodi-test.local', mdns.T_A, '192.168.1.90') in rec, str(rec))
+check('advertiser ignores other services', adv.answer(mdns.build_query('_airplay._tcp.local'))[0] is None)
+
+import json as _json  # noqa: E402
+import time  # noqa: E402
+from sendspin import websocket as WS  # noqa: E402
+
+
+from sendspin.client import Listener as _Base  # noqa: E402
+
+
+class _Rec(_Base):
+    def __init__(self):
+        self.delays, self.connected = [], threading.Event()
+
+    def on_connected(self, name):
+        self.connected.set()
+
+    def on_output_delay(self, ms):
+        self.delays.append(ms)
+
+
+rec_l = _Rec()
+cl_in = SendspinClient('ws://unused/sendspin', 'kodi-test-id', 'Kodi MA test', rec_l, output_delay_ms=120)
+port = cl_in.listen(0)
+threading.Thread(target=cl_in.run, daemon=True).start()
+srv_ws = WS.connect(f'ws://127.0.0.1:{port}/sendspin', timeout=5)
+srv_ws.settimeout(5)
+hello = _json.loads(srv_ws.recv()[1])
+check('MA connects to Kodi: client/hello first', hello.get('type') == 'client/hello'
+      and hello['payload']['client_id'] == 'kodi-test-id')
+srv_ws.send_text(_json.dumps({'type': 'server/hello', 'payload': {'name': 'MA', 'active_roles': [
+    'player@v1', 'controller@v1', 'metadata@v1']}}))
+check('MA connects to Kodi: session up', rec_l.connected.wait(3))
+cl_in.clock.count = 99   # let state go out without a real clock sync
+cl_in._send_state()
+msgs = []
+deadline = time.time() + 3
+while time.time() < deadline:
+    m = _json.loads(srv_ws.recv()[1])
+    msgs.append(m)
+    if m.get('type') == 'client/state':
+        break
+st = [m for m in msgs if m.get('type') == 'client/state'][-1:]
+check('state reports output delay and set_output_delay', st and st[0]['payload']['player']['output_delay_ms'] == 120
+      and 'set_output_delay' in st[0]['payload']['player']['supported_commands'], str(st)[:200])
+srv_ws.send_text(_json.dumps({'type': 'server/command', 'payload': {'player': {
+    'command': 'set_output_delay', 'output_delay_ms': 250}}}))
+got = None
+deadline = time.time() + 3
+while time.time() < deadline and got is None:
+    m = _json.loads(srv_ws.recv()[1])
+    if m.get('type') == 'client/state':
+        got = m['payload']['player']['output_delay_ms']
+check('MA sets the output delay (kept, reported back)', rec_l.delays == [250] and got == 250,
+      f'{rec_l.delays} {got}')
+second = WS.connect(f'ws://127.0.0.1:{port}/sendspin', timeout=5)
+second.settimeout(5)
+bye = _json.loads(second.recv()[1])
+check('a second server is turned away', bye.get('type') == 'client/goodbye'
+      and bye['payload']['reason'] == 'another_server')
+try:
+    WS.connect(f'ws://127.0.0.1:{port}/sendspin', timeout=5, headers={'Origin': 'http://evil.example'})
+    check('upgrade with an Origin header is refused', False)
+except WS.WebSocketError:
+    check('upgrade with an Origin header is refused', True)
+cl_in.stop()
+srv_ws.close()
+
 # ------------------------------------------------------------------- live
 url, user, pw = (os.environ.get(k) for k in ('MA_URL', 'MA_USERNAME', 'MA_PASSWORD'))
 if not (url and user and pw):
