@@ -323,10 +323,23 @@ class PlaybackMonitor:
 
     def _refresh_listing(self):
         """Kodi refreshes the folder as playback stops, before the final position is
-        saved, so refresh it again if one of our folders is showing."""
+        saved, so refresh it again if one of our folders is showing. Two reloads at
+        once can leave the list doubled, so let Kodi's start and finish first."""
+        def ours_showing():
+            return not self.player.isPlaying() and \
+                xbmc.getInfoLabel('Container.FolderPath').startswith('plugin://plugin.audio.audiobookshelf')
         try:
-            if not self.player.isPlaying() and \
-                    xbmc.getInfoLabel('Container.FolderPath').startswith('plugin://plugin.audio.audiobookshelf'):
+            if not ours_showing():
+                return
+            for _ in range(20):  # Up to 2s for Kodi's own reload to start
+                if xbmc.getCondVisibility('Container.IsUpdating'):
+                    break
+                xbmc.sleep(100)
+            for _ in range(100):  # ...and up to 10s for it to finish
+                if not xbmc.getCondVisibility('Container.IsUpdating'):
+                    break
+                xbmc.sleep(100)
+            if ours_showing():
                 xbmc.executebuiltin('Container.Refresh')
         except Exception:
             pass
