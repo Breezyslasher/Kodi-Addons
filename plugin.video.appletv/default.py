@@ -5,6 +5,7 @@ import sys
 from urllib.parse import urlencode, parse_qsl, quote
 
 import xbmc
+import xbmcaddon
 import xbmcgui
 import xbmcplugin
 
@@ -121,11 +122,11 @@ def mark_watched_menu_item(item_id, entry=None):
     the title counts as watched on your other devices and leaves Continue
     Watching. Marking unwatched is not offered -- it was not captured.
 
-    Apple TV+ titles record this with POST /play-history. An iTunes purchase is
-    not in that graph (play-history 400s "unable to fetch last episode id"), so
-    a purchased film or episode records watched the way it records resume: a
-    MediaAPI playback-position PUT at the end, keyed by its store id. So carry
-    the store id, kind and duration for an iTunes movie/episode.
+    Every title records this with POST /play-history, keyed by its canonical id
+    (the app's markItemAsWatched) -- an iTunes purchase included, since it
+    resolves to a canonical umc id like everything else. An iTunes purchase also
+    carries its store id, so the action can clear its resume point to zero (the
+    app's second call) and drop it out of Continue Watching.
     """
     params = {"item_id": item_id}
     if entry and entry.get("itunes") and entry.get("adam_id") \
@@ -133,10 +134,37 @@ def mark_watched_menu_item(item_id, entry=None):
         params["itunes"] = "1"
         params["adam_id"] = str(entry["adam_id"])
         params["item_type"] = str(entry.get("type") or "Movie")
-        if entry.get("duration"):
-            params["duration"] = str(int(entry["duration"]))
+    # The item's own play path, rebuilt exactly as add_playable lays it out, so
+    # the action can clear Kodi's local resume bookmark for it -- Apple clears
+    # its position when a title is marked watched, but a bar Kodi cached from an
+    # earlier in-Kodi playback would otherwise linger.
+    if entry:
+        play_kwargs = {"item_id": item_id,
+                       "item_type": str(entry.get("type") or "Movie")}
+        if entry.get("external_id"):
+            play_kwargs["external_id"] = str(entry["external_id"])
+        params["play_path"] = url(action="play", **play_kwargs)
     return (L("mark_watched"), "RunPlugin(%s)" % url(
         action="mark_watched", **params))
+
+
+def clear_local_resume(path):
+    """Clear Kodi's own stored resume point for a plugin item and mark it
+    watched locally, so a title just marked watched on Apple stops showing a
+    progress bar Kodi cached from an earlier in-Kodi playback.
+
+    Uses Files.SetFileDetails (Kodi 20+); older Kodi lacks the method, so this
+    is best-effort and silently skips when it is not available.
+    """
+    if not path:
+        return
+    req = {"jsonrpc": "2.0", "id": 1, "method": "Files.SetFileDetails",
+           "params": {"file": path, "media": "video", "playcount": 1,
+                      "resume": {"position": 0, "total": 0}}}
+    try:
+        xbmc.executeJSONRPC(json.dumps(req))
+    except Exception as exc:
+        kodiutils.log("clear_local_resume skipped: %s" % exc)
 
 
 def watchlist_menu_items(item_id):
@@ -347,6 +375,13 @@ def add_playable(entry, cast=None):
     # finished game keeps its Kodi resume point, so it needs no such hand-off.
     if live_sport and (entry.get("resume") or {}).get("position"):
         play_params["resume_pos"] = int(entry["resume"]["position"])
+    # On-demand item with a Kodi resume point: tell the play flow so the service
+    # leaves resume to Kodi (which respects a "Play from beginning" choice)
+    # rather than also seeking to Apple's watched.time. Without it (a title
+    # reached via search/browse, not Continue Watching), the service may resume
+    # to watched.time -- the cross-device resume that has no Kodi point to rely on.
+    elif not live_sport and resume.get("position") and resume.get("total"):
+        play_params["has_kodi_resume"] = 1
     xbmcplugin.addDirectoryItem(
         HANDLE,
         url(action="play", **play_params),
@@ -482,6 +517,8 @@ def show_people(people):
 def show_person(api, person_id, name=""):
     """A person's own page: their details, then their films and shows."""
     if not person_id:
+        # Close the directory, or the list is left spinning on a bad id.
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
         return
     info = api.get_person_info(person_id)
     title = info.get("name") or name
@@ -559,6 +596,14 @@ def do_sign_out(auth, api):
     except Exception as exc:
         kodiutils.log_error("Sign-out request failed: %s" % exc)
     auth.clear()
+    # Playback left the account's bearer / media-user-token in these caches;
+    # a sign-out must not leave them on disk for the licence proxy or the
+    # reporter to reuse. They are rebuilt by the next playback.
+    for cache in ("playback_context.json", PLAYBACK_REPORT_CACHE):
+        try:
+            kodiutils.write_json(cache, {})
+        except Exception:
+            pass
     kodiutils.notify(L("sign_out"))
 
 
@@ -878,7 +923,7 @@ def pick_live_mode(resume_seconds=None):
 
 
 def do_play(api, item_id, item_type, external_id=None, kp_start=None, kp_end=None,
-            resume_pos=None):
+            resume_pos=None, has_kodi_resume=False):
     # An event carried in with its own feed (Continue Watching) plays that
     # feed directly. Only when the feed is not already known is the picker
     # offered, and only for an event that has more than one.
@@ -935,15 +980,18 @@ def do_play(api, item_id, item_type, external_id=None, kp_start=None, kp_end=Non
         return
 
     kodiutils.notify(L("sd_notice"))
-    write_report_context(playback, content_id=item_id, item_type=item_type)
+    write_report_context(playback, content_id=item_id, item_type=item_type,
+                         has_kodi_resume=has_kodi_resume)
     play_item = build_isa_listitem(playback)
     if is_live:
         # A live game starts where the menu said (live edge, from start, catch
         # up, or the Resume seek above) -- never where Kodi last left it. Kodi
         # otherwise resumes a sporting event from its own stored bookmark for
-        # this path, seeking on top of the choice; resumetime 0 tells it not to.
-        # A finished game is left alone, so it resumes like any on-demand title.
-        play_item.setProperty("resumetime", "0")
+        # this path, seeking on top of the choice; a resume point of 0 tells it
+        # not to. A finished game is left alone, so it resumes like on-demand.
+        play_item.getVideoInfoTag().setResumePoint(0)
+    elif not (seek_plays or seek_seconds or playback.get("override")):
+        apply_preroll_skip(play_item, playback)
     # Playback resolves from an id, so the item Kodi shows while playing knew
     # nothing about the title and its plot read "Not available". A title's own
     # page carries the description and the cast, which shelf items do not.
@@ -953,6 +1001,38 @@ def do_play(api, item_id, item_type, external_id=None, kp_start=None, kp_end=Non
         apply_title_info(play_item, api.get_title_info(item_id, item_type))
 
     xbmcplugin.setResolvedUrl(HANDLE, True, play_item)
+
+
+def kodi_resuming():
+    """Whether Kodi is about to resume this item from its own resume point.
+
+    Kodi hands a plugin the viewer's choice from its Resume / Play from
+    beginning dialog as a fourth argument, "resume:true" or "resume:false"
+    (absent on older Kodi or a PlayMedia call, which are fresh plays).
+    """
+    return len(sys.argv) > 3 and sys.argv[3].strip().lower() == "resume:true"
+
+
+def apply_preroll_skip(play_item, playback):
+    """Start playback past Apple's intro ident with a seek on open.
+
+    The ident is unencrypted and the title after it is not, so seeking over it
+    once playback is running crosses from a clear period into an encrypted one
+    after the audio engine has buffered the clear part -- on some video drivers
+    that wedges the picture or leaves ~20s of audio to drain. Setting Kodi's
+    StartOffset instead makes Kodi seek as the stream opens, the same way its
+    own resume does, before anything is buffered. A Resume is left alone: Kodi
+    seeks to the resume point itself, which is already past the ident.
+    """
+    if not kodiutils.get_setting_bool("apple_skip_preroll", True):
+        return
+    if kodi_resuming():
+        return
+    pre = (playback.get("start_markers") or {}).get("pre_roll_end") or 0.0
+    if pre < 2:
+        return
+    play_item.setProperty("StartOffset", "%.3f" % pre)
+    kodiutils.log("Start offset: skip pre-roll ident, open at %.1fs" % pre)
 
 
 def apply_title_info(item, info):
@@ -994,7 +1074,7 @@ def apply_title_info(item, info):
 
 
 def write_report_context(playback, duration=None, content_id=None,
-                         item_type=None):
+                         item_type=None, has_kodi_resume=False):
     """Leave the service what it needs to report this stream to Apple.
 
     Playback runs in a different process from this one, so the ids that mint
@@ -1007,6 +1087,14 @@ def write_report_context(playback, duration=None, content_id=None,
     if content_id:
         # Also what Continue Watching sends as its playerContentId.
         report["content_id"] = content_id
+    if item_type:
+        # Lets the service tell an episode (which has a next one) from a film.
+        report["play_type"] = item_type
+    # Whether Kodi has its own resume point for this item. When it does, the
+    # service leaves resume to Kodi (so "Play from beginning" is honoured); when
+    # it does not, the service may resume to Apple's watched.time instead.
+    if has_kodi_resume:
+        report["has_kodi_resume"] = True
     if playback.get("adam_id"):
         # A purchase reports its resume point to the MediaAPI playback-positions
         # endpoint (not the now-playing service), keyed by its store id; the
@@ -1097,28 +1185,35 @@ def do_watchlist(api, item_id, add):
 def do_mark_watched(api, params):
     """Context-menu action: mark a title watched on the Apple account.
 
-    An iTunes purchase (carrying its store id) records watched by putting its
-    playback-position at the end -- Apple counts a title past ~95% as watched,
-    so it leaves Continue Watching; the play-history route 400s for a purchase.
-    Everything else uses play-history.
+    Mirrors what the Apple TV app does (app.js MarkAsWatched): it POSTs the
+    title's canonical id to play-history (markItemAsWatched) -- the record that
+    actually marks it watched across devices -- and, for a title that also
+    carries a store/external id (an iTunes purchase), clears its resume point to
+    zero so it leaves Continue Watching. An iTunes purchase resolves to a
+    canonical umc id like everything else, so the same play-history POST works
+    for it; the earlier per-purchase position-at-the-end write did not register
+    as watched anywhere (it wrote a position, never the watched record).
     """
-    if params.get("itunes") == "1" and params.get("adam_id"):
-        try:
-            position = float(params.get("duration") or 0)
-        except (TypeError, ValueError):
-            position = 0.0
-        # No duration to hand: a large position still reads as finished.
-        if position <= 0:
-            position = 36000.0
-        ok = api.report_playback_position(
-            params["adam_id"], params.get("item_type") or "Movie",
-            position, finished=True)
-    else:
-        item_id = params.get("item_id")
-        if not item_id:
-            return
+    item_id = params.get("item_id")
+    ok = False
+    # The watched record: canonical id -> play-history, for iTunes purchases too.
+    if item_id:
         ok = api.set_watched(item_id)
+    # An iTunes purchase additionally clears its resume to 0 (keyed by the store
+    # id), the app's second call, so it drops out of Continue Watching.
+    if params.get("itunes") == "1" and params.get("adam_id"):
+        cleared = api.report_playback_position(
+            params["adam_id"], params.get("item_type") or "Movie", 0.0,
+            finished=True)
+        ok = ok or cleared
+    if not item_id and not (params.get("itunes") == "1"
+                            and params.get("adam_id")):
+        return
     if ok:
+        # Also drop Kodi's own resume bookmark for the item (and tick it watched
+        # locally), so the progress bar clears without waiting on the next Apple
+        # read -- and even if Kodi had cached a bar of its own.
+        clear_local_resume(params.get("play_path"))
         kodiutils.notify(L("watched_marked"))
         # Marking watched removes the title from Apple's Continue Watching, so
         # reload the screen to reflect it without leaving the tab first.
@@ -1184,25 +1279,80 @@ def build_isa_listitem(playback):
             kodiutils.log_error("Widevine CDM not confirmed present")
         return item
 
-    config = {"priority": 1, "secure_decoder": False, "force_single_session": True}
     license_url = playback.get("license_url")
-    if license_url:
-        config["license"] = {
-            "server_url": license_url,
-            "req_headers": "Content-Type=application%2Foctet-stream",
-        }
-        cert = playback.get("certificate_b64")
+    cert = playback.get("certificate_b64")
+    pre_init = playback.get("pre_init_data")
+    # On Android the device's own (often L1) Widevine decrypts into *secure*
+    # buffers, which only a secure MediaCodec + secure surface can render -- a
+    # non-secure decoder gives "ReleaseOutputBuffer error"/black. Requesting the
+    # secure decoder there is what lets an L1 Android device actually play
+    # (verified: HD/HEVC Apple TV+ renders on Android once secure is on). On
+    # desktop the CDM is software L3 with no secure decoder, so it stays off.
+    android = xbmc.getCondVisibility("System.Platform.Android")
+    if _isa_has_json_drm():
+        # Kodi 22+ (ISA >= 22.1.5): the JSON drm object, which can express
+        # secure_decoder and pre_init_data per stream.
+        config = {"priority": 1, "secure_decoder": bool(android),
+                  "force_single_session": True}
+        if license_url:
+            config["license"] = {
+                "server_url": license_url,
+                "req_headers": "Content-Type=application%2Foctet-stream",
+            }
+            if cert:
+                config["license"]["server_certificate"] = cert
+        if pre_init:
+            config["pre_init_data"] = pre_init
+        item.setProperty("inputstream.adaptive.drm",
+                         json.dumps({"com.widevine.alpha": config}))
+        kodiutils.log("DRM property set (json drm, pre_init=%s)" % bool(pre_init))
+    else:
+        # Kodi 21 (and earlier ISA): the individual legacy properties, which on
+        # Kodi <=21 already force a single DRM session (what the JSON config asks
+        # for above). The licence key routes to the same local proxy; R{SSM} is
+        # the raw Widevine challenge, matching what the proxy expects as the POST
+        # body, and the empty response field takes the raw licence back.
+        item.setProperty("inputstream.adaptive.manifest_type", "hls")
+        item.setProperty("inputstream.adaptive.license_type", "com.widevine.alpha")
+        if android:
+            item.setProperty("inputstream.adaptive.secure_decoder", "true")
+        if license_url:
+            item.setProperty(
+                "inputstream.adaptive.license_key",
+                "%s|Content-Type=application%%2Foctet-stream|R{SSM}|" % license_url)
         if cert:
-            config["license"]["server_certificate"] = cert
-    if playback.get("pre_init_data"):
-        config["pre_init_data"] = playback["pre_init_data"]
-    item.setProperty("inputstream.adaptive.drm",
-                     json.dumps({"com.widevine.alpha": config}))
-    kodiutils.log("DRM property set (pre_init=%s)" % bool(playback.get("pre_init_data")))
+            item.setProperty("inputstream.adaptive.server_certificate", cert)
+        if pre_init:
+            item.setProperty("inputstream.adaptive.pre_init_data", pre_init)
+        kodiutils.log("DRM property set (legacy properties, pre_init=%s)"
+                      % bool(pre_init))
 
     if not is_helper_ok:
         kodiutils.log_error("Widevine CDM not confirmed present; playback may fail")
     return item
+
+
+def _isa_has_json_drm():
+    """Whether InputStream Adaptive here supports the JSON `drm` property.
+
+    That property is ISA v22.1.5+ (Kodi 22) -- verified against ISA's own DRM
+    integration docs. Older ISA (Kodi 21) has only the legacy individual
+    properties / drm_legacy, so the DRM is configured the old way there. Keyed
+    off the actual installed ISA version rather than the Kodi version, so a
+    build that ships a different ISA is judged on what it really has. Fails
+    closed to the legacy path if the version cannot be read.
+    """
+    try:
+        raw = xbmcaddon.Addon("inputstream.adaptive").getAddonInfo("version")
+    except Exception:
+        return False
+    parts = []
+    for token in str(raw).split("."):
+        num = "".join(ch for ch in token if ch.isdigit())
+        parts.append(int(num) if num else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts[:3]) >= (22, 1, 5)
 
 
 def ensure_widevine():
@@ -1317,7 +1467,8 @@ def router(paramstring):
         do_play(api, params.get("item_id"), params.get("item_type", "Movie"),
                 params.get("external_id"),
                 kp_start=params.get("kp_start"), kp_end=params.get("kp_end"),
-                resume_pos=params.get("resume_pos"))
+                resume_pos=params.get("resume_pos"),
+                has_kodi_resume=params.get("has_kodi_resume") == "1")
     elif action == "key_plays":
         show_key_plays(api, params.get("item_id"),
                        params.get("item_type", "SportingEvent"),

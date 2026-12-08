@@ -1,0 +1,83 @@
+name: Future Today siblings
+
+# plugin.video.ifoodtv and plugin.video.popcornflix: the Fawesome add-on with
+# another Future Today site's constants (more siblings can join the matrix the
+# same way). The cloud dev container cannot reach
+# these sites; GitHub's runners can.
+#   probes -- each add-on's skip-markers probe (research, never fails). The
+#            add-ons' checks (spec, smoke test, offline service test) run in
+#            the endpoint checks (tools/check_endpoints.py).
+#   art   -- builds icon.png / fanart.jpg from each service's official
+#            artwork (site share image, store icon) and commits them back to
+#            the branch that ran it.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ft-siblings.yml'
+      - 'plugin.video.ifoodtv/default.py'
+      - 'plugin.video.ifoodtv/service.py'
+      - 'plugin.video.ifoodtv/lib/**'
+      - 'plugin.video.ifoodtv/tools/**'
+      - 'plugin.video.popcornflix/default.py'
+      - 'plugin.video.popcornflix/service.py'
+      - 'plugin.video.popcornflix/lib/**'
+      - 'plugin.video.popcornflix/tools/**'
+      - 'script.module.skipbuttons/lib/**'
+
+concurrency:
+  group: ft-siblings-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        addon: [plugin.video.ifoodtv, plugin.video.popcornflix]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: python3 -m pip install --quiet requests
+      - name: Skip markers probe (research; never fails the job)
+        env:
+          ADDON: ${{ matrix.addon }}
+        run: |
+          [ -f "$ADDON/tools/probe_markers.py" ] || exit 0
+          python3 "$ADDON/tools/probe_markers.py" | tee markers.txt || true
+          { echo "### $ADDON skip markers"; echo '```'; cat markers.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  art:
+    runs-on: ubuntu-latest
+    needs: probes
+    if: always()
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Build icon and fanart from the official artwork
+        run: |
+          python3 -m pip install --quiet pillow
+          for a in plugin.video.ifoodtv; do
+            echo "== $a"
+            python3 "$a/tools/fetch_logo.py" "$a/docs/recon/art"
+            python3 "$a/tools/make_art.py" "$a/docs/recon/art"
+          done
+      - name: Commit art
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add plugin.video.ifoodtv/resources/icon.png plugin.video.ifoodtv/resources/fanart.jpg
+          git diff --staged --quiet && exit 0
+          git commit -m "iFood.tv: official icon and fanart (ft-siblings workflow)"
+          git pull --rebase --autostash
+          git push

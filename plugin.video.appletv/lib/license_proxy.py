@@ -18,8 +18,10 @@ skd uri, adamId) is read from a file written by the plugin just before playback.
 """
 
 import base64
+import hmac
 import json
 import re
+import secrets
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -33,6 +35,107 @@ FPS_URL = "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/wa/fpsR
 CONTEXT_FILE = "playback_context.json"
 BIND_HOST = "127.0.0.1"
 DEFAULT_PORT = 57812
+
+# A per-session secret every proxy request must carry (query parameter "k").
+# The proxy is bound to localhost, but "localhost" still includes every other
+# process on the box AND any web page open in a browser there: a page can issue
+# a cross-origin GET to http://127.0.0.1:<port>/manifest?m=1&u=<attacker-url>
+# and the proxy would fetch that url with the account's Apple bearer +
+# media-user-token attached, leaking them. The secret is minted by the service
+# (start()) and published in license_proxy.json, which only same-user local code
+# can read -- a remote web page cannot -- so a forged request cannot guess it
+# and is rejected. Set in the service process; read from the file in the plugin.
+_SECRET = None
+
+# Apple publishes per-episode markers in the master playlist as
+# EXT-X-SESSION-DATA tags (com.apple.hls.*). Parsed each time the master is
+# served -- one play at a time, so module globals suffice -- into:
+#   _SKIP_MARKERS : the Skip Intro / Skip Recap / Next-episode button points
+#   _START_MARKERS: where to begin playback (skip the intro ident; Apple resume)
+# Reset to {} for a master that carries none.
+_SKIP_MARKERS = {}
+_START_MARKERS = {}
+
+
+def _session_data(text):
+    out = {}
+    for m in re.finditer(
+            r'#EXT-X-SESSION-DATA:DATA-ID="(com\.apple\.hls\.[^"]+)",'
+            r'VALUE="([^"]*)"', text):
+        out[m.group(1)] = m.group(2)
+    return out
+
+
+def _num(data, key):
+    try:
+        return float(data[key])
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def _parse_skip_markers(data):
+    marks = {}
+    try:
+        count = int(float(data.get("com.apple.hls.skip.count", "0")))
+    except (ValueError, TypeError):
+        count = 0
+    for i in range(count):
+        typ = (data.get("com.apple.hls.skip.%d.type" % i) or "").lower()
+        start = _num(data, "com.apple.hls.skip.%d.start" % i)
+        target = _num(data, "com.apple.hls.skip.%d.target" % i)
+        # skipbuttons jumps to the second value, so pass the skip target as the
+        # "end"; drop a marker under a second as noise.
+        if typ in ("intro", "recap") and start is not None \
+                and target is not None and target - start >= 1:
+            marks[typ] = (start, target)
+    credits = _num(data, "com.apple.hls.up-next.start")
+    if credits is not None and credits > 60:
+        marks["credits"] = credits
+    return marks
+
+
+def _parse_start_markers(data):
+    marks = {}
+    # Where content proper begins (after Apple's intro ident bumper): the
+    # explicit resume-after-summary time, else the pre-roll's own length.
+    pre = _num(data, "com.apple.hls.video-summary-resume-time")
+    if pre is None:
+        pre = _num(data, "com.apple.hls.pre-roll.duration")
+    if pre is not None and pre >= 2:
+        marks["pre_roll_end"] = pre
+    watched = _num(data, "com.apple.hls.watched.time")
+    if watched is not None:
+        marks["watched_time"] = watched
+    dur = _num(data, "com.apple.hls.feature.duration")
+    if dur:
+        marks["duration"] = dur
+    return marks
+
+
+def skip_markers():
+    """The last master's skip markers, as skipbuttons wants:
+    {"intro": (start, target), "recap": (start, target), "credits": start}."""
+    return dict(_SKIP_MARKERS)
+
+
+def start_markers():
+    """Where to start playback for the last master, in seconds:
+    {"pre_roll_end", "watched_time", "duration"}. pre_roll_end skips Apple's
+    intro ident; watched_time is Apple's own resume position."""
+    return dict(_START_MARKERS)
+
+
+def start_markers_from_master(text):
+    """Parse the start markers out of a master playlist's text directly.
+
+    The plugin already fetches the master before playback (to collect the
+    Widevine keys), so it can learn the pre-roll length up front and hand Kodi
+    a start offset -- a seek on open -- instead of the service seeking after
+    playback has begun."""
+    try:
+        return _parse_start_markers(_session_data(text or ""))
+    except Exception:
+        return {}
 
 
 def _context():
@@ -51,6 +154,80 @@ def _is_live(ctx):
     """
     fp = ctx.get("fps_params") or {}
     return bool(fp.get("service-id") or fp.get("reference-id"))
+
+
+# The device's Widevine security level, probed once per service run. "L1" means
+# hardware-backed Widevine (decrypt + decode inside the TEE): Apple's licence
+# server grants the HD tiers there, so the height cap can be lifted
+# automatically. Software Widevine reports "L3" and stays on the SD tier the
+# web player uses. Probed via Kodi's own xbmcdrm (MediaDrm on Android); on
+# systems without a DRM stack the probe fails harmlessly and reports unknown.
+_WV_LEVEL = None
+WIDEVINE_UUID = "edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"
+
+
+def widevine_level():
+    global _WV_LEVEL
+    if _WV_LEVEL is not None:
+        return _WV_LEVEL
+    level = ""
+    try:
+        import xbmcdrm
+        session = xbmcdrm.CryptoSession(
+            WIDEVINE_UUID, "AES/CBC/NoPadding", "HmacSHA256")
+        level = (session.GetPropertyString("securityLevel") or "").strip()
+    except Exception as exc:
+        kodiutils.log("Widevine level probe unavailable: %s" % exc)
+    _WV_LEVEL = level or "unknown"
+    kodiutils.log("Widevine security level: %s" % _WV_LEVEL)
+    return _WV_LEVEL
+
+
+def encrypted_height_cap(live):
+    """The height ceiling the manifest proxy applies to the encrypted path.
+
+    Shared with api.py's key collection so a key is only collected from a tier
+    that will actually be served. The two MUST agree: when they diverged (key
+    collection capped at 360/540 while the proxy served the L1 1080 tier) an L1
+    device asked to decrypt a tier whose key was never collected -> kNoKey.
+
+        on-demand  L3 -> max_height (default 540)
+        on-demand  L1 -> 1080 when the cap is in the SD range (<=540)
+        live          -> live_max_height (default 1080), the single licensed band
+    """
+    if live:
+        return kodiutils.get_setting_int("live_max_height", 1080)
+    max_h = kodiutils.get_setting_int("max_height", 540)
+    # Hardware (L1) Widevine is granted the HD tiers, so lift an SD-range cap
+    # (the 540 default, or a 360 saved by an older build) to the 1080 tier.
+    if max_h and max_h <= 540 and widevine_level() == "L1":
+        max_h = 1080
+    return max_h
+
+
+def hdcp_allowed():
+    """Which HDCP-LEVEL tiers the current Widevine level can actually play.
+
+    Apple tags every master-playlist variant with HDCP-LEVEL -- NONE (no output
+    protection), TYPE-0 (HDCP 1.x) or TYPE-1 (HDCP 2.2) -- and flags the tier's
+    content key output-restricted to match. A CDM that cannot attest the
+    required protected path gets kNoKey on that key, so the playable ceiling is
+    the highest tier whose HDCP-LEVEL the CDM can satisfy:
+
+        L3 software CDM   -> NONE            (~540p, the desktop/mobile ceiling)
+        L1 hardware CDM   -> NONE + TYPE-0   (up to 1080p SDR)
+
+    TYPE-1 (4K and HDR/Dolby Vision) needs HDCP 2.2 on the display and is left
+    out even on L1 -- those tiers are HEVC/DV, already gated by avc_only/sdr_only.
+
+    Measured against a captured master playlist (2026-08-30, tvs.vds.4105):
+    HDCP=NONE topped out at 862x466, TYPE-0 carried 564/704/1038, TYPE-1 carried
+    2076 -- and both desktop L3 and Firefox-on-Android played the 466 tier, the
+    top of NONE.
+    """
+    if widevine_level() == "L1":
+        return {"NONE", "TYPE-0"}
+    return {"NONE"}
 
 
 # Widevine keys discovered while serving variant playlists, keyed by key id.
@@ -142,7 +319,7 @@ def release_leases(timeout=15):
             kodiutils.log_error("Lease release failed: %s" % exc)
 
 
-def variant_unwanted(tag, max_h, sdr_only, avc_only):
+def variant_unwanted(tag, max_h, sdr_only, avc_only, allowed_hdcp=None):
     """Drop variants the CDM will refuse or the player cannot show.
 
     Apple keys each quality tier separately and the higher tiers demand output
@@ -155,6 +332,16 @@ def variant_unwanted(tag, max_h, sdr_only, avc_only):
     variants that survive here -- a key belonging to a tier that is never
     played is of no use.
     """
+    # HDCP-driven ceiling. Apple tags each variant with the output protection
+    # its key demands (HDCP-LEVEL); a tier the CDM cannot satisfy comes back
+    # kNoKey and stalls the DRM session, so drop it here rather than let ISA
+    # pick it. Only when the attribute is actually present -- a manifest without
+    # HDCP-LEVEL falls back to the height cap below, so this never nukes a
+    # manifest that does not carry the tag. See hdcp_allowed().
+    if allowed_hdcp is not None:
+        hdcp = re.search(r'HDCP-LEVEL=([A-Z0-9-]+)', tag)
+        if hdcp and hdcp.group(1) not in allowed_hdcp:
+            return True
     res = re.search(r'RESOLUTION=\d+x(\d+)', tag)
     if max_h and res and int(res.group(1)) > max_h:
         return True
@@ -180,7 +367,8 @@ def kid_from_data_uri(uri):
     try:
         if "base64," not in uri:
             return None
-        pssh = base64.b64decode(unquote(uri.split("base64,", 1)[1]))
+        pssh = base64.b64decode(
+            kodiutils.b64_padded(unquote(uri.split("base64,", 1)[1])))
         # WidevinePsshData: key_id is field 2 -> tag 0x12, length 0x10 (16).
         i = pssh.find(b"\x12\x10")
         if i >= 0 and len(pssh) >= i + 18:
@@ -188,6 +376,26 @@ def kid_from_data_uri(uri):
     except Exception:
         pass
     return None
+
+
+def _strip_key_info(uri):
+    """A key's data: URI without Apple's non-standard keyInfo= parameter.
+
+    Apple emits data:text/plain;keyInfo=<blob>;base64,<pssh>. keyInfo= is not
+    a data URI parameter: RFC 2397 allows only the media type and its own
+    parameters before the ";base64" marker. inputstream.adaptive reads that
+    header strictly, so the extra parameter is carried into what it decodes
+    and the PSSH it extracts is malformed -- it asks for a licence with a key
+    id it never managed to read.
+
+    Only the PSSH is of any use to ISA, so the parameter is dropped from the
+    copy it is served. Anything else in the URI, the payload included, is
+    passed through exactly as Apple sent it.
+    """
+    head, sep, payload = uri.partition("base64,")
+    if not sep:
+        return uri
+    return re.sub(r";keyInfo=[^;]*", "", head) + sep + payload
 
 
 def _license_key_ids(licence):
@@ -253,6 +461,22 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # silence default stderr logging
 
+    def _authorized(self, query):
+        """Reject any request that does not carry this session's secret.
+
+        Closes the localhost boundary: only code that can read
+        license_proxy.json (same-user local processes -- the plugin) knows the
+        secret, so a forged request from a web page or another app is refused
+        before any Apple credential is attached or any url is fetched.
+        """
+        want = _SECRET
+        if not want:
+            # Secret not yet minted (should not happen once start() ran): fail
+            # closed rather than serve an unauthenticated request.
+            return False
+        got = query.get("k", [""])[0]
+        return hmac.compare_digest(str(got), str(want))
+
     # -- manifest proxy: add the KEYID that Apple omits -------------------
 
     def do_GET(self):
@@ -262,6 +486,10 @@ class _Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         query = parse_qs(parsed.query)
+        if not self._authorized(query):
+            self.send_response(403)
+            self.end_headers()
+            return
         try:
             target = _decode_url(query.get("u", [""])[0])
         except Exception:
@@ -437,17 +665,30 @@ class _Handler(BaseHTTPRequestHandler):
         return "\n".join(out) + "\n"
 
     def _rewrite_master(self, text, base_url, clear=False):
-        """Rewrite the master playlist, optionally capping video height.
+        """Rewrite the master playlist, capping the tiers to what the CDM can play.
 
-        Apple uses a different content key per quality tier. The web player
-        selects an SD variant and its key decrypts under Kodi's software (L3)
-        Widevine CDM; a higher tier's key is licensed but the CDM will not use
-        it, which surfaces as kNoKey. Capping the height keeps InputStream
-        Adaptive on the tier the web player uses.
+        Apple uses a different content key per quality tier and tags each
+        variant with an HDCP-LEVEL. A software (L3) Widevine CDM is granted the
+        higher tiers' keys but flags them output-restricted and refuses to use
+        them, which surfaces as kNoKey; a hardware (L1) CDM can use the HD
+        (TYPE-0) tiers. So variants are dropped by HDCP-LEVEL -- NONE (~540p) on
+        L3, NONE+TYPE-0 (up to 1080p) on L1 -- with a height cap as the fallback
+        for a manifest that carries no HDCP-LEVEL tag.
 
         Renditions referenced only by dropped variants are removed too, so ISA
         does not report "Cannot find variant for AUDIO GROUP-ID".
         """
+        global _SKIP_MARKERS, _START_MARKERS
+        try:
+            sd = _session_data(text)
+            _SKIP_MARKERS = _parse_skip_markers(sd)
+            _START_MARKERS = _parse_start_markers(sd)
+            if _SKIP_MARKERS or _START_MARKERS:
+                kodiutils.log("Master markers: skip=%s start=%s"
+                              % (_SKIP_MARKERS, _START_MARKERS))
+        except Exception as exc:
+            _SKIP_MARKERS, _START_MARKERS = {}, {}
+            kodiutils.log("Master marker parse failed: %s" % exc)
         # Two of the three limits exist to keep the Widevine CDM happy: it
         # refuses the higher tiers' keys and cannot decode HEVC. An unencrypted
         # stream never reaches the CDM, so it plays at whatever quality and
@@ -457,19 +698,32 @@ class _Handler(BaseHTTPRequestHandler):
         # Vision Profile 5 as plain HEVC and renders it with badly shifted
         # colours -- a trailer came out magenta -- and that happens whether or
         # not the stream was encrypted, so it stays in force here.
+        # HDCP-LEVEL cap, computed below for the encrypted on-demand path only.
+        # None means "do not filter by HDCP": the clear path never reaches the
+        # CDM, and live is a single licensed band left on its numeric cap until
+        # verified.
+        allowed_hdcp = None
         if clear:
             max_h, avc_only = 0, False
             sdr_only = kodiutils.get_setting_bool("sdr_only", True)
         else:
-            # A live event's SD key is refused (-1004); its HD H.264 band is the
-            # tier the web client plays and the only one Apple licenses, so cap
-            # higher for live than for on-demand, where the SD tier is correct.
-            if _is_live(_context()):
-                max_h = kodiutils.get_setting_int("live_max_height", 1080)
-            else:
-                max_h = kodiutils.get_setting_int("max_height", 360)
+            # The height ceiling for the encrypted path, computed once in
+            # encrypted_height_cap() so api.py's key collection uses the exact
+            # same number -- a key is only collected from a tier that will be
+            # served (L3 ~540, L1 up to 1080, live its single licensed band).
+            # 540 is the on-demand L3 default because that is the ceiling the
+            # software CDM can use: Apple grants the higher tiers but flags
+            # their keys output-restricted (OnSessionKeysChange status 3) so an
+            # L3 CDM refuses them; the 540 tier's key comes back usable. On L1,
+            # the HD tiers licence, so the cap lifts to 1080.
+            max_h = encrypted_height_cap(_is_live(_context()))
             sdr_only = kodiutils.get_setting_bool("sdr_only", True)
             avc_only = kodiutils.get_setting_bool("avc_only", True)
+            # Cap by the manifest's own HDCP-LEVEL tags too, so the ceiling is
+            # what the CDM can decode rather than a fixed number: L3 keeps NONE
+            # (~540p), L1 keeps NONE+TYPE-0 (up to 1080p). On-demand only.
+            if not _is_live(_context()):
+                allowed_hdcp = hdcp_allowed()
         # On-demand WebVTT subtitles are fetched to external files, because ISA
         # lists but never renders Apple's. Drop the renditions here so only the
         # working external copy is offered, not a broken duplicate beside it. A
@@ -479,7 +733,7 @@ class _Handler(BaseHTTPRequestHandler):
         lines = text.splitlines()
 
         def unwanted(tag):
-            return variant_unwanted(tag, max_h, sdr_only, avc_only)
+            return variant_unwanted(tag, max_h, sdr_only, avc_only, allowed_hdcp)
 
         too_tall = unwanted
 
@@ -517,8 +771,28 @@ class _Handler(BaseHTTPRequestHandler):
             elif s.startswith("#EXT-X-MEDIA"):
                 if drop_subs and "TYPE=SUBTITLES" in s:
                     continue  # replaced by the external subtitle file
+                # Demote the audio-description ("described video") narration.
+                # For each language Apple ships the main mix and a
+                # describes-video narration in the same audio group and marks
+                # BOTH renditions DEFAULT=YES,AUTOSELECT=YES (captured
+                # manifests confirm the accessibility characteristic is the
+                # only discriminator), so the player can land on the narration
+                # instead of the main audio -- observed happening on Android.
+                # Clearing the narration's flags leaves the main mix as the
+                # only default while the track stays selectable by hand.
+                if ("TYPE=AUDIO" in s
+                        and "public.accessibility.describes-video" in s):
+                    line = (line.replace("DEFAULT=YES", "DEFAULT=NO")
+                            .replace("AUTOSELECT=YES", "AUTOSELECT=NO"))
+                    s = line.strip()
                 m = re.search(r'GROUP-ID="([^"]+)"', s)
-                if max_h and m and groups and m.group(1) not in groups:
+                # Drop a rendition whose group no surviving variant uses -- not
+                # only when a height cap dropped variants, but also when avc_only
+                # / sdr_only did. Apple's ac3/atmos audio groups belong to the
+                # HEVC/Dolby Vision variants, so with H.264-only on (or those
+                # variants otherwise removed) keeping their renditions makes ISA
+                # log "Cannot find variant for AUDIO GROUP-ID" for each one.
+                if m and groups and m.group(1) not in groups:
                     continue  # rendition only used by variants we removed
 
             if s.startswith("#") and 'URI="' in s:
@@ -539,8 +813,9 @@ class _Handler(BaseHTTPRequestHandler):
         return "\n".join(out) + "\n"
 
     def _init_proxied(self, url, base_url, kid):
-        return "http://%s:%d/init?kid=%s&u=%s" % (
-            BIND_HOST, _port(), kid, _encode_url(urljoin(base_url, url)))
+        return "http://%s:%d/init?kid=%s&k=%s&u=%s" % (
+            BIND_HOST, _port(), kid, _secret(),
+            _encode_url(urljoin(base_url, url)))
 
     def _add_keyid(self, line):
         if "KEYID=" in line:
@@ -548,16 +823,29 @@ class _Handler(BaseHTTPRequestHandler):
         m = re.search(r'URI="([^"]+)"', line)
         if not m:
             return line
-        kid = kid_from_data_uri(m.group(1))
+        uri = m.group(1)
+        # Serve ISA the URI without Apple's keyInfo= parameter. The original
+        # is untouched in _DISCOVERED_KEYS, recorded by the caller before this
+        # runs, because the licence request sends it to Apple's key server
+        # verbatim and that server does want keyInfo.
+        clean = _strip_key_info(uri)
+        if clean != uri:
+            line = line[:m.start(1)] + clean + line[m.end(1):]
+        kid = kid_from_data_uri(uri)
         if not kid:
             kodiutils.log_error("Could not read key id from EXT-X-KEY URI")
             return line
         return line + ',KEYID="0x%s"' % kid
 
     def _proxied(self, url, base_url):
-        return "%s?u=%s" % (manifest_endpoint(), _encode_url(urljoin(base_url, url)))
+        return "%s?k=%s&u=%s" % (manifest_endpoint(), _secret(),
+                                 _encode_url(urljoin(base_url, url)))
 
     def do_POST(self):
+        if not self._authorized(parse_qs(urlparse(self.path).query)):
+            self.send_response(403)
+            self.end_headers()
+            return
         try:
             length = int(self.headers.get("Content-Length", 0))
             challenge = self.rfile.read(length)
@@ -606,7 +894,10 @@ class _Handler(BaseHTTPRequestHandler):
         # sent a stale uri and earned -1002/-1004. Discovered keys only fill a
         # gap the up-front collection missed, never replace a fresh key.
         wv_keys = dict(ctx.get("wv_keys") or {})
-        for kid, uri in _DISCOVERED_KEYS.items():
+        # Snapshot: _DISCOVERED_KEYS is mutated by other variant-serving threads
+        # during live key rotation, and iterating it live raised RuntimeError
+        # here -> an intermittent licence 500.
+        for kid, uri in list(_DISCOVERED_KEYS.items()):
             wv_keys.setdefault(kid, uri)
 
         candidates = []
@@ -759,6 +1050,7 @@ class LicenseProxy(object):
         self._thread = None
 
     def start(self):
+        global _SECRET
         try:
             self._server = ThreadingHTTPServer((BIND_HOST, self.port), _Handler)
         except OSError:
@@ -767,8 +1059,12 @@ class LicenseProxy(object):
             self.port = self._server.server_address[1]
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
-        # Publish the chosen port so the plugin can build the licence URL.
-        kodiutils.write_json("license_proxy.json", {"port": self.port})
+        # Mint this session's proxy secret and publish it with the port, so the
+        # plugin (same-user, can read the file) can build authorized URLs while a
+        # web page or other app that cannot read the file is refused (403).
+        _SECRET = secrets.token_hex(16)
+        kodiutils.write_json("license_proxy.json",
+                             {"port": self.port, "secret": _SECRET})
         kodiutils.log("License proxy listening on %s:%d" % (BIND_HOST, self.port))
         return self.port
 
@@ -783,9 +1079,25 @@ def _port():
     return info.get("port", DEFAULT_PORT)
 
 
+def stream_prefix():
+    """The start of every URL this addon hands Kodi to play. Other addons run
+    local proxies on 127.0.0.1 too (Apple Music on 57813), so the address
+    alone does not make a stream ours -- the port does."""
+    return "http://%s:%d/" % (BIND_HOST, _port())
+
+
+def _secret():
+    """This session's proxy secret. The service process holds it in memory; the
+    plugin process reads it from the file the service published."""
+    if _SECRET:
+        return _SECRET
+    info = kodiutils.read_json("license_proxy.json", default={}) or {}
+    return info.get("secret", "")
+
+
 def license_url():
     """URL the plugin points ISA at, using the port the service published."""
-    return "http://%s:%d/widevine" % (BIND_HOST, _port())
+    return "http://%s:%d/widevine?k=%s" % (BIND_HOST, _port(), _secret())
 
 
 def manifest_endpoint():
@@ -798,5 +1110,6 @@ def manifest_url(real_url, clear=False):
     clear=1 says the stream carries no Widevine keys, so the quality filter
     -- which exists only to satisfy the CDM -- does not apply to it.
     """
-    return "%s?m=1&c=%d&u=%s" % (manifest_endpoint(), 1 if clear else 0,
+    return "%s?m=1&c=%d&k=%s&u=%s" % (manifest_endpoint(), 1 if clear else 0,
+                                      _secret(),
                                  _encode_url(real_url))
