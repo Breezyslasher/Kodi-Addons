@@ -249,8 +249,9 @@ class PlaybackMonitor:
         """Seek to start_position and confirm the player got there, retrying if not."""
         target = self.start_position
         # Kodi is normally told the start position up front; then no seek is needed.
-        # The first time it reports shows whether it did, so don't wait longer than that.
-        for _ in range(12):
+        # The first time it reports shows whether it did, so wait for that (opening a
+        # long local file can take several seconds) but no longer.
+        for _ in range(40):
             try:
                 now = self.player.getTime()
             except Exception:
