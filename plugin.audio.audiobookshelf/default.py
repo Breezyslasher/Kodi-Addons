@@ -2138,14 +2138,19 @@ def list_downloads():
 LONG_FILE_SECONDS = 3 * 3600
 
 
-def use_video_player_for_long_files(list_item, file_duration):
+def use_video_player_for_long_files(list_item, file_duration, podcast=False):
     """Kodi's music player (PAPlayer) counts samples in 32-bit ints, so seeking or
     playing past roughly 6-12 hours into one file fails. A video MIME type makes
-    Kodi use VideoPlayer, which handles long files; the format is still probed."""
-    if file_duration and file_duration > LONG_FILE_SECONDS:
+    Kodi use VideoPlayer, which handles long files; the format is still probed.
+
+    Podcast episodes always use VideoPlayer: an auto-play queue mixing the two
+    players broke when PAPlayer pre-queued a long (VideoPlayer) episode."""
+    long_file = bool(file_duration and file_duration > LONG_FILE_SECONDS)
+    if long_file or podcast:
         list_item.setMimeType('video/mp4')
         list_item.setContentLookup(False)
-        xbmc.log(f"[PLAY] {file_duration / 3600:.1f}h file: playing with VideoPlayer", xbmc.LOGINFO)
+        reason = f"{file_duration / 3600:.1f}h file" if long_file else "podcast episode"
+        xbmc.log(f"[PLAY] {reason}: playing with VideoPlayer", xbmc.LOGINFO)
         return True
     return False
 
@@ -2162,7 +2167,7 @@ def set_start_position(list_item, seconds, total, video_player):
 
 def play_audio(play_url, title, duration, library_service, item_id, episode_id=None,
                start_position=0, is_podcast=False, file_offset=0, artist='', file_duration=None,
-               chapters=None):
+               chapters=None, video_player=False):
     """
     Start audio playback with progress monitoring.
     
@@ -2201,7 +2206,8 @@ def play_audio(play_url, title, duration, library_service, item_id, episode_id=N
     chapter = chapter_title(chapters, file_offset + start_position)
     set_music_info(list_item, title=chapter or title, artist=artist, duration=this_file or duration,
                    album=title if chapter else '')
-    long_file = use_video_player_for_long_files(list_item, this_file)
+    # One player per queue: a multi-file book with any long part plays every part in VideoPlayer.
+    long_file = use_video_player_for_long_files(list_item, this_file, podcast=is_podcast or video_player)
     # Podcast episode lists carry a video tag (their description), so they play in VideoPlayer too.
     set_start_position(list_item, start_position, this_file or duration, long_file or is_podcast)
 
@@ -2399,7 +2405,8 @@ def play_at_position(item_id, file_ino, seek_time, overall_time=None):
         play_url = f"{url}/api/items/{item_id}/file/{file_ino}?token={token}"
         play_audio(play_url, title, duration, library_service, item_id,
                   start_position=seek_time, file_offset=file_offset, artist=author,
-                  file_duration=file_duration, chapters=media.get('chapters'))
+                  file_duration=file_duration, chapters=media.get('chapters'),
+                  video_player=any((f.get('duration') or 0) > LONG_FILE_SECONDS for f in media.get('audioFiles', [])))
         
     except Exception as e:
         xbmc.log(f"[PLAY] Error: {str(e)}", xbmc.LOGERROR)
@@ -2707,7 +2714,9 @@ def play_offline_item(item_id, episode_id=None, seek_position=None, queued=False
     chapter = chapter_title(chapters, file_offset + start_pos)
     set_music_info(list_item, title=chapter or download_info['title'], artist=artist,
                    duration=file_duration or duration, album=download_info['title'] if chapter else '')
-    long_file = use_video_player_for_long_files(list_item, file_duration)
+    any_long_part = any((f.get('duration') or 0) > LONG_FILE_SECONDS for f in download_info.get('files', []))
+    long_file = use_video_player_for_long_files(list_item, file_duration,
+                                                podcast=episode_id is not None or any_long_part)
     set_start_position(list_item, start_pos, file_duration or duration, long_file)
 
     # Set cover art for the now-playing screen. Prefer the locally
