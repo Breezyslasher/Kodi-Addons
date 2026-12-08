@@ -430,6 +430,12 @@ interested delete on off this go episode program programme save saved saving
 subscribe subscribed unsubscribe get alerts alert notifications done""".split())
 
 
+def _ENUM(value):
+    """An enum's name (BELL_FOLLOW_STATE_...): safe to print."""
+    return (8 <= len(value) <= 64 and value.replace("_", "").isalnum()
+            and value.upper() == value and "_" in value)
+
+
 def _ui_words(said):
     return " ".join(w if w.lower().strip(".,!?:") in _UI_WORDS else "*"
                     for w in (said or "").split())[:60]
@@ -450,6 +456,8 @@ def _state_tree(node, depth=0, out=None):
             out.append("%s%s = %r" % (pad, key, value))
         elif isinstance(value, (int, float)):
             out.append("%s%s number" % (pad, key))
+        elif isinstance(value, str) and _ENUM(value):
+            out.append("%s%s = %s" % (pad, key, value))
         elif isinstance(value, str):
             out.append("%s%s str%s" % (pad, key, (" '%s'" % _ui_words(value))
                                        if key in ("simpleText", "text",
@@ -538,6 +546,51 @@ def toggle_section(client, epg):
                     tree = tuple(_state_tree(node[name]))
                     shapes[(name, tree)] += 1
                     where[(name, tree)][label] += 1
+    # The show page's header, where a record button would sit beside the
+    # reminder one, and every tile menu's items: what each offers.
+    heads = collections.Counter()
+    items = collections.Counter()
+    for label, response in pages:
+        if label == "a show page":
+            header = response.get("header") or {}
+            for name, renderer in header.items():
+                if isinstance(renderer, dict):
+                    heads[(name, tuple(
+                        line for line in _state_tree(renderer)
+                        if not line.lstrip().startswith(
+                            ("thumbnail", "url", "width", "height",
+                             "sources", "accessibility")))[:45])] += 1
+        if label.endswith("tile menu"):
+            for node, _path in _walk(response):
+                content = node.get("unpluggedSidesheetContentRenderer")
+                if not isinstance(content, dict):
+                    continue
+                for item in content.get("items") or []:
+                    for name, renderer in (item or {}).items():
+                        text = ""
+                        for key in ("text", "defaultText", "title"):
+                            if isinstance(renderer, dict) and key in renderer:
+                                text = _ui_words(_text(renderer[key]))
+                                break
+                        commands = sorted(
+                            k for n2, _p2 in _walk(renderer)
+                            for k in n2 if k.endswith(("Endpoint", "Command"))
+                            and k not in ("defaultServiceEndpoint",
+                                          "toggledServiceEndpoint",
+                                          "navigationEndpoint", "command",
+                                          "serviceEndpoint"))
+                        toggled = renderer.get("isToggled") if isinstance(
+                            renderer, dict) else None
+                        items[(label, name, text, ", ".join(commands),
+                               repr(toggled))] += 1
+    for (name, tree), count in heads.most_common(4):
+        print("   x%-3d show page header %s" % (count, name))
+        for line in tree:
+            print("        " + line)
+    for (label, name, text, commands, toggled), count in \
+            sorted(items.items()):
+        print("   x%-3d %-18s %-34s '%s' -> %s  isToggled=%s"
+              % (count, label, name, text, commands, toggled))
     if not shapes:
         print("   no toggle on %d answer(s)" % len(pages))
     for (name, tree), count in shapes.most_common(14):
