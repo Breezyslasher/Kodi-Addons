@@ -331,11 +331,12 @@ class RemoteView:
         return li
 
     # -------------------------------------------------------- Kodi events
-    def _cmd(self, what, *args):
-        # Music Assistant takes a moment to show the result: until it does,
-        # its old state must not be mirrored back onto Kodi.
-        self.hold_until = time.monotonic() + HOLD_S
-        self.sent = None
+    def _cmd(self, what, *args, hold=None):
+        # After a pause/play from Kodi, Music Assistant takes a moment to show
+        # it: until then its old state must not be copied back onto Kodi.
+        if hold:
+            self.hold_until = time.monotonic() + HOLD_S
+            self.sent = hold
         try:
             fn = what(self.client())
             fn(*args)
@@ -355,15 +356,13 @@ class RemoteView:
         if not self._ma_playing():
             return
         log.info('remote: Kodi paused -> pause %s', self.player_id)
-        self._cmd(lambda c: c.player_queues.pause, self.queue_id)
-        self.sent = 'pause'
+        self._cmd(lambda c: c.player_queues.pause, self.queue_id, hold='pause')
 
     def on_resumed(self):
         if self._ma_playing():
             return
         log.info('remote: Kodi resumed -> play %s', self.player_id)
-        self._cmd(lambda c: c.player_queues.play, self.queue_id)
-        self.sent = 'play'
+        self._cmd(lambda c: c.player_queues.play, self.queue_id, hold='play')
 
     def on_stopped(self):
         if time.monotonic() < self.stop_expected_until:
