@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.audio.iheart" name="iHeartRadio" version="2026.12.7" provider-name="Breezyslasher">
+<addon id="plugin.audio.iheart" name="iHeartRadio" version="2026.12.8" provider-name="Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.1"/>
         <import addon="script.module.requests" version="2.31.0"/>
@@ -8,7 +8,7 @@
     <extension point="xbmc.python.pluginsource" library="default.py">
         <provides>audio</provides>
     </extension>
-    <extension point="xbmc.service" library="service.py" start="login"/>
+    <extension point="xbmc.service" library="service.py"/>
     <!-- Run as a script by Lyrics View (RunScript) for this add-on's stations,
          and by the settings' Lyrics-button entry. xbmc.python.library rather
          than xbmc.python.lyrics, so it is not offered as a lyrics add-on. -->
@@ -22,32 +22,23 @@
         <license>GPL-2.0-or-later</license>
         <source>https://github.com/Breezyslasher/Kodi-Addons/tree/main/plugin.audio.iheart</source>
         <website>https://www.iheart.com</website>
-        <news>2026.12.6 - Rebuilt for Kodi 19 and later
-- Rebuilt on the API iheart.com uses; the 0.1.1 add-on (divingmule) is
-  Python 2 only and does not install on current Kodi.
-- Live radio near you, by city or by genre, and recommended stations.
-- Podcasts by category, with all episodes.
-- Search for stations and podcasts.
-- Sign in with your iHeartRadio account: My Stations and My Podcasts,
-  follow and unfollow from the context menu.
-- Now playing: the song on air, with album art, in step with the audio.
-- The artist's photo as the player's background while a song plays
-  (iHeart's fanart in breaks); setting.
-- My city by ZIP code, or by state and then city (Choose my city). "Live radio near you" goes by
-  your internet address, which on mobile data or a VPN can be far away,
-  and offers choosing your city until one is set.
-- Every list offers Unfollow for the stations and podcasts you follow
-  (not only My Stations and My Podcasts).
-- Podcast episodes newest or oldest first (setting, and switchable for
-  each podcast): oldest first plays a story in order.
-- New icon and fanart from iHeart's current logo (the old fanart had a
-  transparency checkerboard baked in).
-- IPTV Manager: My Stations and your city's stations as Kodi radio
-  channels (Radio section), grouped, with each station's real song
-  lineup in the guide.
-- Lyrics: the song on air's lyrics in Lyrics View (the player's Lyrics
-  button), synced from the next song after you tune in. Plays the direct
-  AAC stream by default, whose titles mark when each song starts.
+        <news>2026.12.8
+- Kodi starts the background service the standard way
+- Release notes shortened; ready for Kodi's official repository
+
+2026.12.7 - Rebuilt for current Kodi
+- Rebuilt on the API iheart.com uses (the old 0.1.1 add-on is Python 2 only).
+- Live radio near you, by city or genre; recommended stations; podcasts by
+  category; search.
+- Sign in for My Stations and My Podcasts; follow and unfollow from any list.
+- Now playing: the song on air with album art, and the artist's photo
+  behind the player (setting).
+- Choose your city by ZIP code or by state and city.
+- Podcast episodes newest or oldest first.
+- IPTV Manager: your stations as Kodi radio channels, with each station's
+  song line-up in the guide.
+- Lyrics of the song on air in Lyrics View (the player's Lyrics button).
+- New icon and fanart.
         </news>
         <assets>
             <icon>icon.png</icon>

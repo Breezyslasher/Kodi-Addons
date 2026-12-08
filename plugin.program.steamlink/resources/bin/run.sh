@@ -54,6 +54,7 @@ echo "###STATUS(100):Preparing to launch SteamLink"
 mkdir -v -p "$ADDON_PROFILE_PATH/data/bin"
 cp -v $TOP/bin/*.sh $ADDON_PROFILE_PATH/data/bin/
 cp -v $TOP/bin/*.py $ADDON_PROFILE_PATH/data/bin/
+chmod +x "$ADDON_PROFILE_PATH"/data/bin/*.sh "$ADDON_PROFILE_PATH"/data/bin/*.py
 cp -v $TOP/../splash.png $ADDON_PROFILE_PATH/data/
 
 echo "###STATUS(990):Migrating data"
