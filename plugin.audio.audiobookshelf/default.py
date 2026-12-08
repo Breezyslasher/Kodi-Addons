@@ -498,6 +498,9 @@ def list_audiobooks_combined(book_libs=None):
     """List all audiobooks from all book libraries"""
     library_service, url, token, offline = get_library_service()
     if not library_service:
+        if offline:  # Server unreachable: show the downloaded copy of this folder
+            list_offline_books()
+            return
         xbmcplugin.endOfDirectory(ADDON_HANDLE, succeeded=False)
         return
     
@@ -605,6 +608,9 @@ def list_podcasts_combined(podcast_libs=None):
     """List all podcasts from all podcast libraries"""
     library_service, url, token, offline = get_library_service()
     if not library_service:
+        if offline:  # Server unreachable: show the downloaded copy of this folder
+            list_offline_podcasts()
+            return
         xbmcplugin.endOfDirectory(ADDON_HANDLE, succeeded=False)
         return
     
@@ -1093,6 +1099,9 @@ def list_library_items(library_id, is_podcast=False):
     
     library_service, url, token, offline = get_library_service()
     if not library_service:
+        if offline:  # Server unreachable: show the downloaded copy of this folder
+            (list_offline_podcasts() if is_podcast else list_offline_books())
+            return
         xbmcplugin.endOfDirectory(ADDON_HANDLE, succeeded=False)
         return
     
@@ -1255,6 +1264,9 @@ def list_episodes(item_id, sort_by='date'):
     
     library_service, url, token, offline = get_library_service()
     if not library_service:
+        if offline:  # Server unreachable: show the downloaded copy of this folder
+            list_offline_episodes(item_id)
+            return
         xbmcplugin.endOfDirectory(ADDON_HANDLE, succeeded=False)
         return
     
@@ -1862,6 +1874,9 @@ def list_parts(item_id):
     
     library_service, url, token, offline = get_library_service()
     if not library_service:
+        if offline:  # Server unreachable: show the downloaded copy of this folder
+            list_offline_parts(item_id)
+            return
         xbmcplugin.endOfDirectory(ADDON_HANDLE, succeeded=False)
         return
     
