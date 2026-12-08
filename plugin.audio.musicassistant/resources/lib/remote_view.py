@@ -32,6 +32,7 @@ log = logging.getLogger('sendspin.remote')
 
 POLL_S = 1.0
 START_SETTLE_S = 2.5             # after Kodi starts the view's stream
+AWAY_END_S = 10.0                # Kodi off the view this long ends it
 HOLD_S = 5.0                     # after a command from Kodi
 IDLE_END_S = 600                 # an idle player stops being shown after this
 CHUNK_S = 0.1
@@ -140,6 +141,7 @@ class RemoteView:
         self.hold_until = 0
         self.sent = None
         self.kodi_started_at = 0
+        self.away_since = None
         self.last_ma_playing = None
         self._silence = _Silence(self._on_skip)
         self._lock = threading.Lock()
@@ -168,6 +170,7 @@ class RemoteView:
         self.track_start_s = None
         self.idle_since = None
         self.last_ma_playing = None      # first state is copied onto Kodi
+        self.away_since = None
         self.started_at = time.monotonic()
         name = p.get('display_name') or p.get('name') or player_id
         log.info('remote: showing "%s" in Kodi', name)
@@ -241,10 +244,14 @@ class RemoteView:
             self.end()
             return
         if not self.speaker.remote_playing():
-            # Kodi left the view without a stop we saw: let it go.
-            if now - self.started_at > 15:
+            # Kodi left the view without a stop we saw (not just between two
+            # of its streams, as after Next): let it go after a while.
+            if self.away_since is None:
+                self.away_since = now
+            elif now - self.away_since > AWAY_END_S and now - self.started_at > AWAY_END_S:
                 self.end(stop_kodi=False)
             return
+        self.away_since = None
         paused = xbmc.getCondVisibility('Player.Paused')
         playing = st == 'playing'
         # Edge-triggered: a pause or play made in Music Assistant (its state
