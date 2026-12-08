@@ -279,6 +279,9 @@ class DownloadManager:
                             if on_progress:
                                 on_progress(done, total)
                 content_type = (response.headers.get('content-type') or '').split(';')[0].strip().lower()
+            # A dropped connection can end the stream early without an error.
+            if total and done < total:
+                raise IOError(f"Download incomplete: got {done} of {total} bytes")
             os.replace(part, path)
             return content_type
         except Exception:
