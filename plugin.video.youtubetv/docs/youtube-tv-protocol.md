@@ -4195,6 +4195,35 @@ fetched -- no stand-in anywhere. What is left is Kodi's own: stopping the
 old audio and seeking waits for ISA's in-flight attempt, up to the 0.5 s
 hold or, in the fifth (patient) attempt, the segment itself (the 1.2 s one).
 
+### A live channel's Secondary audio, kept up the same way (.98)
+
+.97 on a box (2026-12-07 21:13, WTAE 4, Primary AC-3 and Secondary AAC):
+plain live play was clean -- no SabrError, heartbeats 0 to 47 all OK over 24
+minutes -- but the server held the **first ask after offering Secondary
+about 3.8 s**, both times it came up:
+
+- priming at start: offered at 21:13:41.219, answered at 44.992 with 1344027
+  (and the 4.5 MB of video 1344027 again, already held), so the manifest,
+  and the picture, waited 3.8 s longer;
+- the switch at 21:18: Kodi closed the audio at 19.043, the session asked
+  for 1344082 at 19.952, the server answered at 23.767 with 1344081, and the
+  new audio started at 24.237 -- five seconds of silence.
+
+Every ask for Secondary after that came in 30 to 150 ms (1344083..1344086
+by 24.424), and back to Primary at 21:22 took 0.8 s. The mosaic's channels
+never showed this (0.1 s primes, the background refreshes 0.1 s).
+
+So from .98 `_behind` covers a live channel with more than one audio
+track, not only a mosaic: the background exchanges keep Secondary (and
+Tertiary) up with the video, about 87 KB per segment, and the switch is
+served from what is held, as in a mosaic. On-demand titles are left out:
+nothing there waits at an edge, and keeping a dub up would double the audio
+fetched. The start-up prime still costs its 3.8 s.
+
+The refresh log now also says when an answer brought video ("video came
+too: [...]"): if a box shows that on every refresh, Secondary is costing a
+second copy of the video and this needs undoing.
+
 ## A kept client and an expired token
 
 The service builds one `api.Api` for the heartbeat and one for position

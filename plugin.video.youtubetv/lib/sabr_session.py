@@ -862,8 +862,16 @@ class Session(object):
 
     def _behind(self):
         """The channels not being played whose audio stops short of the
-        video, for a mosaic once it is playing."""
-        if not (self.keep_tracks and self.composite
+        video, for a mosaic or a live channel once it is playing.
+
+        A live channel's Secondary audio is kept up the same way. On a box
+        (.97, WTAE), the first ask after offering Secondary was held by the
+        server 3.8 s -- when priming it, and again when switching to it five
+        minutes later, which was 5 s of silence -- while every ask after
+        that came in a tenth of a second. Kept up as it is made, the switch
+        finds its segments here. Not for on-demand titles: nothing there is
+        held at an edge, and a dub kept up would double what is fetched."""
+        if not (self.keep_tracks and (self.composite or self.live)
                 and len(self.track_entries) > 1):
             return []
         video = self._newest()
@@ -904,15 +912,23 @@ class Session(object):
                         # not move it (_exchange with a track).
                         self._seek = self._start_of(want)
                         started = time.time()
-                        self._exchange(track=number)
+                        came = self._exchange(track=number)
                         took = time.time() - started
-                        if took > 1.5 or not self._refresh_said:
+                        # Video in a refresh's answer is fetched twice: the
+                        # Secondary prime on WTAE brought 4.5 MB of video it
+                        # already held. Said, so a box log shows the cost.
+                        video = sorted(seq for itag, seq in came
+                                       if self.track_of(itag) is None
+                                       and itag not in self._audio_itags)
+                        if took > 1.5 or video or not self._refresh_said:
                             self._refresh_said = True
                             kodiutils.log(
                                 "sabr session: keeping %s's audio up with the "
                                 "video: asked from %d, now holds to %s (%.1fs)"
-                                % (self.track_labels.get(number, number), want,
-                                   self._newest(number), took))
+                                "%s" % (self.track_labels.get(number, number),
+                                        want, self._newest(number), took,
+                                        "; video came too: %s" % video
+                                        if video else ""))
                         if self._newest(number) == before:
                             break    # nothing newer made yet
         except Exception as exc:  # noqa: BLE001 -- a refresh is optional

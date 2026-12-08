@@ -358,6 +358,42 @@ check("and every other channel was kept up too",
       resume in (kept.segments.get(2149) or {}), True)
 made[0] = None
 
+# -- a live channel's Secondary audio is kept up as well --------------------
+# .97 on a box (WTAE): the server held the first ask after offering Secondary
+# 3.8 s, at the switch too -- 5 s of silence. Kept up, the switch is served
+# from here.
+floor_on[0] = False
+single = sabr_session.Session("https://example/videoplayback", "", track_entries[0],
+                              [sabr_bridge._entry(VIDEO)], "TVHTML5_UNPLUGGED", 7, "1.0",
+                              post, live=True)
+single.set_tracks(track_entries[:2], 0, {0: "Primary", 1: "Secondary"})
+single.background = False
+single.prime_tracks()
+made[0] = counter[0]
+for step in range(6):
+    made[0] += 1
+    single.segment(146, made[0])
+    if step >= 3:
+        single.segment(1149, made[0] - 3)
+resume = made[0] - 3
+asked = len(positions)
+check("a live channel's Secondary is here when switched to, its own",
+      (single.segment(2149, resume), single.track, len(positions) - asked),
+      (("audio:X0:%d" % resume).encode(), 1, 0))
+made[0] = None
+
+film = sabr_session.Session("https://example/videoplayback", "", track_entries[0],
+                            [sabr_bridge._entry(VIDEO)], "TVHTML5_UNPLUGGED", 7, "1.0",
+                            post, live=False)
+film.set_tracks(track_entries[:2], 0, {0: "English", 1: "Spanish"})
+film.background = False
+film.keep_tracks = True
+film.held = {146: {10: 50000}}
+film.segments = {146: {10: b""}}
+check("an on-demand title's other dubs are not fetched alongside",
+      film._behind(), [])
+floor_on[0] = True
+
 # -- a request waiting at the live edge holds nobody else up ---------------
 # .95 on a box: four switches in five each waited for the next video
 # segment to be made, because the exchange waiting for it held the lock for
