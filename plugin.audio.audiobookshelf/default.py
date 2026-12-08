@@ -8,7 +8,7 @@ import xbmcplugin
 import xbmcvfs
 from urllib.parse import urlencode, parse_qsl, quote, unquote
 from library_service import AudioBookShelfLibraryService
-from playback_monitor import (PlaybackMonitor, get_best_resume_position, 
+from playback_monitor import (PlaybackMonitor, get_best_resume_position, chapter_title,
                               sync_all_to_server, get_local_progress, save_local_progress)
 from sync_manager import (get_sync_manager, startup_sync, on_network_reconnect,
                           mark_offline, reached_finish)
@@ -292,10 +292,12 @@ def download_cover(url, item_id):
         return None
 
 
-def set_music_info(list_item, title, artist='', duration=0, playcount=0, tracknumber=0):
+def set_music_info(list_item, title, artist='', duration=0, playcount=0, tracknumber=0, album=''):
     try:
         info_tag = list_item.getMusicInfoTag()
         info_tag.setTitle(title)
+        if album:
+            info_tag.setAlbum(album)
         if artist:
             info_tag.setArtist(artist)
         if duration > 0:
@@ -2131,7 +2133,8 @@ def set_start_position(list_item, seconds, total, video_player):
 
 
 def play_audio(play_url, title, duration, library_service, item_id, episode_id=None,
-               start_position=0, is_podcast=False, file_offset=0, artist='', file_duration=None):
+               start_position=0, is_podcast=False, file_offset=0, artist='', file_duration=None,
+               chapters=None):
     """
     Start audio playback with progress monitoring.
     
@@ -2167,7 +2170,9 @@ def play_audio(play_url, title, duration, library_service, item_id, episode_id=N
     this_file = file_duration if file_duration is not None else (duration if not file_offset else None)
     # Kodi's elapsed time is within the playing file, so give it that file's length
     # (a part of a multi-file book), not the whole book's.
-    set_music_info(list_item, title=title, artist=artist, duration=this_file or duration)
+    chapter = chapter_title(chapters, file_offset + start_position)
+    set_music_info(list_item, title=chapter or title, artist=artist, duration=this_file or duration,
+                   album=title if chapter else '')
     long_file = use_video_player_for_long_files(list_item, this_file)
     # Podcast episode lists carry a video tag (their description), so they play in VideoPlayer too.
     set_start_position(list_item, start_position, this_file or duration, long_file or is_podcast)
@@ -2192,7 +2197,10 @@ def play_audio(play_url, title, duration, library_service, item_id, episode_id=N
         episode_id=episode_id,
         sync_enabled=sync_enabled, sync_on_stop=sync_on_stop, 
         sync_interval=sync_interval, finished_threshold=finished_threshold,
-        file_offset=file_offset, expected_file=play_url
+        file_offset=file_offset, expected_file=play_url,
+        chapters=chapters,
+        now_playing={'path': sys.argv[0] + sys.argv[2], 'book': title, 'artist': artist,
+                     'duration': this_file or duration}
     )
     _active_monitor.start_monitoring_async(start_position)
 
@@ -2216,6 +2224,7 @@ def play_book_from(item_id, position):
         metadata = media.get('metadata', {})
         title = metadata.get('title', 'Unknown')
         author = metadata.get('authorName', '')
+        chapters = media.get('chapters')
         cover = download_cover(f"{url}/api/items/{item_id}/cover?token={token}", item_id)
 
         starts, cumulative = [], 0.0
@@ -2230,9 +2239,10 @@ def play_book_from(item_id, position):
         pl.clear()
         for i in range(len(files)):
             overall = position if i == first else starts[i]
-            li = xbmcgui.ListItem(label=title)
-            set_music_info(li, title=title, artist=author, duration=files[i].get('duration', 0),
-                           tracknumber=i + 1)
+            chapter = chapter_title(chapters, overall)
+            li = xbmcgui.ListItem(label=chapter or title)
+            set_music_info(li, title=chapter or title, artist=author, duration=files[i].get('duration', 0),
+                           tracknumber=i + 1, album=title if chapter else '')
             if cover:
                 li.setArt({'thumb': cover, 'poster': cover, 'fanart': cover, 'icon': cover})
             li.setProperty('IsPlayable', 'true')
@@ -2285,8 +2295,11 @@ def _play_offline_book_from(item_id, position):
     pl = xbmc.PlayList(xbmc.PLAYLIST_MUSIC)
     pl.clear()
     for n, p in enumerate(positions):
-        li = xbmcgui.ListItem(label=info.get('title', 'Unknown'))
-        set_music_info(li, title=info.get('title', 'Unknown'), artist=info.get('author', ''), tracknumber=n + 1)
+        book = info.get('title', 'Unknown')
+        chapter = chapter_title(info.get('chapters'), p)
+        li = xbmcgui.ListItem(label=chapter or book)
+        set_music_info(li, title=chapter or book, artist=info.get('author', ''), tracknumber=n + 1,
+                       album=book if chapter else '')
         if cover and os.path.exists(cover):
             li.setArt({'thumb': cover, 'poster': cover, 'fanart': cover, 'icon': cover})
         li.setProperty('IsPlayable', 'true')
@@ -2358,7 +2371,7 @@ def play_at_position(item_id, file_ino, seek_time, overall_time=None):
         play_url = f"{url}/api/items/{item_id}/file/{file_ino}?token={token}"
         play_audio(play_url, title, duration, library_service, item_id,
                   start_position=seek_time, file_offset=file_offset, artist=author,
-                  file_duration=file_duration)
+                  file_duration=file_duration, chapters=media.get('chapters'))
         
     except Exception as e:
         xbmc.log(f"[PLAY] Error: {str(e)}", xbmc.LOGERROR)
@@ -2406,7 +2419,7 @@ def play_item(item_id):
         
         play_url = library_service.get_file_url(item_id)
         play_audio(play_url, title, duration, library_service, item_id,
-                  start_position=start_position, artist=author)
+                  start_position=start_position, artist=author, chapters=media.get('chapters'))
         
     except Exception as e:
         xbmc.log(f"[PLAY] Error: {str(e)}", xbmc.LOGERROR)
@@ -2584,7 +2597,7 @@ def play_episode(item_id, episode_id, queued=False):
         play_url = library_service.get_file_url(item_id, episode_id=episode_id)
         play_audio(play_url, title, duration, library_service, item_id,
                   episode_id=episode_id, start_position=start_position, is_podcast=True,
-                  artist=creator)
+                  artist=creator, chapters=episode.get('chapters'))
 
     except Exception as e:
         xbmcgui.Dialog().notification('Error', str(e)[:50], xbmcgui.NOTIFICATION_ERROR)
@@ -2657,7 +2670,10 @@ def play_offline_item(item_id, episode_id=None, seek_position=None, queued=False
     if download_info.get('is_multifile'):
         file_duration = next((f.get('duration') for f in download_info.get('files', [])
                               if f.get('path') == file_path), None)
-    set_music_info(list_item, title=download_info['title'], artist=artist, duration=file_duration or duration)
+    chapters = download_info.get('chapters')
+    chapter = chapter_title(chapters, file_offset + start_pos)
+    set_music_info(list_item, title=chapter or download_info['title'], artist=artist,
+                   duration=file_duration or duration, album=download_info['title'] if chapter else '')
     long_file = use_video_player_for_long_files(list_item, file_duration)
     set_start_position(list_item, start_pos, file_duration or duration, long_file)
 
@@ -2690,7 +2706,10 @@ def play_offline_item(item_id, episode_id=None, seek_position=None, queued=False
         sync_interval=get_sync_interval(is_podcast),
         finished_threshold=finished_threshold,
         file_offset=file_offset,  # Pass file offset for correct overall time calculation
-        expected_file=file_path
+        expected_file=file_path,
+        chapters=chapters,
+        now_playing={'path': sys.argv[0] + sys.argv[2], 'book': download_info['title'],
+                     'artist': artist, 'duration': file_duration or duration}
     )
     _active_monitor.start_monitoring_async(start_pos)
 

@@ -6,6 +6,17 @@ import threading
 
 ACTIVE_MONITOR_PROPERTY = 'audiobookshelf.active_monitor'
 
+
+def chapter_title(chapters, position):
+    """Label for the chapter playing at `position` (seconds into the book), or None."""
+    for i, ch in enumerate(sorted(chapters or [], key=lambda c: c.get('start', 0))):
+        if ch.get('start', 0) <= position < (ch.get('end') or float('inf')):
+            title = str(ch.get('title') or '').strip()
+            if not title:
+                return f'Chapter {i + 1}'
+            return f'Chapter {title}' if title.isdigit() else title
+    return None
+
 # Import from sync_manager for all progress operations
 from sync_manager import (
     get_sync_manager, 
@@ -23,7 +34,8 @@ class PlaybackMonitor:
     
     def __init__(self, library_service, item_id, duration, episode_id=None,
                  sync_enabled=True, sync_on_stop=True, sync_interval=15,
-                 finished_threshold=0.95, file_offset=0, expected_file=None):
+                 finished_threshold=0.95, file_offset=0, expected_file=None,
+                 chapters=None, now_playing=None):
         """
         Initialize playback monitor.
         
@@ -40,6 +52,8 @@ class PlaybackMonitor:
                         overall timeline. Added to player position for sync.
             expected_file: Path or URL this monitor is for, so it doesn't attach
                         to the previous playlist item while Kodi switches over.
+            chapters: The book's chapters, to show the current one as the title.
+            now_playing: {'path', 'book', 'artist', 'duration'} of the playing item.
         """
         self.library_service = library_service
         self.item_id = item_id
@@ -61,6 +75,9 @@ class PlaybackMonitor:
         # File this monitor tracks; stop when the playlist moves on.
         self.playing_file = None
         self.expected_file = expected_file
+        self.chapters = chapters or []
+        self.now_playing = now_playing or {}
+        self._shown_chapter = None
         try:
             self.previous_file = self.player.getPlayingFile() if self.player.isPlaying() else None
         except Exception:
@@ -134,6 +151,7 @@ class PlaybackMonitor:
             except Exception:
                 self.playing_file = None
 
+            self._shown_chapter = chapter_title(self.chapters, self.start_position + self.file_offset)
             last_sync_time = time.time()
             self.last_position = self.start_position
             self.last_synced_position = self.start_position
@@ -165,6 +183,7 @@ class PlaybackMonitor:
 
                     current_time = self.player.getTime()
                     self.last_position = current_time
+                    self._update_chapter(current_time + self.file_offset)
                     
                     # Update duration from player if still not set properly
                     if self.duration <= 1:
@@ -269,6 +288,27 @@ class PlaybackMonitor:
             xbmc.log(f"[MONITOR] Seek to {target:.1f}s didn't land (player at {now:.1f}s), "
                      f"attempt {attempt}/{attempts}", xbmc.LOGWARNING)
         return False
+
+    def _update_chapter(self, overall_time):
+        """Show the current chapter as the now-playing title when it changes."""
+        label = chapter_title(self.chapters, overall_time)
+        if not label or label == self._shown_chapter or not self.now_playing.get('path'):
+            return
+        self._shown_chapter = label
+        try:
+            # Kodi matches the update to the playing item by its plugin path.
+            li = xbmcgui.ListItem(label=label, path=self.now_playing['path'])
+            tag = li.getMusicInfoTag()
+            tag.setTitle(label)
+            tag.setAlbum(self.now_playing.get('book', ''))
+            if self.now_playing.get('artist'):
+                tag.setArtist(self.now_playing['artist'])
+            if self.now_playing.get('duration'):
+                tag.setDuration(int(self.now_playing['duration']))
+            self.player.updateInfoTag(li)
+            xbmc.log(f"[MONITOR] Now playing: {label}", xbmc.LOGINFO)
+        except Exception as e:
+            xbmc.log(f"[MONITOR] Chapter title update failed: {e}", xbmc.LOGDEBUG)
 
     def _refresh_listing(self):
         """Kodi refreshes the folder as playback stops, before the final position is
