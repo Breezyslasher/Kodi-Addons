@@ -262,6 +262,8 @@ class AudioBookShelfLibraryService:
 		if duration and duration > 1:
 			data["duration"] = duration
 			data["progress"] = min(current_time / duration, 1.0)
+		elif not current_time:
+			data["progress"] = 0  # A reset is 0% even when the length is unknown
 		if is_finished:
 			data["isFinished"] = True
 
