@@ -1862,6 +1862,33 @@ def dvr_state(response):
     return None
 
 
+def reminder_state(response):
+    """"on", "off" or "unknown" for a title page's reminder; None when the
+    page offers none.
+
+    What YouTube TV's app calls Follow is a reminder: the button reads
+    "... reminder" and "... reminder on", and its toast promises a
+    notification when the title goes live. The header's
+    unpluggedBellFollowButtonRenderer says which way it is set in
+    bellFollowState -- UNPLUGGED_BELL_FOLLOW_BUTTON_STATE_DISABLED on every
+    page sampled (2026-12-08); its icons are UNPLUGGED_BELL_FOLLOW_DISABLED
+    and _ENABLED. A sports event's button only opens a picker of teams
+    (sportsBellFollowEndpoint), which is not offered here.
+    """
+    for button in walk(response, "unpluggedBellFollowButtonRenderer"):
+        if not isinstance(button, dict) or not (
+                button.get("startBellFollowEndpoint")
+                or button.get("stopBellFollowEndpoint")):
+            continue
+        state = str(button.get("bellFollowState") or "")
+        if state.endswith("_ENABLED"):
+            return "on"
+        if state.endswith("_DISABLED"):
+            return "off"
+        return "unknown"
+    return None
+
+
 _TOAST_KINDS = (("Movie", "MOVIE"), ("Show", "SHOW"), ("Event", "EVENT"))
 
 

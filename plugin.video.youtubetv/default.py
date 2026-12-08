@@ -465,8 +465,7 @@ def route_channels():
         if known:
             _set_meta(info, known)
         _set_meta(info, _airing_meta(now))
-        item.addContextMenuItems(_dvr_menu(now.show_id, now.title)
-                                 + _follow_menu(now.show_id, now.title))
+        item.addContextMenuItems(_show_menu(now.show_id, now.title))
         item.setProperty("IsPlayable", "true")
         xbmcplugin.addDirectoryItem(
             HANDLE,
@@ -571,8 +570,7 @@ def route_station(station_id, name):
         # A programme names its show, so its series can be recorded from
         # here -- which is the useful thing to do with a listing of what is
         # coming up.
-        item.addContextMenuItems(_dvr_menu(airing.show_id, airing.title)
-                                 + _follow_menu(airing.show_id, airing.title))
+        item.addContextMenuItems(_show_menu(airing.show_id, airing.title))
         if airing.is_now:
             item.setProperty("IsPlayable", "true")
             xbmcplugin.addDirectoryItem(
@@ -585,49 +583,76 @@ def route_station(station_id, name):
     finish("videos")
 
 
-def _dvr_menu(browse_id, name):
-    """Context-menu entries for recording a show, or none without an id.
+def _show_menu(browse_id, name):
+    """One entry for a show's library and reminder, for a tile.
 
-    Both are offered rather than the one that applies, because nothing in
-    the responses says whether a show is already being recorded. The guide's
-    airings carry an ``entitiesDvrStatus``, but it holds only the entity id
-    -- no state -- so choosing between "record" and "stop" would be a guess,
-    and a wrong guess here silently cancels a recording.
-    """
+    A tile does not say whether its show is in the library or has a
+    reminder on (the record toggles in tile menus carry no isToggled), and
+    offering both ways round is how a recording gets cancelled by somebody
+    aiming for the other one. The show's own page does say -- dvrOn and
+    bellFollowState in its header -- so this entry reads it when chosen and
+    offers only what applies (route_show_options)."""
     if not browse_id:
         return []
-    return [
-        ("YouTube TV: record this show",
-         "RunPlugin(%s)" % url(action="dvr", on="1",
-                               browse_id=browse_id, name=name)),
-        ("YouTube TV: stop recording this show",
-         "RunPlugin(%s)" % url(action="dvr", on="0",
-                               browse_id=browse_id, name=name)),
-    ]
+    return [("YouTube TV: library and reminder...",
+             "RunPlugin(%s)" % url(action="show_options",
+                                   browse_id=browse_id, name=name))]
 
 
-def _follow_menu(browse_id, name):
-    """Following a show, as its page's own Follow button does it.
-
-    Both entries, for the reason _dvr_menu gives: a tile does not say
-    whether the show is followed. route_follow sends what the page's button
-    carries, so nothing here is built by hand."""
-    if not browse_id:
+def _reminder_one(browse_id, name, state):
+    """The reminder entry that applies, where the page says which; both
+    when its state is one not seen before; none when it offers none."""
+    if not browse_id or state is None:
         return []
-    return [
-        ("YouTube TV: follow this show",
-         "RunPlugin(%s)" % url(action="follow", on="1",
-                               browse_id=browse_id, name=name)),
-        ("YouTube TV: stop following this show",
-         "RunPlugin(%s)" % url(action="follow", on="0",
-                               browse_id=browse_id, name=name)),
-    ]
+    on = ("YouTube TV: remind me when %s airs" % name,
+          "RunPlugin(%s)" % url(action="follow", on="1",
+                                browse_id=browse_id, name=name))
+    off = ("YouTube TV: turn off the reminder for %s" % name,
+           "RunPlugin(%s)" % url(action="follow", on="0",
+                                 browse_id=browse_id, name=name))
+    return {"on": [off], "off": [on]}.get(state, [on, off])
 
 
-def route_follow(browse_id, name, on):
-    """Follow a show, or stop, through the button on its own page.
+def route_show_options(browse_id, name):
+    """What a show's page says applies to it, to pick from: add to or
+    remove from the library, and set or turn off a reminder."""
+    client = _client()
+    if not client:
+        return
+    what = name or browse_id
+    try:
+        page = client.browse(browse_id)
+    except (auth.AuthError, api.ApiError) as exc:
+        kodiutils.ok_dialog(str(exc), "Could not open %s" % what)
+        return
+    recording = epg.dvr_state(page)
+    reminder = epg.reminder_state(page)
+    choices = []
+    if recording is not False:
+        choices.append(("Remove from library", lambda: route_dvr(
+            browse_id, name, False)))
+    if recording is not True:
+        choices.append(("Add to library", lambda: route_dvr(
+            browse_id, name, True)))
+    if reminder in ("off", "unknown"):
+        choices.append(("Remind me when it airs", lambda: route_follow(
+            browse_id, name, True, page)))
+    if reminder in ("on", "unknown"):
+        choices.append(("Turn off the reminder", lambda: route_follow(
+            browse_id, name, False, page)))
+    picked = xbmcgui.Dialog().select(what, [label for label, _do in choices])
+    if picked < 0:
+        return
+    choices[picked][1]()
 
-    YouTube TV's living-room app sends unpluggedBellFollowEndpoint to
+
+def route_follow(browse_id, name, on, page=None):
+    """Set a show's reminder, or turn it off, through its page's button.
+
+    YouTube TV's API calls it bell follow; its app calls it a reminder
+    ("... reminder" / "... reminder on", and a toast promising a
+    notification when the title goes live -- recon 2026-12-08). Its
+    living-room app sends unpluggedBellFollowEndpoint to
     /youtubei/v1/bell_follow with the command's own fields. A show page's
     header carries the button -- unpluggedContentDetailsHeaderRenderer >
     bellFollowButton > unpluggedBellFollowButtonRenderer, with a
@@ -638,11 +663,12 @@ def route_follow(browse_id, name, on):
     if not client:
         return
     what = name or browse_id
-    try:
-        page = client.browse(browse_id)
-    except (auth.AuthError, api.ApiError) as exc:
-        kodiutils.ok_dialog(str(exc), "Could not open %s" % what)
-        return
+    if page is None:
+        try:
+            page = client.browse(browse_id)
+        except (auth.AuthError, api.ApiError) as exc:
+            kodiutils.ok_dialog(str(exc), "Could not open %s" % what)
+            return
     command = None
     for button in epg.walk(page, "unpluggedBellFollowButtonRenderer"):
         holder = (button or {}).get(
@@ -653,15 +679,15 @@ def route_follow(browse_id, name, on):
     if not command:
         # Most titles have none: seven of 24 title pages sampled carried the
         # button (2026-12-07). YouTube TV's own app shows none on them.
-        kodiutils.notify("YouTube TV doesn't offer Follow for %s" % what)
+        kodiutils.notify("YouTube TV doesn't offer a reminder for %s" % what)
         return
     try:
         said = client.bell_follow(command)
     except (auth.AuthError, api.ApiError) as exc:
-        kodiutils.ok_dialog(str(exc), "Could not change following")
+        kodiutils.ok_dialog(str(exc), "Could not change the reminder")
         return
-    kodiutils.notify(said or ("Following %s" % what if on
-                              else "No longer following %s" % what))
+    kodiutils.notify(said or ("Reminder on for %s" % what if on
+                              else "Reminder off for %s" % what))
 
 
 def route_dvr(browse_id, name, on):
@@ -971,8 +997,8 @@ def _add_item(item, plot="", dvr=None, meta=None, label=None, queue=None):
     if item.playable:
         listitem.setProperty("IsPlayable", "true")
         if dvr:
-            listitem.addContextMenuItems(_dvr_one(*dvr)
-                                         + _follow_menu(dvr[0], dvr[1]))
+            listitem.addContextMenuItems(
+                _dvr_one(*dvr[:3]) + _reminder_one(*dvr[:2] + (dvr[3],)))
         if item.multiview:
             # The official app's lens: one channel of the mosaic, full
             # screen (route_multiview_pick).
@@ -1006,7 +1032,7 @@ def _add_item(item, plot="", dvr=None, meta=None, label=None, queue=None):
               "Container.Update(%s)"
               % url(action="browse_suggested", browse_id=item.browse_id,
                     name=item.title, params=item.params))]
-            + _dvr_menu(item.browse_id, item.title))
+            + _show_menu(item.browse_id, item.title))
         xbmcplugin.addDirectoryItem(
             HANDLE,
             url(action="play_movie", browse_id=item.browse_id,
@@ -1029,8 +1055,7 @@ def _add_item(item, plot="", dvr=None, meta=None, label=None, queue=None):
                                 browse_id=item.browse_id, name=item.title,
                                 params=item.params))]
             listitem.addContextMenuItems(
-                extra + _dvr_menu(item.browse_id, item.title)
-                + _follow_menu(item.browse_id, item.title))
+                extra + _show_menu(item.browse_id, item.title))
         xbmcplugin.addDirectoryItem(
             HANDLE,
             url(action="browse", browse_id=item.browse_id,
@@ -1448,7 +1473,8 @@ def route_browse(browse_id, name, params=""):
         if header and playing is not None:
             recording = epg.dvr_state(response)
             dvr = (browse_id, name or epg.text(header.get("title")),
-                   recording) if recording is not None else None
+                   recording, epg.reminder_state(response)
+                   ) if recording is not None else None
             meta = _page_meta(response, header)
             # A show defers its cast where a film inlines it: Rick and
             # Morty's LEAD CAST tab is empty on the page and holds seven
@@ -1652,7 +1678,8 @@ def route_season(browse_id, name, params="", token=""):
     plot = meta.get("plot", "")
     recording = epg.dvr_state(response)
     dvr = (browse_id, epg.text((header or {}).get("title")) or name,
-           recording) if recording is not None else None
+           recording, epg.reminder_state(response)
+           ) if recording is not None else None
     try:
         shelf = client.continuation(found)
     except (auth.AuthError, api.ApiError) as exc:
@@ -2547,6 +2574,8 @@ def main():
         _sign_in()
     elif action == "export_oauth":
         route_export_oauth()
+    elif action == "show_options":
+        route_show_options(params.get("browse_id", ""), params.get("name", ""))
     elif action == "follow":
         route_follow(params.get("browse_id", ""), params.get("name", ""),
                      params.get("on") == "1")

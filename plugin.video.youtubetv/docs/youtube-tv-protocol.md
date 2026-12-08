@@ -4365,6 +4365,38 @@ TV's answers (tools/api_menus.py, 2026-12-07):
   settings send them; settings buttons, each behind a confirmation.
 - **Reminders**: none. YouTube TV's app has no reminder call.
 
+### "Follow" is a reminder, and the page says which way it is set (.100)
+
+The first box try of .97's Follow said "YouTube TV has no Follow" for a game
+show -- correctly: of 24 title pages sampled only 7 carry the button. A
+second recon (tools/api_menus.py, `toggle_section`, 2026-12-08) printed
+every toggle's keys, true/false values and enum names, with any word not an
+interface word masked:
+
+- What the API calls bell follow, the app calls a **reminder**: the menu
+  item reads "... reminder" / "... reminder on", icons
+  `UNPLUGGED_BELL_FOLLOW_DISABLED` / `_ENABLED`, toast "... notify ... when
+  this ... live" / "... off ... notifications". The add-on now says
+  reminder, not follow.
+- A show page's header says the state of both: `subscribeButton >
+  dvrButtonRenderer.dvrOn` (record; with `dvrOnText` / `dvrOffText` "Add to
+  library") and `bellFollowButton > unpluggedBellFollowButtonRenderer.
+  bellFollowState` (`UNPLUGGED_BELL_FOLLOW_BUTTON_STATE_DISABLED` on all 8
+  pages sampled; the enabled name is inferred from the icons, and any other
+  value offers both ways).
+- Tile menus (home page 2, guide and library sidesheets) carry
+  `toggleMenuServiceItemRenderer`s: the reminder ones say `isToggled =
+  False`, the record ones say nothing at all, so a tile cannot tell.
+- A sports event's buttons open a team picker (`sportsBellFollowEndpoint`,
+  `sportsDvrEndpoint` -> `unpluggedPopupEndpoint`) instead.
+
+So a tile's context menu has one entry, "library and reminder...", which
+reads the show's page when chosen and offers only what applies: Add to *or*
+Remove from library, Remind me *or* Turn off the reminder
+(`route_show_options`). On a show's own page, where the header is already
+read, the menu holds the one record entry and the one reminder entry that
+apply (`_dvr_one`, `_reminder_one`).
+
 ## Remove from Resume watching: not on a TV
 
 The request is known: regular YouTube posts `{"feedbackTokens": [token]}`

@@ -156,7 +156,67 @@ default._client = lambda quiet=False: client
 said[:] = []
 default.route_follow("film-id", "A Film", True)
 check("a page with no Follow button sends nothing and says so",
-      (client.calls, said), ([], ["YouTube TV doesn't offer Follow for A Film"]))
+      (client.calls, said), ([], ["YouTube TV doesn't offer a reminder for A Film"]))
+
+# -- only what applies: the page's own state ----------------------------------
+# YouTube TV's "Follow" is a reminder, and a show page's header says which
+# way it is set (bellFollowState) and whether the show is in the library
+# (dvrButtonRenderer.dvrOn) -- recon 2026-12-08.
+def page(dvr_on, bell):
+    button = {"startBellFollowEndpoint": {"unpluggedBellFollowEndpoint": start},
+              "stopBellFollowEndpoint": {"unpluggedBellFollowEndpoint": stop}}
+    if bell:
+        button["bellFollowState"] = bell
+    return {"header": {"unpluggedContentDetailsHeaderRenderer": {
+        "subscribeButton": {"dvrButtonRenderer": {"dvrOn": dvr_on}},
+        "bellFollowButton": {"unpluggedBellFollowButtonRenderer": button}}}}
+
+
+OFF = "UNPLUGGED_BELL_FOLLOW_BUTTON_STATE_DISABLED"
+ON = "UNPLUGGED_BELL_FOLLOW_BUTTON_STATE_ENABLED"
+check("a reminder's state is read off the page",
+      [epg.reminder_state(page(False, OFF)), epg.reminder_state(page(False, ON)),
+       epg.reminder_state(page(False, "SOMETHING_NEW")),
+       epg.reminder_state({"header": {}})],
+      ["off", "on", "unknown", None])
+sports = {"header": {"x": {"bellFollowButton": {
+    "unpluggedBellFollowButtonRenderer": {"bellFollowState": OFF,
+                                          "sportsBellFollowEndpoint": {}}}}}}
+check("a sports event's team picker is not offered as a reminder",
+      epg.reminder_state(sports), None)
+
+labels = lambda entries: [label.split(": ", 1)[1] for label, _cmd in entries]
+check("a page's reminder entry is the one that applies",
+      [labels(default._reminder_one("id", "X", state))
+       for state in ("off", "on", "unknown", None)],
+      [["remind me when X airs"], ["turn off the reminder for X"],
+       ["remind me when X airs", "turn off the reminder for X"], []])
+check("a tile has one entry, which asks the page when chosen",
+      [(label, "action=show_options" in cmd)
+       for label, cmd in default._show_menu("id", "X")],
+      [("YouTube TV: library and reminder...", True)])
+check("and none without a show", default._show_menu("", "X"), [])
+
+ran = []
+default.route_dvr = lambda b, n, on: ran.append(("dvr", on))
+default.route_follow = lambda b, n, on, page=None: ran.append(("reminder", on))
+for dvr_on, bell, pick, want_labels, want_ran in (
+        (False, OFF, 1, ["Add to library", "Remind me when it airs"],
+         ("reminder", True)),
+        (True, ON, 0, ["Remove from library", "Turn off the reminder"],
+         ("dvr", False)),
+        (True, OFF, 1, ["Remove from library", "Remind me when it airs"],
+         ("reminder", True))):
+    client = FollowClient(page(dvr_on, bell))
+    default._client = lambda quiet=False: client
+    answers["select"], ran[:] = pick, []
+    default.route_show_options("id", "The Show")
+    check("in library %s, reminder %s: offered only what applies"
+          % (dvr_on, bell[-8:].strip("_")),
+          (answers["labels"], ran), (want_labels, [want_ran]))
+answers["select"], ran[:] = -1, []
+default.route_show_options("id", "The Show")
+check("backing out does nothing", ran, [])
 
 print("failures:", fails)
 sys.exit(1 if fails else 0)
