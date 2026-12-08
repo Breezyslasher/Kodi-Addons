@@ -582,7 +582,7 @@ def list_audiobooks_combined(book_libs=None):
                                            build_url(action='play_book_resume', item_id=item_id),
                                            list_item, isFolder=False)
         
-        xbmcplugin.endOfDirectory(ADDON_HANDLE)
+        xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
         
     except Exception as e:
         xbmc.log(f"Error: {str(e)}", xbmc.LOGERROR)
@@ -707,7 +707,7 @@ def list_podcasts_combined(podcast_libs=None):
                                        build_url(action='episodes', item_id=item_id),
                                        list_item, isFolder=True)
         
-        xbmcplugin.endOfDirectory(ADDON_HANDLE)
+        xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
         
     except Exception as e:
         xbmc.log(f"Error: {str(e)}", xbmc.LOGERROR)
@@ -779,7 +779,7 @@ def list_offline_books():
                                        build_url(action='play_book_resume', item_id=item_id),
                                        list_item, isFolder=False)
     
-    xbmcplugin.endOfDirectory(ADDON_HANDLE)
+    xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
 
 
 def list_offline_podcasts():
@@ -835,7 +835,7 @@ def list_offline_podcasts():
                                    build_url(action='offline_episodes', item_id=item_id),
                                    list_item, isFolder=True)
     
-    xbmcplugin.endOfDirectory(ADDON_HANDLE)
+    xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
 
 
 def list_offline_episodes(item_id):
@@ -905,7 +905,7 @@ def list_offline_episodes(item_id):
             ep_url = build_url(action='play_offline', key=ep['key'])
         xbmcplugin.addDirectoryItem(ADDON_HANDLE, ep_url, list_item, isFolder=False)
 
-    xbmcplugin.endOfDirectory(ADDON_HANDLE)
+    xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
 
 
 def list_offline_parts(item_id):
@@ -967,7 +967,7 @@ def list_offline_parts(item_id):
                                        list_item, isFolder=False)
             cumulative += dur
     
-    xbmcplugin.endOfDirectory(ADDON_HANDLE)
+    xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
 
 
 def list_libraries():
@@ -1002,7 +1002,7 @@ def list_libraries():
                                        build_url(action='offline_podcasts'),
                                        list_item, isFolder=True)
         
-        xbmcplugin.endOfDirectory(ADDON_HANDLE)
+        xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
         return
     
     if not library_service:
@@ -1045,7 +1045,7 @@ def list_libraries():
                 xbmcplugin.addDirectoryItem(ADDON_HANDLE,
                                            build_url(action='podcasts'),
                                            list_item, isFolder=True)
-            xbmcplugin.endOfDirectory(ADDON_HANDLE)
+            xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
             return
 
         # Separate view (default): one folder per library, keeping each
@@ -1069,7 +1069,7 @@ def list_libraries():
                           is_podcast='1' if is_pod else '0'),
                 list_item, isFolder=True)
 
-        xbmcplugin.endOfDirectory(ADDON_HANDLE)
+        xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
 
     except Exception as e:
         xbmc.log(f"Error: {str(e)}", xbmc.LOGERROR)
@@ -1231,7 +1231,7 @@ def list_library_items(library_id, is_podcast=False):
                                            build_url(action='play_book_resume', item_id=item_id),
                                            list_item, isFolder=False)
         
-        xbmcplugin.endOfDirectory(ADDON_HANDLE)
+        xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
         
     except Exception as e:
         xbmc.log(f"Error: {str(e)}", xbmc.LOGERROR)
@@ -1267,7 +1267,7 @@ def list_episodes(item_id, sort_by='date'):
                                        list_item, isFolder=True)
         
         if not episodes:
-            xbmcplugin.endOfDirectory(ADDON_HANDLE)
+            xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
             return
         
         # Sort option
@@ -1402,7 +1402,7 @@ def list_episodes(item_id, sort_by='date'):
 
             xbmcplugin.addDirectoryItem(ADDON_HANDLE, url_params, list_item, isFolder=False)
         
-        xbmcplugin.endOfDirectory(ADDON_HANDLE)
+        xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
         
     except Exception as e:
         xbmc.log(f"Error: {str(e)}", xbmc.LOGERROR)
@@ -1552,7 +1552,7 @@ def find_new_episodes(item_id):
                                        build_url(action='add_new_episode', item_id=item_id, episode_index=str(i)),
                                        list_item, isFolder=False)
         
-        xbmcplugin.endOfDirectory(ADDON_HANDLE)
+        xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
         
     except Exception as e:
         xbmc.log(f"Find episodes error: {str(e)}", xbmc.LOGERROR)
@@ -1907,7 +1907,7 @@ def list_parts(item_id):
                                            list_item, isFolder=False)
                 cumulative += dur
         
-        xbmcplugin.endOfDirectory(ADDON_HANDLE)
+        xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
         
     except Exception as e:
         xbmc.log(f"Error: {str(e)}", xbmc.LOGERROR)
@@ -1961,7 +1961,7 @@ def search_podcasts():
                                        build_url(action='add_podcast', feed_url=feed_url, name=name),
                                        list_item, isFolder=False)
         
-        xbmcplugin.endOfDirectory(ADDON_HANDLE)
+        xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
         
     except Exception as e:
         xbmcgui.Dialog().notification('Error', str(e)[:50], xbmcgui.NOTIFICATION_ERROR)
@@ -2090,7 +2090,7 @@ def list_downloads():
         
         xbmcplugin.addDirectoryItem(ADDON_HANDLE, build_url(action='play_offline', key=key), list_item, isFolder=False)
     
-    xbmcplugin.endOfDirectory(ADDON_HANDLE)
+    xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
 
 
 # === PLAYBACK FUNCTIONS ===
