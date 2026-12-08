@@ -8,6 +8,7 @@
     <category label="Playback">
         <setting id="ma_player_id" type="text" label="Music Assistant Player ID (blank = this Kodi)" default="" />
         <setting id="hidden_players" type="text" label="Hidden Players (comma-separated IDs)" default="" />
+        <setting id="remote_view" type="bool" label="Show other players in Kodi's player (Kodi's remote controls them)" default="true" />
     </category>
     <category label="Speaker">
         <setting id="speaker_enabled" type="bool" label="Use this Kodi as a Music Assistant speaker" default="true" />

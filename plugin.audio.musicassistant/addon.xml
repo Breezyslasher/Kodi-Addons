@@ -39,6 +39,8 @@ v2026.12.9
 - Speaker: option to let Music Assistant find and connect to Kodi, no server
   address needed
 - Speaker: encrypted connection (Sendspin 1.0) as an option, with a pairing code
+- Playing to another player shows it in Kodi's player: Kodi's remote pauses,
+  skips, stops and sets its volume (setting)
 
 v2026.12.8
 - Built-in speaker: this Kodi shows up in Music Assistant as a player by

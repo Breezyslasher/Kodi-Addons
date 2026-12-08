@@ -218,6 +218,8 @@ class Speaker(Listener):
         self.last_adjust = 0
         self.config = None
         self.next_discovery = 0        # retry finding the server (monotonic s)
+        self.remote = None             # remote_view.RemoteView, made on first use
+        self.playing_remote = False    # Kodi plays the remote view's stream
         threading.Thread(target=self._kodi_worker, name='ma-speaker-kodi', daemon=True).start()
 
     # --------------------------------------------------------------- setup
@@ -316,7 +318,40 @@ class Speaker(Listener):
         self.next_discovery = time.monotonic() + 60
         return ''
 
+    # ------------------------------------------------------- remote view
+    def _remote_tick(self):
+        raw = WINDOW.getProperty('musicassistant.remote.request')
+        if raw:
+            WINDOW.clearProperty('musicassistant.remote.request')
+            try:
+                player_id = json.loads(raw).get('player_id')
+            except ValueError:
+                player_id = None
+            if player_id:
+                if self.remote is None:
+                    from remote_view import RemoteView
+                    self.remote = RemoteView(self, _ma_client, setting('server_url'))
+                if self.playing_ours:
+                    self.expect_stop = True       # the view replaces our stream
+                self.remote.start(player_id)
+        if self.remote is not None:
+            self.remote.tick(self.player)
+
+    def remote_playing(self):
+        return self.playing_remote
+
+    def kodi_volume_follows(self):
+        return kodi_volume_mode()
+
+    def remote_ended(self):
+        """The remote view ended: Kodi's volume is this speaker's again."""
+        self.playing_remote = False
+        if self.client and kodi_volume_mode():
+            self.post('set_kodi_volume', self.client.volume, self.client.muted)
+
     def stop(self):
+        if self.remote is not None and self.monitor.abortRequested():
+            self.remote.close()
         if self.advertiser:
             self.advertiser.stop()
             self.advertiser = None
@@ -342,6 +377,7 @@ class Speaker(Listener):
             if self.monitor.waitForAbort(0.25):
                 break
             self._drain_events()
+            self._remote_tick()
             if self.config != self._config():
                 log.info('speaker settings changed, restarting')
                 self.restart()
@@ -379,6 +415,17 @@ class Speaker(Listener):
 
     # ----------------------------------------------- Kodi player events
     def _ev_av_started(self):
+        try:
+            playing = self.player.getPlayingFile()
+        except RuntimeError:
+            playing = ''
+        self.playing_remote = bool(self.remote and self.remote.active and self.remote.is_ours(playing))
+        if self.playing_remote:
+            self.playing_ours = False
+            self.remote.kodi_started()
+            return
+        if self.remote and self.remote.active and not self._is_ours():
+            self.remote.end(stop_kodi=False)       # Kodi moved on to other media
         if self._is_ours():
             self.expect_stop = False
             self.playing_ours = True
@@ -398,11 +445,15 @@ class Speaker(Listener):
             self.client.set_available(False)
 
     def _ev_paused(self):
+        if self.playing_remote:
+            return self.remote.on_paused()
         if self.playing_ours and self.client:
             self.user_paused = True
             self.client.command('pause')
 
     def _ev_resumed(self):
+        if self.playing_remote:
+            return self.remote.on_resumed()
         if not (self.playing_ours and self.client):
             return
         if self.pipeline and not self.pipeline.active:
@@ -413,6 +464,9 @@ class Speaker(Listener):
         self.client.command('play')
 
     def _ev_stopped(self):
+        if self.playing_remote:
+            self.playing_remote = False
+            return self.remote.on_stopped()
         self._back_from_video()
         if not self.playing_ours:
             return
@@ -533,6 +587,10 @@ class Speaker(Listener):
             xbmcaddon.Addon().setSetting('speaker_delay_ms', str(int(delay_ms)))
 
     def _ev_Application_OnVolumeChanged(self, data):
+        if self.playing_remote and kodi_volume_mode():
+            # Kodi's volume keys act on the player shown.
+            return self.remote.on_volume(int(round(float(data.get('volume', 100)))),
+                                         bool(data.get('muted', False)))
         if self.client and kodi_volume_mode():
             volume = int(round(float(data.get('volume', self.client.volume))))
             muted = bool(data.get('muted', self.client.muted))
@@ -546,6 +604,16 @@ class Speaker(Listener):
         prop = data.get('property') or {}
         if self.revert_props:
             self.revert_props -= 1
+            return
+        if self.playing_remote:
+            if 'repeat' in prop:
+                self.remote.on_repeat_button()
+                self.revert_props += 1
+                _rpc('Player.SetRepeat', playerid=0, repeat='off')
+            if 'shuffled' in prop:
+                self.remote.on_shuffle_button()
+                if prop['shuffled']:
+                    self.kodi_jobs.put(('remote_play',))    # put the playlist back in order
             return
         if not (self.playing_ours and self.client):
             return
@@ -660,6 +728,29 @@ class Speaker(Listener):
                     if self._is_ours():
                         self.expect_stop = True
                         self.player.stop()
+                elif kind == 'remote_play':
+                    if self.remote and self.remote.active:
+                        if self.playing_ours:
+                            self.expect_stop = True
+                        if xbmc.getCondVisibility('Playlist.IsRandom'):
+                            self.revert_props += 1
+                            _rpc('Player.SetShuffle', playerid=0, shuffle=False)
+                        self.remote.play_in_kodi(self.player)
+                elif kind == 'remote_stop':
+                    try:
+                        if self.remote and self.remote.is_ours(self.player.getPlayingFile()):
+                            self.player.stop()
+                    except RuntimeError:
+                        pass
+                elif kind == 'remote_pause':
+                    # Only on the view's own stream: pause() with nothing
+                    # playing would start Kodi's playlist again.
+                    try:
+                        ours = self.remote and self.remote.is_ours(self.player.getPlayingFile())
+                    except RuntimeError:
+                        ours = False
+                    if ours:
+                        self.player.pause()
                 elif kind == 'rebuild':
                     if self._is_ours():
                         self.revert_props += 1
@@ -677,6 +768,9 @@ class Speaker(Listener):
             return
         if rebuild:
             log.info('speaker: rebuilding Kodi playlist (shuffle pressed)')
+        if self.remote and self.remote.active:
+            # Music Assistant plays on this Kodi now: it replaces the view.
+            self.remote.end(stop_kodi=False)
         # Drop stale 'play' jobs: only the newest session matters.
         while True:
             try:
@@ -740,6 +834,14 @@ class Speaker(Listener):
                 self.startup_us = max(-limit, min(limit, self.pipeline.session_delta_us))
         else:
             log.debug('speaker: in sync (%+.0f ms)', median)
+
+
+def _ma_client():
+    from ma_client import MusicAssistantClient
+    server = setting('server_url')
+    if server and not server.startswith('http'):
+        server = 'http://' + server
+    return MusicAssistantClient(server, get_token())
 
 
 def server_connects():

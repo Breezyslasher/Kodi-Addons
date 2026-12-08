@@ -291,6 +291,7 @@ class MusicAssistantAddon:
                 # Player controls
                 'player_controls': self.show_player_controls,
                 'ctrl_play_pause': self.ctrl_play_pause,
+                'ctrl_show_in_kodi': self.ctrl_show_in_kodi,
                 'ctrl_next': self.ctrl_next,
                 'ctrl_previous': self.ctrl_previous,
                 'ctrl_stop': self.ctrl_stop,
@@ -821,6 +822,7 @@ class MusicAssistantAddon:
             # Play the audiobook (MA handles resume automatically)
             log(f"Playing audiobook on MA player {player_id}: {uri}")
             self.client.player_queues.play_media(player_id, uri)
+            self._show_remote(player_id, None)
             xbmcgui.Dialog().notification(ADDON_NAME, f"Playing: {name}", xbmcgui.NOTIFICATION_INFO, 3000)
             
         except Exception as e:
@@ -1031,6 +1033,7 @@ class MusicAssistantAddon:
         try:
             log(f"Playing on MA player {player_id}: {uri}")
             self.client.player_queues.play_media(player_id, uri)
+            self._show_remote(player_id, None)
             xbmcgui.Dialog().notification(ADDON_NAME, f"Playing: {name}", xbmcgui.NOTIFICATION_INFO, 3000)
             # Tell Kodi we handled it - use a dummy resolved URL that won't actually play
             # This prevents Kodi from skipping to next item
@@ -1094,6 +1097,7 @@ class MusicAssistantAddon:
         try:
             log(f"Playing on MA player {player_id}: {uri} (option: {queue_option})")
             self.client.player_queues.play_media(player_id, uri, option=queue_option)
+            self._show_remote(player_id, queue_option)
             
             # Show appropriate notification
             action_text = {
@@ -1244,6 +1248,7 @@ class MusicAssistantAddon:
             log(f"Playing URI on MA player {player_id}: {uri}")
             # Pass as list with explicit play option for better compatibility
             self.client.player_queues.play_media(player_id, [uri], option='play')
+            self._show_remote(player_id, 'play')
             xbmcgui.Dialog().notification(ADDON_NAME, f"Playing: {name}", xbmcgui.NOTIFICATION_INFO, 3000)
         except Exception as e:
             error_msg = str(e)
@@ -1251,6 +1256,21 @@ class MusicAssistantAddon:
             short_error = error_msg[:100] if len(error_msg) > 100 else error_msg
             xbmcgui.Dialog().notification(ADDON_NAME, f"Playback failed: {short_error}", xbmcgui.NOTIFICATION_ERROR, 5000)
     
+    def _show_remote(self, player_id, option=None):
+        """Another player was told to play: show it in Kodi's player, with
+        Kodi's controls acting on it (the speaker service does this). Not
+        for this Kodi's own speaker, nor for adding to a queue."""
+        if option == 'add' or get_setting('remote_view') == 'false':
+            return
+        try:
+            local = find_local_player(self.client.players.players, **local_identity())
+        except Exception:
+            local = None
+        if local and local.get('player_id') == player_id:
+            return
+        from remote_view import request
+        request(player_id)
+
     def _get_player_id(self):
         """Get configured player ID or prompt user to select one."""
         player_id = get_setting('ma_player_id')
@@ -1361,6 +1381,7 @@ class MusicAssistantAddon:
         try:
             log(f"Playing album on MA player {player_id}: {uri}")
             self.client.player_queues.play_media(player_id, uri)
+            self._show_remote(player_id, None)
             xbmcgui.Dialog().notification(ADDON_NAME, f"Playing: {name}", xbmcgui.NOTIFICATION_INFO, 3000)
         except Exception as e:
             log(f"Playback error: {e}", xbmc.LOGERROR)
@@ -1383,6 +1404,7 @@ class MusicAssistantAddon:
         try:
             log(f"Playing playlist on MA player {player_id}: {uri}")
             self.client.player_queues.play_media(player_id, uri)
+            self._show_remote(player_id, None)
             xbmcgui.Dialog().notification(ADDON_NAME, f"Playing: {name}", xbmcgui.NOTIFICATION_INFO, 3000)
         except Exception as e:
             log(f"Playback error: {e}", xbmc.LOGERROR)
@@ -1405,6 +1427,7 @@ class MusicAssistantAddon:
         try:
             log(f"Playing radio on MA player {player_id}: {uri}")
             self.client.player_queues.play_media(player_id, uri)
+            self._show_remote(player_id, None)
             xbmcgui.Dialog().notification(ADDON_NAME, f"Playing: {name}", xbmcgui.NOTIFICATION_INFO, 3000)
         except Exception as e:
             log(f"Playback error: {e}", xbmc.LOGERROR)
@@ -1447,6 +1470,7 @@ class MusicAssistantAddon:
             ("Sync with Another Player", 'ctrl_sync_player', 'DefaultAddonMusic.png'),
             ("Unsync Player", 'ctrl_unsync_player', 'DefaultAddonMusic.png'),
             ("Transfer Queue to Player", 'ctrl_transfer_queue', 'DefaultMusicPlaylists.png'),
+            ("Show in Kodi's player (remote controls it)", 'ctrl_show_in_kodi', 'DefaultAddonMusic.png'),
             ("Refresh", 'player_controls', 'DefaultAddonMusic.png'),
         ]
         
@@ -1455,11 +1479,19 @@ class MusicAssistantAddon:
             li.setArt({'icon': icon})
             # Use as folder - this prevents Kodi from trying to play it
             url = build_url({'action': action, 'player_id': player_id})
-            xbmcplugin.addDirectoryItem(handle=self.handle, url=url, listitem=li, isFolder=True)
+            # "Show in Kodi" only starts something: not a folder to open.
+            xbmcplugin.addDirectoryItem(handle=self.handle, url=url, listitem=li,
+                                        isFolder=action != 'ctrl_show_in_kodi')
         
         xbmcplugin.setContent(self.handle, 'files')
         xbmcplugin.endOfDirectory(self.handle)
     
+    def ctrl_show_in_kodi(self):
+        player_id = self.params.get('player_id') or self._get_player_id()
+        if player_id:
+            from remote_view import request
+            request(player_id)
+
     def ctrl_play_pause(self):
         """Toggle play/pause."""
         player_id = self.params.get('player_id') or self._get_player_id()
