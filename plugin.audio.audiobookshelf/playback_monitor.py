@@ -1,7 +1,10 @@
 import xbmc
 import xbmcaddon
+import xbmcgui
 import time
 import threading
+
+ACTIVE_MONITOR_PROPERTY = 'audiobookshelf.active_monitor'
 
 # Import from sync_manager for all progress operations
 from sync_manager import (
@@ -75,6 +78,11 @@ class PlaybackMonitor:
         """Start monitoring in background"""
         self.start_position = start_position
         self.is_monitoring = True
+        self.superseded = False
+        # Only the newest monitor runs; older ones (previous item, or the same book
+        # started again) stop instead of saving the new playback's position.
+        self.token = f"{time.time()}-{id(self)}"
+        xbmcgui.Window(10000).setProperty(ACTIVE_MONITOR_PROPERTY, self.token)
         
         self.monitor_thread = threading.Thread(target=self._monitor_worker, daemon=True)
         self.monitor_thread.start()
@@ -135,6 +143,11 @@ class PlaybackMonitor:
             # Main monitoring loop
             while self.is_monitoring:
                 try:
+                    if xbmcgui.Window(10000).getProperty(ACTIVE_MONITOR_PROPERTY) != self.token:
+                        xbmc.log("[MONITOR] A newer playback took over; stopping", xbmc.LOGINFO)
+                        self.superseded = True
+                        break
+
                     if not self.player.isPlayingAudio():
                         xbmc.log("[MONITOR] Audio playback stopped", xbmc.LOGINFO)
                         break
@@ -176,8 +189,14 @@ class PlaybackMonitor:
                 except Exception as e:
                     xbmc.log(f"[MONITOR] Loop error: {str(e)}", xbmc.LOGERROR)
                 
-                xbmc.sleep(2000)
-            
+                xbmc.sleep(500)  # Short, so the stop position is saved before lists refresh
+
+            if self.superseded:
+                # The newer monitor owns this playback, and the server already closed
+                # this session when the new one started on this device.
+                xbmc.log("[MONITOR] Stopped", xbmc.LOGINFO)
+                return
+
             # Final sync when playback stops
             if self.sync_on_stop and self.last_position > 0:
                 xbmc.log(f"[MONITOR] Final sync at {self.last_position:.1f}s", xbmc.LOGINFO)
@@ -200,11 +219,22 @@ class PlaybackMonitor:
                 except:
                     pass
             
+            self._refresh_listing()
             xbmc.log("[MONITOR] Stopped", xbmc.LOGINFO)
             
         except Exception as e:
             xbmc.log(f"[MONITOR] Worker error: {str(e)}", xbmc.LOGERROR)
     
+    def _refresh_listing(self):
+        """Kodi refreshes the folder as playback stops, before the final position is
+        saved, so refresh it again if one of our folders is showing."""
+        try:
+            if not self.player.isPlaying() and \
+                    xbmc.getInfoLabel('Container.FolderPath').startswith('plugin://plugin.audio.audiobookshelf'):
+                xbmc.executebuiltin('Container.Refresh')
+        except Exception:
+            pass
+
     def _current_file(self):
         try:
             return (self.player.getPlayingFile() or '').split('|')[0] if self.player.isPlaying() else None
