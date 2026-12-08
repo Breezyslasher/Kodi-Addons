@@ -732,6 +732,21 @@ def list_podcasts_combined(podcast_libs=None):
         xbmcplugin.endOfDirectory(ADDON_HANDLE, succeeded=False)
 
 
+def open_offline_folder(action, item_id=None):
+    """Folders from the offline menu: once the server is reachable again, show the
+    full online folder instead of only the downloads."""
+    url = build_server_url(get_setting('ipaddress'), get_setting('port', '13378'))
+    online = bool(url) and is_network_available(url)
+    if action == 'offline_books':
+        (list_audiobooks_combined if online else list_offline_books)()
+    elif action == 'offline_podcasts':
+        (list_podcasts_combined if online else list_offline_podcasts)()
+    elif action == 'offline_episodes':
+        (list_episodes if online else list_offline_episodes)(item_id)
+    elif action == 'offline_parts':
+        (list_parts if online else list_offline_parts)(item_id)
+
+
 def list_offline_books():
     """List downloaded audiobooks in offline mode - same structure as online"""
     xbmcplugin.setContent(ADDON_HANDLE, 'albums')
@@ -3037,14 +3052,8 @@ def router(paramstring):
     elif action == 'play_offline_at':
         play_offline_at(params['item_id'], float(params.get('seek_time', 0)))
     # Offline browsing actions
-    elif action == 'offline_books':
-        list_offline_books()
-    elif action == 'offline_podcasts':
-        list_offline_podcasts()
-    elif action == 'offline_episodes':
-        list_offline_episodes(params['item_id'])
-    elif action == 'offline_parts':
-        list_offline_parts(params['item_id'])
+    elif action in ('offline_books', 'offline_podcasts', 'offline_episodes', 'offline_parts'):
+        open_offline_folder(action, params.get('item_id'))
     # Progress management actions
     elif action == 'clear_progress':
         clear_progress(params['item_id'], params.get('episode_id'))
