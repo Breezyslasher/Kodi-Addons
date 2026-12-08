@@ -225,7 +225,7 @@ class Speaker(Listener):
         return (setting('server_url'), setting('username'), setting_bool('speaker_enabled'),
                 speaker_name(), setting_int('speaker_lead_ms', 3000),
                 44100 if setting('speaker_sample_rate') == '1' else 48000, kodi_volume_mode(),
-                server_connects())
+                server_connects(), setting_bool('speaker_encrypted', False))
 
     def start(self):
         self.config = self._config()
@@ -246,13 +246,22 @@ class Speaker(Listener):
                 token = get_token()
             except Exception as e:
                 log.warning('speaker: login failed: %s', e)
-        cid = client_id()
+        identity = None
+        if setting_bool('speaker_encrypted', False):
+            # Sendspin 1.0: the id is a key pair kept in addon_data; Music
+            # Assistant sees a new speaker, to allow or pair once.
+            from .identity import Identity
+            folder = xbmcvfs.translatePath(f'special://profile/addon_data/{ADDON_ID}/')
+            identity = Identity(os.path.join(folder, 'sendspin_identity.json'))
+            cid = identity.client_id
+        else:
+            cid = client_id()
         delay = setting_int('speaker_delay_ms', 0)
         self.client = SendspinClient(
             sendspin_url(server or 'listen'), cid, name, self, token=token or None,
             software_version=xbmcaddon.Addon().getAddonInfo('version'),
             mac_address=_mac(), lead_time_ms=lead, sample_rate=self.config[5],
-            output_delay_ms=max(0, delay))
+            output_delay_ms=max(0, delay), identity=identity)
         self.pipeline = AudioPipeline(self.client.clock, lead_ms=lead, rate=self.config[5])
         self._apply_delay(delay)
         if kodi_volume_mode():

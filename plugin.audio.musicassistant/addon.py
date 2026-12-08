@@ -195,6 +195,15 @@ def get_params():
     return params
 
 
+def show_speaker_pairing():
+    """The built-in speaker's pairing code for encrypted connections."""
+    from sendspin.identity import Identity
+    folder = xbmcvfs.translatePath(f'special://profile/addon_data/{ADDON_ID}/')
+    ident = Identity(os.path.join(folder, 'sendspin_identity.json'))
+    xbmcgui.Dialog().textviewer(get_localized_string(30808), get_localized_string(30809) % (
+        ident.pairing_token(), ident.client_id))
+
+
 class MusicAssistantAddon:
     """Main addon class."""
     
@@ -205,6 +214,8 @@ class MusicAssistantAddon:
         
     def run(self):
         """Run the addon based on parameters."""
+        if self.params.get('action') == 'speaker_pairing':
+            return show_speaker_pairing()
         try:
             self.client = get_client()
             if not self.client:

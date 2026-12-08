@@ -311,6 +311,155 @@ except WS.WebSocketError:
 cl_in.stop()
 srv_ws.close()
 
+# Encrypted sessions (Sendspin 1.0): crypto vectors, then a scripted server
+# that pairs with the pairing PSK, re-keys, reconnects paired and unpairs.
+from sendspin import crypto as CR, noise as NZ  # noqa: E402
+from sendspin.identity import Identity  # noqa: E402
+import tempfile  # noqa: E402
+check('X25519 (RFC 7748 vector)', CR.x25519(
+    bytes.fromhex('a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4'),
+    bytes.fromhex('e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c')).hex() ==
+    'c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552')
+_pt = b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
+_ct = CR._PureChaChaPoly().encrypt(bytes(range(0x80, 0xa0)), bytes.fromhex('070000004041424344454647'),
+                                   bytes.fromhex('50515253c0c1c2c3c4c5c6c7'), _pt)
+check('ChaCha20-Poly1305 (RFC 8439 vector), pure Python', _ct[-16:].hex() == '1ae10b594f09e26a7e902ecbd0600691')
+check('ChaCha20-Poly1305 in use agrees: ' + CR.aead().name, CR.aead().encrypt(
+    bytes(range(0x80, 0xa0)), bytes.fromhex('070000004041424344454647'),
+    bytes.fromhex('50515253c0c1c2c3c4c5c6c7'), _pt) == _ct)
+check('Sentinel psk_id (spec constant)', NZ.psk_id(NZ.SENTINEL_PSK) == 'GFsV9tLaSQm9HcFWpKsgYQOr7wFTvNUtkmFwuVz3zoo')
+_tok = Identity(os.path.join(tempfile.mkdtemp(), 'i.json'))
+_tok.public, _tok.pairing_psk = bytes(range(32)), bytes(range(0xe0, 0x100))
+check('pairing token (spec reference vector)', _tok.pairing_token() ==
+      'SP:0AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQTCQKRMFYYDENBWHA5DYP6BYPC4PSOLZXH5DU6V97M5XXO74HR6LZ7J5PW674PT6X37T6757Y')
+
+
+class _Initiator:
+    """The server side of KKpsk2, for the test only."""
+
+    def __init__(self, s_priv, client_pub, prologue):
+        self.s_priv, self.rs = s_priv, client_pub
+        self.ss = NZ.SymmetricState()
+        self.ss.mix_hash(prologue)
+        self.ss.mix_hash(CR.x25519_public(s_priv))
+        self.ss.mix_hash(client_pub)
+
+    def msg1(self, payload):
+        self.e = CR.generate_private()
+        ep = CR.x25519_public(self.e)
+        self.ss.mix_hash(ep)
+        self.ss.mix_key(ep)
+        self.ss.mix_key(CR.x25519(self.e, self.rs))
+        self.ss.mix_key(CR.x25519(self.s_priv, self.rs))
+        return ep + self.ss.encrypt_and_hash(payload)
+
+    def read2(self, msg, psk):
+        re = msg[:32]
+        self.ss.mix_hash(re)
+        self.ss.mix_key(re)
+        self.ss.mix_key(CR.x25519(self.e, re))
+        self.ss.mix_key(CR.x25519(self.s_priv, re))
+        self.ss.mix_key_and_hash(psk)
+        assert self.ss.decrypt_and_hash(msg[32:]) == b'{}'
+        tx, rx = self.ss.split()
+        return NZ.Transport(rx, tx, self.ss.h)
+
+
+_spriv = CR.generate_private()
+_sid = NZ.b64url(CR.x25519_public(_spriv))
+_ident = Identity(os.path.join(tempfile.mkdtemp(), 'identity.json'))
+_enc_l = _Rec()
+_enc = SendspinClient('ws://unused/sendspin', 'x', 'Kodi enc test', _enc_l, identity=_ident)
+_eport = _enc.listen(0)
+threading.Thread(target=_enc.run, daemon=True).start()
+
+
+def _server_connect(psk, category):
+    w = WS.connect(f'ws://127.0.0.1:{_eport}/sendspin', timeout=5)
+    w.settimeout(5)
+    ci = w.recv()[1]
+    cid = _json.loads(ci)['payload']['client_id']
+    si = _json.dumps({'type': 'server/init', 'payload': {'server_id': _sid, 'version': 1}})
+    w.send_text(si)
+    ini = _Initiator(_spriv, NZ.b64url_decode(cid), ci.encode() + si.encode())
+    pay = _json.dumps({'psk_id': NZ.psk_id(psk), 'psk_category': category}).encode()
+    w.send_text(_json.dumps({'type': 'noise/handshake', 'payload': {'data': NZ.b64url(ini.msg1(pay))}}))
+    m2 = NZ.b64url_decode(_json.loads(w.recv()[1])['payload']['data'])
+    import copy
+    saved = copy.deepcopy(ini.ss)
+    try:
+        tr = ini.read2(m2, psk)
+    except NZ.NoiseError:
+        # Spec 7.5: a client that lacks the PSK answers under the Sentinel.
+        ini.ss = saved
+        tr = ini.read2(m2, NZ.SENTINEL_PSK)
+        tr.fallback = True
+    return w, tr, cid
+
+
+def _srv_send(w, tr, msg):
+    for m in tr.seal_json(msg):
+        w.send_binary(m)
+
+
+def _srv_recv(w, tr, want, limit=20):
+    for _ in range(limit):
+        pt = tr.open(w.recv()[1])
+        if pt and pt[0] == 0:
+            m = _json.loads(pt[1:])
+            if m.get('type') == want:
+                return m
+    return None
+
+
+_w, _tr, _cid = _server_connect(_ident.pairing_psk, 'pr')
+check('encrypted: client_id is the identity key', _cid == _ident.client_id)
+_srv_send(_w, _tr, {'type': 'server/hello', 'payload': {'name': 'Fake MA'}})
+_hello = _srv_recv(_w, _tr, 'client/hello')
+check('encrypted: client/hello offers pairing_psk and unpaired access',
+      _hello and 'pairing_psk' in _hello['payload']['supported_pair_methods']
+      and _hello['payload']['unpaired_access'] == {'enabled': True} and 'client_id' not in _hello['payload'])
+_srv_send(_w, _tr, {'type': 'server/activate', 'payload': {
+    'activities': ['pairing'], 'active_roles': [], 'pairing': {'method': 'pairing_psk'}}})
+_init = _srv_recv(_w, _tr, 'client/pair-init')
+_fin = _srv_recv(_w, _tr, 'client/pair-finalize')
+check('pairing PSK flow: pair-init then pair-finalize with a new long-term PSK',
+      _init and _init['payload']['pairing_index'] == 1 and _fin and len(NZ.b64url_decode(_fin['payload']['long_term_psk'])) == 32)
+_lt = NZ.b64url_decode(_fin['payload']['long_term_psk'])
+_srv_send(_w, _tr, {'type': 'server/pair-finalize', 'payload': {}})
+# re-handshake to the long-term PSK inside the session (spec 7.8)
+_ini = _Initiator(_spriv, NZ.b64url_decode(_cid), _tr.h)
+_srv_send(_w, _tr, {'type': 'noise/handshake', 'payload': {'data': NZ.b64url(_ini.msg1(
+    _json.dumps({'psk_id': NZ.psk_id(_lt), 'psk_category': 'lt'}).encode()))}})
+_m2 = _srv_recv(_w, _tr, 'noise/handshake')
+_tr2 = _ini.read2(NZ.b64url_decode(_m2['payload']['data']), _lt)
+_srv_send(_w, _tr2, {'type': 'server/activate', 'payload': {'activities': ['playback'],
+                                                              'active_roles': ['player@v1']}})
+time.sleep(0.5)
+check('paired: record kept, session re-keyed to it', _ident.records.get(_sid, {}).get('psk') == _lt
+      and _enc.matched_psk == 'lt' and _enc.active_roles == ['player@v1'])
+_w.close()
+time.sleep(0.5)
+_w, _tr, _ = _server_connect(_lt, 'lt')
+_srv_send(_w, _tr, {'type': 'server/hello', 'payload': {'name': 'Fake MA'}})
+_srv_recv(_w, _tr, 'client/hello')
+_srv_send(_w, _tr, {'type': 'server/activate', 'payload': {'activities': [], 'active_roles': ['player@v1']}})
+time.sleep(0.3)
+check('reconnect with the long-term PSK: paired session', _enc.matched_psk == 'lt')
+_srv_send(_w, _tr, {'type': 'server/unpair', 'payload': {}})
+_bye = _srv_recv(_w, _tr, 'client/goodbye')
+time.sleep(0.3)
+check('server/unpair: record removed, goodbye unpaired', _bye and _bye['payload']['reason'] == 'unpaired'
+      and _sid not in _ident.records)
+_w.close()
+time.sleep(0.5)
+_w, _tr, _ = _server_connect(os.urandom(32), 'lt')
+_srv_send(_w, _tr, {'type': 'server/hello', 'payload': {'name': 'Fake MA'}})
+check('unknown long-term PSK: Sentinel fallback, still talks',
+      getattr(_tr, 'fallback', False) and _srv_recv(_w, _tr, 'client/hello') is not None)
+_w.close()
+_enc.stop()
+
 # ------------------------------------------------------------------- live
 url, user, pw = (os.environ.get(k) for k in ('MA_URL', 'MA_USERNAME', 'MA_PASSWORD'))
 if not (url and user and pw):

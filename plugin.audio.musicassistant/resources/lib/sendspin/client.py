@@ -27,6 +27,7 @@ import struct
 import threading
 import time
 
+from . import noise as noise_mod
 from . import websocket as ws_mod
 from .timefilter import TimeFilter, measurement_from
 
@@ -80,8 +81,14 @@ class SendspinClient:
     def __init__(self, url, client_id, name, listener=None, token=None,
                  product='Kodi', software_version=None, mac_address=None,
                  lead_time_ms=3000, buffer_capacity=2_000_000, sample_rate=48000,
-                 output_delay_ms=0):
+                 output_delay_ms=0, identity=None):
         self.url = url
+        # Encrypted connections (Sendspin 1.0, spec 7): with an Identity the
+        # client_id is its public key; without one, the legacy unencrypted
+        # handshake Music Assistant still accepts ("transition mode").
+        self.identity = identity
+        if identity is not None:
+            client_id = identity.client_id
         self.output_delay_ms = max(0, min(5000, int(output_delay_ms)))
         self.listen_port = None      # set by listen(): Music Assistant connects to us
         self._listener = None
@@ -113,6 +120,13 @@ class SendspinClient:
         self._state_sent = False
         self._streaming = False
         self._header = None          # audio header size: 9 (older MA) or 13
+        self._noise = None           # noise.Transport once encrypted
+        self._send_lock = threading.Lock()
+        self._activated = threading.Event()
+        self.server_id = None
+        self.matched_psk = None      # 'lt', 'pr' or 'sn' for this session
+        self.activities = []
+        self._pairing_index = 0
         self._pending_chunk = None   # first chunk held until header is known
 
     # ------------------------------------------------------------ public API
@@ -255,18 +269,27 @@ class SendspinClient:
         if not ws:
             return False
         try:
-            ws.send_text(json.dumps(message, separators=(',', ':')))
+            with self._send_lock:      # Noise nonces must go out in order
+                if self._noise is not None:
+                    for m in self._noise.seal_json(message):
+                        ws.send_binary(m)
+                else:
+                    ws.send_text(json.dumps(message, separators=(',', ':')))
             return True
         except ws_mod.WebSocketClosed:
             return False
 
     def _hello(self):
+        msg = self._hello_message()
+        return msg
+
+    def _hello_message(self):
         device = {'product_name': self.product[:64], 'manufacturer': 'Kodi'}
         if self.software_version:
             device['software_version'] = str(self.software_version)[:64]
         if self.mac_address:
             device['mac_address'] = self.mac_address.lower()
-        return {'type': 'client/hello', 'payload': {
+        msg = {'type': 'client/hello', 'payload': {
             'client_id': self.client_id,
             'name': self.name,
             'version': 1,
@@ -280,6 +303,15 @@ class SendspinClient:
                 'supported_commands': ['volume', 'mute'],
             },
         }}
+        if self.identity is not None:
+            hello = msg['payload']
+            del hello['client_id'], hello['version']
+            hello['player@v1_support'].pop('supported_commands')
+            # Pairing: the pairing token Kodi shows (11.5). Unpaired access
+            # on: Music Assistant can also simply approve this speaker.
+            hello['supported_pair_methods'] = {'pairing_psk': {'locations': ['device']}}
+            hello['unpaired_access'] = {'enabled': True}
+        return msg
 
     def _player_state(self):
         lead = self.lead_time_ms
@@ -297,6 +329,8 @@ class SendspinClient:
         }
 
     def _send_state(self):
+        if not self._activated.is_set():
+            return False  # spec 8: nothing before the first server/activate
         if not self._state_sent and not self.clock.ready:
             return False  # spec: first state only after clock sync
         msg = {'type': 'client/state', 'payload': {'available': self.available}}
@@ -321,30 +355,188 @@ class SendspinClient:
             reply = _loads(data) if op == ws_mod.OP_TEXT else {}
             if reply.get('type') != 'auth_ok':
                 raise _AuthError(f"login refused: {reply.get('error') or reply.get('type') or data!r}")
-        ws.send_text(json.dumps(self._hello()))
-        op, data, _ = ws.recv()
-        hello = _loads(data) if op == ws_mod.OP_TEXT else {}
-        if hello.get('type') != 'server/hello':
-            raise ws_mod.WebSocketError(f'expected server/hello, got {str(data)[:120]}')
-        p = hello.get('payload') or {}
-        self.server_name = p.get('name')
-        self.active_roles = p.get('active_roles') or []
-        log.info('sendspin: connected to %s, roles %s', self.server_name, self.active_roles)
-        if 'player@v1' not in self.active_roles:
-            log.warning('sendspin: server did not activate the player role')
+        if self.identity is not None:
+            self._encrypted_start(ws)
+        else:
+            ws.send_text(json.dumps(self._hello()))
+            op, data, _ = ws.recv()
+            hello = _loads(data) if op == ws_mod.OP_TEXT else {}
+            if hello.get('type') != 'server/hello':
+                raise ws_mod.WebSocketError(f'expected server/hello, got {str(data)[:120]}')
+            p = hello.get('payload') or {}
+            self.server_name = p.get('name')
+            self.active_roles = p.get('active_roles') or []
+            self._activated.set()
+            self._session_up()
 
         ws.settimeout(None)   # MA pings us; reading blocks until data
-        self._connected.set()
-        self.listener.on_connected(self.server_name)
-        sync = threading.Thread(target=self._time_loop, name='sendspin-time', daemon=True)
-        sync.start()
-
         while not self._stop.is_set():
             op, data, arrived = ws.recv()
-            if op == ws_mod.OP_BINARY:
+            if self._noise is not None:
+                if op != ws_mod.OP_BINARY:
+                    raise noise_mod.NoiseError('cleartext message in transport mode')
+                pt = self._noise.open(data)
+                if pt is None:
+                    continue                       # fragment of a larger message
+                if pt[0] == 0:
+                    msg = _loads(pt[1:].decode('utf-8', 'replace'))
+                    if not msg:
+                        raise noise_mod.NoiseError('bad JSON message')
+                    self._on_json(msg, arrived)
+                else:
+                    self._on_binary(pt)
+            elif op == ws_mod.OP_BINARY:
                 self._on_binary(data)
             else:
                 self._on_json(_loads(data), arrived)
+
+    def _session_up(self):
+        """The session can carry playback: roles are known (legacy hello, or
+        the first server/activate of an encrypted session)."""
+        log.info('sendspin: connected to %s, roles %s', self.server_name, self.active_roles)
+        if 'player@v1' not in self.active_roles:
+            log.warning('sendspin: server did not activate the player role')
+        if self._connected.is_set():
+            self.listener.on_connected(self.server_name)   # roles changed
+            return
+        self._connected.set()
+        self.listener.on_connected(self.server_name)
+        threading.Thread(target=self._time_loop, name='sendspin-time', daemon=True).start()
+
+    # ------------------------------------------------- encrypted handshake
+    def _encrypted_start(self, ws):
+        """client/init, server/init, the two Noise messages, server/hello and
+        client/hello (spec 8). Roles come later, with server/activate."""
+        ident = self.identity
+        init_text = json.dumps({'type': 'client/init', 'payload': {
+            'client_id': ident.client_id, 'version': 1, 'suite': noise_mod.SUITE}})
+        ws.send_text(init_text)
+        op, server_init_text, _ = ws.recv()
+        if op != ws_mod.OP_TEXT:
+            raise noise_mod.NoiseError('expected server/init')
+        init = _loads(server_init_text)
+        if init.get('type') == 'server/error':
+            raise _AuthError('server refused the connection: %s'
+                             % (init.get('payload') or {}).get('reason'))
+        p = init.get('payload') or {}
+        if init.get('type') != 'server/init' or p.get('version') != 1:
+            raise noise_mod.NoiseError('bad server/init')
+        self.server_id = p.get('server_id') or ''
+        try:
+            server_key = noise_mod.b64url_decode(self.server_id)
+        except ValueError:
+            server_key = b''
+        if len(server_key) != 32:
+            raise noise_mod.NoiseError('bad server_id')
+        prologue = init_text.encode('utf-8') + server_init_text.encode('utf-8')
+        op, data, _ = ws.recv()
+        hs = _loads(data) if op == ws_mod.OP_TEXT else {}
+        if hs.get('type') != 'noise/handshake':
+            raise noise_mod.NoiseError('expected noise/handshake')
+        self._noise = self._respond(prologue, (hs.get('payload') or {}).get('data', ''),
+                                    lambda msg2: ws.send_text(json.dumps({
+                                        'type': 'noise/handshake', 'payload': {'data': noise_mod.b64url(msg2)}})),
+                                    rehandshake=False)
+        # server/hello arrives encrypted; client/hello answers it.
+        while True:
+            op, data, arrived = ws.recv()
+            if op != ws_mod.OP_BINARY:
+                raise noise_mod.NoiseError('cleartext message in transport mode')
+            pt = self._noise.open(data)
+            if pt is not None and pt[0] == 0:
+                break
+        hello = _loads(pt[1:].decode('utf-8', 'replace'))
+        if hello.get('type') != 'server/hello':
+            raise noise_mod.NoiseError('expected server/hello')
+        self.server_name = (hello.get('payload') or {}).get('name')
+        self._send(self._hello())
+        log.info('sendspin: encrypted session with %s (%s key)', self.server_name,
+                 {'lt': 'paired', 'pr': 'pairing', 'sn': 'unpaired'}[self.matched_psk])
+
+    def _respond(self, prologue, msg1_b64, send_msg2, rehandshake):
+        """Answer Noise message 1 with message 2; returns the Transport."""
+        ident = self.identity
+        try:
+            msg1 = noise_mod.b64url_decode(msg1_b64)
+        except ValueError:
+            raise noise_mod.NoiseError('bad noise/handshake data')
+        resp = noise_mod.Responder(ident.private, noise_mod.b64url_decode(self.server_id), prologue)
+        payload = _loads(resp.read_message_1(msg1).decode('utf-8', 'replace'))
+        want, category = payload.get('psk_id'), payload.get('psk_category')
+        if category not in ('lt', 'pr', 'sn') or not isinstance(want, str):
+            raise noise_mod.NoiseError('bad Noise message 1 payload')
+        psk = None
+        if category == 'sn' and want == noise_mod.psk_id(noise_mod.SENTINEL_PSK):
+            psk = noise_mod.SENTINEL_PSK
+        elif category == 'pr' and want == noise_mod.psk_id(ident.pairing_psk):
+            psk = ident.pairing_psk
+        elif category == 'lt':
+            for sid, rec in ident.records.items():
+                if noise_mod.psk_id(rec['psk']) == want:
+                    if sid != self.server_id:
+                        raise noise_mod.NoiseError('pairing record of another server')
+                    psk = rec['psk']
+                    ident.touch(sid)
+                    break
+        if psk is None:
+            if rehandshake:
+                raise noise_mod.NoiseError('unknown PSK in re-handshake')
+            log.info('sendspin: the server named a pairing this speaker does not have; '
+                     'continuing unpaired (pair again in Music Assistant)')
+            psk, category = noise_mod.SENTINEL_PSK, 'sn'
+        msg2, transport = resp.write_message_2(psk)
+        send_msg2(msg2)
+        self.matched_psk = category
+        self._pairing_index = 0
+        return transport
+
+    def _rehandshake(self, payload):
+        """Server re-keys inside the session (spec 7.8), e.g. after pairing:
+        message 2 goes out under the old keys, then the new keys apply."""
+        old = self._noise
+        new = self._respond(old.h, payload.get('data', ''),
+                            lambda msg2: self._send({'type': 'noise/handshake',
+                                                     'payload': {'data': noise_mod.b64url(msg2)}}),
+                            rehandshake=True)
+        with self._send_lock:
+            self._noise = new
+        log.info('sendspin: session re-keyed (%s)',
+                 {'lt': 'paired', 'pr': 'pairing', 'sn': 'unpaired'}[self.matched_psk])
+
+    def _on_activate(self, p):
+        """server/activate (encrypted sessions): roles, playback, pairing."""
+        acts = p.get('activities') or []
+        roles = p.get('active_roles')
+        if not isinstance(acts, list):
+            raise noise_mod.NoiseError('bad server/activate')
+        allowed = [[], ['playback']] if self.matched_psk == 'lt' else \
+            [[], ['pairing'], ['playback'], ['playback', 'pairing'], ['pairing', 'playback']]
+        if sorted(acts) not in [sorted(a) for a in allowed]:
+            self._send({'type': 'client/goodbye', 'payload': {'reason': 'unauthorized'}})
+            raise _AuthError('server declared activities this session does not allow')
+        self.activities = acts
+        if 'pairing' in acts:
+            self._pairing_index += 1
+            method = (p.get('pairing') or {}).get('method')
+            if method != 'pairing_psk' or self.matched_psk != 'pr':
+                self._send({'type': 'pair/abort', 'payload': {'reason': 'method_not_supported'}})
+            else:
+                import os as _os
+                self._new_lt_psk = _os.urandom(32)
+                self._send({'type': 'client/pair-init', 'payload': {'pairing_index': self._pairing_index}})
+                self._send({'type': 'client/pair-finalize', 'payload': {
+                    'long_term_psk': noise_mod.b64url(self._new_lt_psk)}})
+                log.info('sendspin: pairing with %s', self.server_name)
+        if roles is not None or not self._activated.is_set():
+            self.active_roles = roles or []
+        first = not self._activated.is_set()
+        self._activated.set()
+        if first and not self.active_roles:
+            log.info('sendspin: connected to %s; approve or pair this speaker there '
+                     '(no roles yet)', self.server_name)
+        if first or self.active_roles:
+            self._session_up()
+        self._send_state()
 
     def _teardown(self, reason):
         was_connected = self._connected.is_set()
@@ -357,6 +549,10 @@ class SendspinClient:
             self._streaming = False
             self.listener.on_stream_end()
         self._state_sent = False
+        self._noise = None
+        self._activated.clear()
+        self.matched_psk = None
+        self.activities = []
         self.clock.reset()
         if was_connected:
             self.listener.on_disconnected(reason)
@@ -443,10 +639,28 @@ class SendspinClient:
             self.listener.on_volume(self.volume, self.muted)
             self._send_state()   # spec: report state changed by a command
         elif kind == 'server/activate':
+            if self.identity is not None:
+                self._on_activate(p)
+                return
             roles = p.get('active_roles')
             if roles is not None:
                 self.active_roles = roles
                 self._send_state()
+        elif kind == 'noise/handshake' and self._noise is not None:
+            self._rehandshake(p)
+        elif kind == 'server/pair-finalize' and getattr(self, '_new_lt_psk', None):
+            # Server persisted the pairing: so do we (spec 11.5).
+            self.identity.add_record(self.server_id, self._new_lt_psk)
+            self._new_lt_psk = None
+            log.info('sendspin: paired with %s', self.server_name)
+        elif kind == 'server/unpair':
+            if self.matched_psk == 'lt':
+                self.identity.remove_record(self.server_id)
+                self._send({'type': 'client/goodbye', 'payload': {'reason': 'unpaired'}})
+                raise _AuthError('the server removed its pairing')
+        elif kind == 'pair/abort':
+            self._new_lt_psk = None
+            log.info('sendspin: pairing aborted (%s)', p.get('reason'))
 
     def _on_binary(self, data):
         if not data or data[0] != AUDIO_TYPE or len(data) < 9 or not self._streaming:

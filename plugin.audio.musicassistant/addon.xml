@@ -38,6 +38,7 @@ v2026.12.9
 - Speaker: TV/receiver delay is shared with Music Assistant (it can set it too)
 - Speaker: option to let Music Assistant find and connect to Kodi, no server
   address needed
+- Speaker: encrypted connection (Sendspin 1.0) as an option, with a pairing code
 
 v2026.12.8
 - Built-in speaker: this Kodi shows up in Music Assistant as a player by

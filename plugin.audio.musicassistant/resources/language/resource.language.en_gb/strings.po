@@ -304,3 +304,11 @@ msgstr ""
 msgctxt "#30807"
 msgid "No Music Assistant server found on this network. Enter its address in the settings."
 msgstr ""
+
+msgctxt "#30808"
+msgid "Speaker pairing code"
+msgstr ""
+
+msgctxt "#30809"
+msgid "To pair this speaker, open it in Music Assistant (Settings, Players), choose to pair with a pairing code or token and paste:[CR][CR][B]%s[/B][CR][CR]Keep it private: it lets a server pair with this speaker. Without pairing, Music Assistant can also simply allow this speaker.[CR][CR]Speaker id: %s"
+msgstr ""
