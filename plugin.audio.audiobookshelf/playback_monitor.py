@@ -162,16 +162,13 @@ class PlaybackMonitor:
             # Main monitoring loop
             while self.is_monitoring:
                 try:
-                    if xbmcgui.Window(10000).getProperty(ACTIVE_MONITOR_PROPERTY) != self.token:
-                        xbmc.log("[MONITOR] A newer playback took over; stopping", xbmc.LOGINFO)
-                        self.superseded = True
-                        break
-
                     if not self.player.isPlayingAudio():
                         xbmc.log("[MONITOR] Audio playback stopped", xbmc.LOGINFO)
                         break
 
                     # Playlist advanced: stop before saving the next item's time here.
+                    # Checked before the takeover below so a finished episode still gets
+                    # its final save (and is marked finished) when the queue moves on.
                     if self.playing_file:
                         try:
                             current_file = self.player.getPlayingFile()
@@ -180,6 +177,12 @@ class PlaybackMonitor:
                         if current_file and current_file != self.playing_file:
                             xbmc.log("[MONITOR] Playing file changed (playlist advanced); stopping monitor", xbmc.LOGINFO)
                             break
+
+                    # Same file started again elsewhere: the new monitor owns it now.
+                    if xbmcgui.Window(10000).getProperty(ACTIVE_MONITOR_PROPERTY) != self.token:
+                        xbmc.log("[MONITOR] A newer playback took over; stopping", xbmc.LOGINFO)
+                        self.superseded = True
+                        break
 
                     current_time = self.player.getTime()
                     self.last_position = current_time
@@ -223,8 +226,10 @@ class PlaybackMonitor:
                 self._save_progress(self.last_position, is_final=True)
             
             # Close session. The server saves a position sent here as progress,
-            # so only send it when "Sync when playback stops" is on.
-            if self.session_id and self.library_service:
+            # so only send it when "Sync when playback stops" is on. If the next item
+            # has started, the server already closed ours when it opened a new one.
+            next_started = xbmcgui.Window(10000).getProperty(ACTIVE_MONITOR_PROPERTY) != self.token
+            if self.session_id and self.library_service and not next_started:
                 try:
                     if self.sync_on_stop and self.position_trusted:
                         self.library_service.close_playback_session(
