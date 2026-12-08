@@ -174,7 +174,8 @@ jobs:
             'plugin.video.frndlytv',
             'plugin.audio.iheart',
             'plugin.video.ted.talks',
-            'plugin.video.jafc'
+            'plugin.video.jafc',
+            'plugin.audio.musicassistant'
         ]
         
         addons_xml_content = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<addons>\n'
