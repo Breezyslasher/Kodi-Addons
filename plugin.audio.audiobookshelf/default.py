@@ -12,7 +12,7 @@ from playback_monitor import (PlaybackMonitor, get_best_resume_position, chapter
                               sync_all_to_server, get_local_progress, save_local_progress)
 from sync_manager import (get_sync_manager, startup_sync, on_network_reconnect,
                           mark_offline, reached_finish)
-from download_manager import DownloadManager, is_network_available, is_local_path
+from download_manager import DownloadManager, Progress, is_network_available, is_local_path
 import requests
 
 ADDON = xbmcaddon.Addon()
@@ -2825,14 +2825,11 @@ def download_podcast(item_id):
         if not xbmcgui.Dialog().yesno('Download Podcast', f'Download {len(episodes)} episodes?'):
             return
         
-        # Show start notification
-        xbmcgui.Dialog().notification('Download Started', f'Downloading {len(episodes)} episodes', xbmcgui.NOTIFICATION_INFO, 5000)
-        
+        progress = Progress('Downloading', podcast_title)
         success = 0
         for i, ep in enumerate(episodes):
-            # Show progress notification every 5 episodes or for the last one
-            if (i + 1) % 5 == 0 or i == len(episodes) - 1:
-                xbmcgui.Dialog().notification('Download Progress', f'Episode {i+1}/{len(episodes)}: {ep.get("title", "")[:30]}', xbmcgui.NOTIFICATION_INFO, 2000)
+            progress.update(i * 100 / len(episodes),
+                            f'Episode {i + 1} of {len(episodes)}: {ep.get("title", "")[:40]}')
             
             try:
                 ep_id = ep.get('id')
@@ -2849,10 +2846,13 @@ def download_podcast(item_id):
             except Exception as e:
                 xbmc.log(f"Episode download error: {str(e)}", xbmc.LOGERROR)
         
+        progress.close()
         xbmcgui.Dialog().notification('Complete', f'{success} episodes downloaded', xbmcgui.NOTIFICATION_INFO)
         
     except Exception as e:
         xbmc.log(f"Download podcast error: {str(e)}", xbmc.LOGERROR)
+        if 'progress' in locals():
+            progress.close()
         xbmcgui.Dialog().notification('Failed', str(e)[:50], xbmcgui.NOTIFICATION_ERROR)
 
 

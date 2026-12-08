@@ -9,6 +9,36 @@ import subprocess
 from datetime import datetime
 
 
+class Progress:
+    """One background progress bar, updated in place. Kodi shows notifications one
+    after another, so a toast per file kept appearing long after a download ended."""
+
+    def __init__(self, heading, message=''):
+        try:
+            self.bar = xbmcgui.DialogProgressBG()
+            self.bar.create(heading, message)
+        except Exception:
+            self.bar = None
+        self.percent = -1
+
+    def update(self, percent, message=None):
+        percent = max(0, min(100, int(percent)))
+        if self.bar and (percent != self.percent or message):
+            self.percent = percent
+            try:
+                self.bar.update(percent, message=message)
+            except Exception:
+                pass
+
+    def close(self):
+        if self.bar:
+            try:
+                self.bar.close()
+            except Exception:
+                pass
+            self.bar = None
+
+
 class DownloadManager:
     """Manage offline downloads of audiobooks and podcasts"""
     
@@ -302,30 +332,25 @@ class DownloadManager:
     def _download_worker_with_progress(self, item_id, item_data, library_service, episode_id, item_folder, key):
         """Background download worker for a single file"""
         title = item_data['title']
-        shown = [0]
+        progress = Progress('Downloading', title)
 
         def on_progress(done, total):
-            if total <= 0:
-                return
-            pct = int(done * 100 / total)
-            for mark in (75, 50, 25):
-                if pct >= mark > shown[0]:
-                    xbmcgui.Dialog().notification('Download Progress', f'{title} - {mark}%',
-                                                  xbmcgui.NOTIFICATION_INFO, 3000)
-                    shown[0] = mark
-                    break
+            if total > 0:
+                progress.update(done * 100 / total)
 
         try:
-            xbmcgui.Dialog().notification('Download Started', title, xbmcgui.NOTIFICATION_INFO, 5000)
             file_path, cover_path = self._download_single(item_id, item_data, library_service, episode_id,
                                                           item_folder, on_progress)
             self._record_single(key, item_id, item_data, episode_id, file_path, cover_path)
             xbmc.log(f"Download completed: {os.path.basename(file_path)}", xbmc.LOGINFO)
-            xbmcgui.Dialog().notification('Download Complete', title, xbmcgui.NOTIFICATION_INFO)
+            progress.close()
+            xbmcgui.Dialog().notification('Download Complete', title, xbmcgui.NOTIFICATION_INFO, 3000)
         except Exception as e:
             xbmc.log(f"Download error: {str(e)}", xbmc.LOGERROR)
+            progress.close()
             xbmcgui.Dialog().notification('Download Failed', str(e)[:50], xbmcgui.NOTIFICATION_ERROR)
         finally:
+            progress.close()
             self.active_downloads.pop(key, None)
 
     def download_audiobook_complete(self, item_id, item_data, library_service):
@@ -355,7 +380,7 @@ class DownloadManager:
 
         return True
 
-    def _download_parts(self, item_id, item_data, library_service, item_folder):
+    def _download_parts(self, item_id, item_data, library_service, item_folder, progress=None):
         """Download every audio file of a book. Returns the list of file records."""
         audio_files = sorted(item_data.get('audio_files', []), key=lambda x: x.get('index', 0))
         if not audio_files:
@@ -365,10 +390,8 @@ class DownloadManager:
         for i, audio_file in enumerate(audio_files):
             ino = audio_file.get('ino')
             file_index = audio_file.get('index', i)
-            if len(audio_files) > 1:
-                xbmcgui.Dialog().notification('Download Progress',
-                                              f'{item_data["title"]} - File {i+1}/{len(audio_files)}',
-                                              xbmcgui.NOTIFICATION_INFO, 2000)
+            if progress:
+                progress.update(i * 90 / len(audio_files), f'{item_data["title"]} - file {i + 1} of {len(audio_files)}')
             url = f"{library_service.base_url}/api/items/{item_id}/file/{ino}?token={library_service.token}"
             tmp_path = os.path.join(item_folder, f"{title}_{file_index:03d}.download")
             content_type = self._fetch_to_file(url, tmp_path)
@@ -386,17 +409,15 @@ class DownloadManager:
     def _download_combined_worker(self, item_id, item_data, library_service, item_folder, key):
         """Download all parts and combine them; if that fails, keep them as a multi-file book."""
         parts = []
+        progress = Progress('Downloading', item_data['title'])
         try:
-            xbmcgui.Dialog().notification('Download Started', f'Preparing {item_data["title"]}',
-                                          xbmcgui.NOTIFICATION_INFO, 5000)
-            parts = self._download_parts(item_id, item_data, library_service, item_folder)
+            parts = self._download_parts(item_id, item_data, library_service, item_folder, progress)
             cover_path = self._download_cover(item_data.get('cover_url'), item_folder, item_data['title'])
             chapters = item_data.get('chapters', [])
 
             combined_path = os.path.join(item_folder, f"{self._sanitize_filename(item_data['title'])}.m4b")
             if len(parts) > 1:
-                xbmcgui.Dialog().notification('Download Progress', f'{item_data["title"]} - Combining files...',
-                                              xbmcgui.NOTIFICATION_INFO, 3000)
+                progress.update(92, f'{item_data["title"]} - combining files')
             combined = len(parts) > 1 and self._combine_audio_files(parts, combined_path, chapters,
                                                                     dict(item_data, cover_path=cover_path))
             if combined:
@@ -433,19 +454,23 @@ class DownloadManager:
 
             xbmc.log(f"Download completed: {item_data['title']} ({'combined' if combined else f'{len(parts)} files'})",
                      xbmc.LOGINFO)
-            xbmcgui.Dialog().notification('Download Complete', item_data['title'], xbmcgui.NOTIFICATION_INFO)
+            progress.close()
+            xbmcgui.Dialog().notification('Download Complete', item_data['title'], xbmcgui.NOTIFICATION_INFO, 3000)
 
         except Exception as e:
             self._cleanup_temp_files(parts)
             xbmc.log(f"Download error: {str(e)}", xbmc.LOGERROR)
+            progress.close()
             xbmcgui.Dialog().notification('Download Failed', str(e)[:50], xbmcgui.NOTIFICATION_ERROR)
         finally:
+            progress.close()
             self.active_downloads.pop(key, None)
 
     def _download_multifile_worker(self, item_id, item_data, library_service, item_folder, key):
         """Download all files for a multi-file audiobook without combining (legacy)"""
+        progress = Progress('Downloading', item_data['title'])
         try:
-            parts = self._download_parts(item_id, item_data, library_service, item_folder)
+            parts = self._download_parts(item_id, item_data, library_service, item_folder, progress)
             cover_path = self._download_cover(item_data.get('cover_url'), item_folder, item_data['title'])
             self.downloads[key] = {
                 'item_id': item_id,
@@ -461,11 +486,14 @@ class DownloadManager:
                 'is_multifile': True
             }
             self._save_metadata()
-            xbmcgui.Dialog().notification('Download Complete', item_data['title'], xbmcgui.NOTIFICATION_INFO)
+            progress.close()
+            xbmcgui.Dialog().notification('Download Complete', item_data['title'], xbmcgui.NOTIFICATION_INFO, 3000)
         except Exception as e:
             xbmc.log(f"Download error: {str(e)}", xbmc.LOGERROR)
+            progress.close()
             xbmcgui.Dialog().notification('Download Failed', str(e)[:50], xbmcgui.NOTIFICATION_ERROR)
         finally:
+            progress.close()
             self.active_downloads.pop(key, None)
 
     # --- ffmpeg --------------------------------------------------------------
