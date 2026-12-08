@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.program.steamlink" name="Steamlink" version="2026.12.3" provider-name="meekys, Breezyslasher">
+<addon id="plugin.program.steamlink" name="Steamlink" version="2026.12.8" provider-name="meekys, Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="service.system.docker" optional="false" version="9.80.11.133"/>
@@ -21,7 +21,11 @@
         <license>GPL-3.0-or-later</license>
         <website>https://github.com/meekys/plugin.program.steamlink</website>
         <source>https://github.com/meekys/plugin.program.steamlink</source>
-        <news>
+        <news>v2026.12.8
+- Launch scripts are made executable on every start, so the launch works however the add-on was installed
+- Banner and screenshot in the sizes Kodi asks for
+- Release notes shortened; ready for Kodi's official repository
+
 v2026.12.3 (0.2.6)
 - Fixed: the launch dialog hung forever when Docker was missing or not running, or the container could not be created (e.g. offline); it now says why
 - Fixed: Cancel could leave the container running (the stop was killed before it ran)
@@ -33,34 +37,6 @@ v0.2.5
 - x86_64: checks for Steam Link updates once a day instead of every launch (new setting), so launches are faster and work offline
 - x86_64: real download progress on the first start
 - ARM: explain the failure on devices that are not a Raspberry Pi; launch errors now show their reason
-v0.2.4
-- Fixed: cancelling the launch left the container running in the background
-- Fixed: a failed start (e.g. no network for the first download) closed the dialog without an error
-- Fixed: the launch dialog could hang forever, without Cancel, if the launcher failed early
-- Fixed: Reset could not find docker on LibreELEC; it now reports whether it worked
-- Fixed: Cancel used the wrong systemctl mode when Kodi runs with a user session
-- x86_64: remove Flatpak runtimes Steam Link no longer uses, so storage doesn't fill up
-- Fixed: the add-on did not load on Kodi 19 (Python 3.8)
-v0.2.3
-- Fixed: no sound on x86_64 with newer Kodi, which saves the audio device as 'ALSA:hdmi:...|HDA Intel ...'; the display name after '|' was passed to PulseAudio as part of the device
-v0.2.2
-- Exit hotkey settings: turn the keyboard hotkey off, pick another gamepad combination (or Off) and how long to hold it
-- Fixed settings.xml (a stray closing tag could stop Kodi loading the add-on settings)
-v0.2.1
-- x86_64: exit hotkey, since the desktop Steam Link has no Exit button - Ctrl+Alt+Backspace, or hold L1+R1+Select+Start for one second
-v0.2.0
-- Fixed: LibreELEC x86_64 (Generic) - it pulled the ARM Raspberry Pi OS image, which cannot run there
-- x86_64 now runs the Flathub Steam Link in a Debian container, on a kiosk Wayland compositor (cage) over DRM/KMS
-- Audio follows Kodi's ALSA output device on x86_64
-- A container left over from an older version is re-created when its image does not match the platform
-- Fixed error trap in run.sh
-v0.1.0
-- Re-wrote to run in docker container (Less custom code)
-- Improved start-up progress/status
-v0.0.2
-- Fixes for LibreELEC 12 and Raspberry Pi 4/5
-v0.0.1
-- Initial release for LibreELEC on the Raspberry Pi 4
         </news>
         <disclaimer lang="en_GB">Feel free to use this at your own risk.</disclaimer>
         <disclaimer lang="nl_NL">Voel je vrij om dit te gebruiken maar wel op eigen risico.</disclaimer>
