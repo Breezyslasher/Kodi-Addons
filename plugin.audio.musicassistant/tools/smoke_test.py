@@ -1,6 +1,7 @@
 """Smoke test for plugin.audio.musicassistant.
 
-Offline checks always run (player detection, image sizes). Live checks run
+Offline checks always run (player detection, image sizes, and the built-in
+speaker's WebSocket, clock filter, audio buffer and Prev/Next handling). Live checks run
 against a real Music Assistant server when these are set in the environment:
 
     MA_URL=https://music.example.com MA_USERNAME=... MA_PASSWORD=... \
@@ -83,6 +84,83 @@ check('non-proxied provider path is skipped (no broken URL)',
                                   'metadata': {'images': [{'path': '/library/x',
                                                            'remotely_accessible': False}]}})
       is None)
+
+# --------------------------------------------------- built-in speaker (offline)
+import io  # noqa: E402
+import random  # noqa: E402
+import socket  # noqa: E402
+import urllib.request  # noqa: E402
+import wave  # noqa: E402
+
+from sendspin import stream as ST  # noqa: E402
+from sendspin.client import sendspin_url  # noqa: E402
+from sendspin.timefilter import TimeFilter  # noqa: E402
+from sendspin.websocket import OP_BINARY, OP_TEXT, WebSocket  # noqa: E402
+
+check('sendspin URL from server URL',
+      [sendspin_url(u) for u in ('https://ma.example/', 'http://ma:8095', 'ma.local:8095')]
+      == ['wss://ma.example/sendspin', 'ws://ma:8095/sendspin', 'ws://ma.local:8095/sendspin'])
+
+a, b = socket.socketpair()
+wa, wb = WebSocket(a), WebSocket(b)
+payloads = [b'', b'hello', os.urandom(200), os.urandom(70000)]
+for p in payloads:
+    wa.send_binary(p)
+wa.send_text('{"type":"client/time"}')
+got = [wb.recv()[:2] for _ in range(len(payloads) + 1)]
+check('websocket frames round-trip (masking, 16/64-bit lengths)',
+      got == [(OP_BINARY, p) for p in payloads] + [(OP_TEXT, '{"type":"client/time"}')])
+a.close(), b.close()
+
+rnd = random.Random(1)
+tf, true_offset, drift = TimeFilter(), 5_000_000, 50e-6
+for i in range(1, 41):
+    t = i * 2_000_000
+    tf.update(true_offset + drift * t + rnd.gauss(0, 2000), 5000, t)
+err = abs(tf.server_time(100_000_000) - (100_000_000 + true_offset + drift * 100_000_000))
+check('clock filter tracks offset + drift', tf.ready and err < 2000, f'error {err:.0f} us')
+
+store = ST.ChunkStore()
+one = bytes(range(4)) * (ST.RATE // 100)            # 10 ms of audio
+store.add(1_000_000, one)
+pcm, filled = store.read(995_000, 960)             # 5 ms early, 20 ms long
+check('chunk store pads gaps with silence', len(pcm) == 960 * ST.FRAME and filled == 480
+      and pcm[:240 * ST.FRAME] == bytes(240 * ST.FRAME) and pcm[240 * ST.FRAME:][:4] == one[:4])
+
+w = wave.open(io.BytesIO(ST.wav_header(8) + bytes(8)))
+check('WAV header is 48 kHz 16-bit stereo',
+      (w.getframerate(), w.getsampwidth(), w.getnchannels(), w.getnframes()) == (48000, 2, 2, 2))
+
+
+class _Clock:
+    ready = False
+
+
+pipe = ST.AudioPipeline(_Clock())
+skips = []
+pipe.on_skip = skips.append
+http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _get(u, method='GET'):
+    return http.open(urllib.request.Request(u, method=method), timeout=3).read()
+
+
+pipe.start_session()
+nxt = pipe.skip_url('next')
+_get(nxt, 'HEAD')
+_get(nxt)
+_get(nxt)
+check('Kodi Next sends one skip (HEAD probes ignored)', skips == ['next'], str(skips))
+old = pipe.skip_url('previous')
+pipe.end_session()
+_get(old)
+check('stream end (Kodi auto-advance) sends no skip', skips == ['next'], str(skips))
+check('skip item is a short silent WAV',
+      wave.open(io.BytesIO(_get(pipe.skip_url('next')))).getnframes() > 0)
+pipe.start_session(1_500_000)
+check('new session starts with learned Kodi delay', pipe.session_delta_us == 1_500_000)
+pipe.close()
 
 # ------------------------------------------------------------------- live
 url, user, pw = (os.environ.get(k) for k in ('MA_URL', 'MA_USERNAME', 'MA_PASSWORD'))

@@ -5,10 +5,7 @@ Browse and play music from your Music Assistant 2.7+ server.
 
 import sys
 import os
-import subprocess
 import socket
-import threading
-import time
 from urllib.parse import parse_qsl, urlencode
 
 import xbmc
@@ -33,11 +30,6 @@ from ma_client import (
     login_with_token, get_server_info
 )
 from local_player import find_local_player
-
-# Global sendspin process reference
-_sendspin_process = None
-_sendspin_lock = threading.Lock()
-
 
 def log(message, level=xbmc.LOGINFO):
     """Log a message to Kodi log."""
@@ -70,11 +62,14 @@ def get_hostname():
 def local_identity():
     """Everything Music Assistant might know this Kodi box by.
 
-    Returns kwargs for local_player.find_local_player: the Kodi-Sendspin
-    client id (service.sendspin keeps it in its profile folder), this box's
+    Returns kwargs for local_player.find_local_player: the Sendspin id of
+    this add-on's built-in speaker (and of the separate Kodi-Sendspin
+    add-on, if someone runs that instead), this box's
     IP and MAC, and its device names.
     """
-    sendspin_ids = []
+    # Our own built-in speaker first (the service publishes its id)
+    sendspin_ids = [i for i in (xbmcgui.Window(10000).getProperty(
+        'musicassistant.speaker.client_id'),) if i]
     try:
         path = xbmcvfs.translatePath(
             'special://profile/addon_data/service.sendspin/client_id')
@@ -100,281 +95,6 @@ def local_identity():
              f"Kodi ({get_hostname()})", get_setting('sendspin_player_name')]
     return {'sendspin_ids': sendspin_ids, 'ips': ips, 'macs': macs,
             'names': [n for n in names if n]}
-
-
-def find_sendspin():
-    """Find sendspin executable by testing execution."""
-    import shutil
-    
-    log("Searching for sendspin...")
-    
-    # Check if we're in Flatpak
-    in_flatpak = shutil.which("flatpak-spawn") is not None
-    
-    # Direct paths to try - test each by actually running it
-    paths_to_try = [
-        '/usr/local/bin/sendspin',
-        '/usr/bin/sendspin',
-        os.path.expanduser('~/.local/bin/sendspin'),
-    ]
-    
-    # If in Flatpak, also try common host user paths
-    if in_flatpak:
-        # Try to get host username
-        try:
-            result = subprocess.run(
-                ['flatpak-spawn', '--host', 'whoami'],
-                capture_output=True,
-                timeout=5
-            )
-            if result.returncode == 0:
-                host_user = result.stdout.decode().strip()
-                paths_to_try.insert(0, f'/home/{host_user}/.local/bin/sendspin')
-                log(f"Detected host user: {host_user}")
-        except Exception:
-            pass
-        
-        # Common user paths on various systems
-        paths_to_try.extend([
-            '/home/deck/.local/bin/sendspin',  # Steam Deck
-            '/home/kodi/.local/bin/sendspin',
-            '/home/osmc/.local/bin/sendspin',
-            '/var/home/deck/.local/bin/sendspin',  # Steam Deck alternate
-        ])
-    else:
-        paths_to_try.extend([
-            '/home/kodi/.local/bin/sendspin',
-            '/home/osmc/.local/bin/sendspin',
-            '/storage/.local/bin/sendspin',
-        ])
-    
-    for path in paths_to_try:
-        try:
-            log(f"Testing path: {path}")
-            if not os.path.exists(path) and not in_flatpak:
-                log(f"  Does not exist")
-                continue
-            
-            # For Flatpak, use flatpak-spawn with login shell to test
-            if in_flatpak:
-                cmd = ['flatpak-spawn', '--host', '/bin/bash', '-lc', f'{path} --version']
-            else:
-                cmd = [path, '--version']
-            
-            result = subprocess.run(cmd, capture_output=True, timeout=10)
-            if result.returncode == 0:
-                log(f"Found working sendspin at: {path}")
-                return path
-            else:
-                stderr = result.stderr.decode()[:100] if result.stderr else ''
-                log(f"  Exit code {result.returncode}: {stderr}")
-        except FileNotFoundError:
-            log(f"  FileNotFoundError")
-        except PermissionError:
-            log(f"  PermissionError")
-        except subprocess.TimeoutExpired:
-            log(f"  Timeout")
-        except Exception as e:
-            log(f"  Error: {e}")
-    
-    # Try using shell to find in PATH (works better in some environments)
-    log("Trying shell: which sendspin")
-    try:
-        if in_flatpak:
-            # Use login shell to get proper PATH
-            result = subprocess.run(
-                ['flatpak-spawn', '--host', '/bin/bash', '-lc', 'which sendspin'],
-                capture_output=True,
-                timeout=10
-            )
-        else:
-            result = subprocess.run(
-                'which sendspin',
-                shell=True,
-                capture_output=True,
-                timeout=5
-            )
-        if result.returncode == 0:
-            path = result.stdout.decode().strip()
-            if path:
-                log(f"Found via which: {path}")
-                return path
-    except Exception as e:
-        log(f"  which failed: {e}")
-    
-    log("Sendspin not found")
-    return None
-
-
-def is_sendspin_running():
-    """Check if sendspin is already running (system-wide check)."""
-    global _sendspin_process
-    import shutil
-    
-    # First check our tracked process
-    with _sendspin_lock:
-        if _sendspin_process is not None:
-            poll = _sendspin_process.poll()
-            if poll is None:
-                log("Sendspin is running (tracked process)")
-                return True
-            else:
-                _sendspin_process = None
-    
-    # Check if we're in Flatpak
-    in_flatpak = shutil.which("flatpak-spawn") is not None
-    
-    # Check system-wide using pgrep
-    try:
-        if in_flatpak:
-            # Check on host system
-            result = subprocess.run(
-                ['flatpak-spawn', '--host', 'pgrep', '-f', 'sendspin.*--headless'],
-                capture_output=True,
-                timeout=5
-            )
-        else:
-            result = subprocess.run(
-                ['pgrep', '-f', 'sendspin.*--headless'],
-                capture_output=True,
-                timeout=5
-            )
-        if result.returncode == 0 and result.stdout.strip():
-            pids = result.stdout.decode().strip().split('\n')
-            log(f"Sendspin already running system-wide (PIDs: {pids})")
-            return True
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        pass
-    
-    # Fallback: check using ps
-    try:
-        if in_flatpak:
-            result = subprocess.run(
-                ['flatpak-spawn', '--host', 'ps', 'aux'],
-                capture_output=True,
-                timeout=5
-            )
-        else:
-            result = subprocess.run(
-                ['ps', 'aux'],
-                capture_output=True,
-                timeout=5
-            )
-        if result.returncode == 0:
-            output = result.stdout.decode()
-            if 'sendspin' in output and '--headless' in output:
-                log("Sendspin already running (found in ps)")
-                return True
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        pass
-    
-    return False
-
-
-def start_sendspin(server_url=None):
-    """Start sendspin player in background."""
-    global _sendspin_process
-    
-    if is_sendspin_running():
-        log("Sendspin already running")
-        return True
-    
-    # Check for manual path setting first
-    manual_path = get_setting('sendspin_path')
-    if manual_path and manual_path.strip():
-        sendspin_path = manual_path.strip()
-        
-        # Expand ~ - but for Flatpak we need the HOST's home
-        if sendspin_path.startswith('~'):
-            import shutil
-            if shutil.which("flatpak-spawn"):
-                # Get host user's home directory
-                try:
-                    result = subprocess.run(
-                        ['flatpak-spawn', '--host', 'sh', '-c', 'echo $HOME'],
-                        capture_output=True,
-                        timeout=5
-                    )
-                    if result.returncode == 0:
-                        host_home = result.stdout.decode().strip()
-                        # Ensure host_home starts with /
-                        if not host_home.startswith('/'):
-                            host_home = '/' + host_home
-                        sendspin_path = sendspin_path.replace('~', host_home, 1)
-                except Exception:
-                    pass
-            else:
-                sendspin_path = os.path.expanduser(sendspin_path)
-        
-        # Ensure path starts with / if it looks like an absolute path
-        if sendspin_path.startswith('home/'):
-            sendspin_path = '/' + sendspin_path
-        
-        log(f"Using manual sendspin path: {sendspin_path}")
-    else:
-        sendspin_path = find_sendspin()
-    
-    if not sendspin_path:
-        log("Sendspin not found. Install with: pip install sendspin")
-        return False
-    
-    # Build command - use flatpak-spawn with login shell for Flatpak sandbox
-    import shutil
-    if shutil.which("flatpak-spawn"):
-        log("Detected Flatpak environment, using flatpak-spawn with login shell")
-        # Use login shell (-l) to initialize environment (needed for Steam Deck)
-        cmd = [
-            "flatpak-spawn",
-            "--host",
-            "/bin/bash",
-            "-lc",
-            f"{sendspin_path} --headless"
-        ]
-    else:
-        cmd = [sendspin_path, "--headless"]
-    
-    try:
-        log(f"Starting sendspin: {' '.join(cmd)}")
-        with _sendspin_lock:
-            _sendspin_process = subprocess.Popen(
-                cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True
-            )
-        log(f"Sendspin started with PID: {_sendspin_process.pid}")
-        
-        # Give it a moment to connect
-        time.sleep(2)
-        
-        # Check if it's still running
-        if _sendspin_process.poll() is not None:
-            log("Sendspin exited immediately - check dependencies", xbmc.LOGWARNING)
-            return False
-        
-        return True
-    except Exception as e:
-        log(f"Failed to start sendspin: {e}", xbmc.LOGERROR)
-        return False
-
-
-def stop_sendspin():
-    """Stop sendspin player."""
-    global _sendspin_process
-    
-    with _sendspin_lock:
-        if _sendspin_process is not None:
-            try:
-                _sendspin_process.terminate()
-                _sendspin_process.wait(timeout=5)
-                log("Sendspin stopped")
-            except subprocess.TimeoutExpired:
-                _sendspin_process.kill()
-                log("Sendspin killed")
-            except Exception as e:
-                log(f"Error stopping sendspin: {e}", xbmc.LOGWARNING)
-            finally:
-                _sendspin_process = None
 
 
 def get_client():
@@ -461,14 +181,6 @@ class MusicAssistantAddon:
     def run(self):
         """Run the addon based on parameters."""
         try:
-            # Auto-start sendspin if enabled
-            if get_setting('auto_start_sendspin') == 'true':
-                server_url = get_setting('server_url')
-                if server_url and not is_sendspin_running():
-                    if start_sendspin(server_url):
-                        log("Sendspin auto-started for local playback")
-                    # If start_sendspin fails, it will log the warning
-            
             self.client = get_client()
             if not self.client:
                 return
@@ -1514,16 +1226,15 @@ class MusicAssistantAddon:
         hidden_players = get_setting('hidden_players') or ''
         hidden_list = [p.strip() for p in hidden_players.split(',') if p.strip()]
         
-        # No player configured - try to find and auto-select sendspin player
+        # No player configured - find this Kodi's player or ask
         try:
             players = self.client.players.players
             if not players:
                 xbmcgui.Dialog().ok(
                     ADDON_NAME, 
                     "No Music Assistant players found.\n\n"
-                    "For local playback, install sendspin-cli:\n"
-                    "pip install sendspin\n\n"
-                    "Then enable 'Auto-start Sendspin' in settings."
+                    "To play on this Kodi, turn on 'Use this Kodi as a "
+                    "speaker' in the add-on settings."
                 )
                 return None
             

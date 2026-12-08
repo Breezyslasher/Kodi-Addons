@@ -1,0 +1,397 @@
+"""Sendspin protocol client: makes this Kodi a Music Assistant speaker.
+
+Speaks the roles player@v1 (receives timestamped PCM audio), metadata@v1
+(now-playing info) and controller@v1 (send play/pause/next/... to the
+group) over one WebSocket. Pure Python, no dependencies.
+
+Connection: Music Assistant serves Sendspin on its normal web address at
+/sendspin. There the first message is {"type":"auth","token":...} with the
+same login token the add-on already uses, so this works on the LAN and
+through a reverse proxy alike. A direct ws://host:8927/sendspin URL (MA's
+dedicated Sendspin port) works without the auth step.
+
+Sendspin 1.0 encrypts sessions (Noise). Music Assistant still admits the
+earlier unencrypted handshake ("legacy client" transition mode, on by
+default), which is what this client uses: client/hello first, server/hello
+back. Messages and field names otherwise follow the current specification.
+
+Threads: run() is the connection loop and reads messages; a second thread
+keeps the clock in sync. Listener callbacks run on the reader thread and
+must return quickly (MA drops a client that stops answering pings).
+"""
+import json
+import logging
+import struct
+import threading
+import time
+
+from . import websocket as ws_mod
+from .timefilter import TimeFilter, measurement_from
+
+log = logging.getLogger(__name__)
+
+AUDIO_TYPE = 4
+# One output format: Kodi plays one endless WAV, which cannot change rate or
+# channel count mid-stream, so ask MA to resample everything to this.
+PCM_FORMAT = {'codec': 'pcm', 'channels': 2, 'sample_rate': 48000, 'bit_depth': 16}
+BYTES_PER_SECOND = 48000 * 2 * 2
+CONTROLLER_COMMANDS = ('play', 'pause', 'stop', 'next', 'previous', 'volume', 'mute',
+                       'repeat_off', 'repeat_one', 'repeat_all', 'shuffle', 'unshuffle',
+                       'switch', 'seek', 'seek_relative')
+
+
+class Listener:
+    """Override what you need. Called on the client's reader thread."""
+
+    def on_connected(self, server_name): pass
+    def on_disconnected(self, reason): pass
+    def on_auth_failed(self, reason): pass
+    def on_stream_start(self, fmt): pass
+    def on_stream_clear(self, from_server_us): pass
+    def on_stream_end(self): pass
+    def on_audio(self, server_us, pcm): pass
+    def on_metadata(self, metadata): pass
+    def on_controller_state(self, state): pass
+    def on_group(self, group): pass
+    def on_volume(self, volume, muted): pass
+
+
+def sendspin_url(server_url):
+    """Music Assistant base URL -> its /sendspin WebSocket URL."""
+    url = server_url.strip().rstrip('/')
+    if '://' not in url:
+        url = 'http://' + url
+    scheme, rest = url.split('://', 1)
+    ws_scheme = 'wss' if scheme in ('https', 'wss') else 'ws'
+    return f"{ws_scheme}://{rest}{'' if rest.endswith('/sendspin') else '/sendspin'}"
+
+
+class SendspinClient:
+    def __init__(self, url, client_id, name, listener=None, token=None,
+                 product='Kodi', software_version=None, mac_address=None,
+                 lead_time_ms=3000, buffer_capacity=2_000_000):
+        self.url = url
+        self.client_id = client_id
+        self.name = name[:64]
+        self.listener = listener or Listener()
+        self.token = token
+        self.product = product
+        self.software_version = software_version
+        self.mac_address = mac_address
+        self.lead_time_ms = lead_time_ms
+        self.buffer_capacity = buffer_capacity
+
+        self.clock = TimeFilter()
+        self.volume = 100
+        self.muted = False
+        self.available = True
+        self.active_roles = []
+        self.server_name = None
+        self.controller_commands = []
+
+        self._ws = None
+        self._stop = threading.Event()
+        self._connected = threading.Event()
+        self._time_reply = None
+        self._time_event = threading.Event()
+        self._state_sent = False
+        self._streaming = False
+        self._header = None          # audio header size: 9 (older MA) or 13
+        self._pending_chunk = None   # first chunk held until header is known
+
+    # ------------------------------------------------------------ public API
+    def run(self):
+        """Connect and keep reconnecting until stop(). Blocks."""
+        backoff = 1
+        while not self._stop.is_set():
+            started = time.monotonic()
+            reason = 'stopped'
+            try:
+                self._session()
+            except _AuthError as e:
+                reason = str(e)
+                self.listener.on_auth_failed(reason)
+                self._stop.wait(60)          # wrong token: don't hammer
+            except Exception as e:           # network errors, server closes, ...
+                reason = str(e) or type(e).__name__
+            finally:
+                self._teardown(reason)
+            if self._stop.is_set():
+                break
+            if time.monotonic() - started > 30:
+                backoff = 1
+            log.info('sendspin: reconnecting in %ss (%s)', backoff, reason)
+            self._stop.wait(backoff)
+            backoff = min(backoff * 2, 30)
+
+    def stop(self):
+        self._stop.set()
+        ws = self._ws
+        if ws:
+            try:
+                self._send({'type': 'client/goodbye', 'payload': {'reason': 'shutdown'}})
+            except Exception:
+                pass
+            ws.close()
+
+    @property
+    def connected(self):
+        return self._connected.is_set()
+
+    def set_available(self, available):
+        """False while Kodi is busy with something MA must not interrupt."""
+        if available != self.available:
+            self.available = available
+            self._send_state()
+
+    def set_volume(self, volume=None, muted=None):
+        """Report a local volume/mute change to MA."""
+        if volume is not None:
+            self.volume = max(0, min(100, int(volume)))
+        if muted is not None:
+            self.muted = bool(muted)
+        self._send_state()
+
+    def command(self, command, **args):
+        """Send a controller command (play, pause, next, ...) for our group."""
+        if command not in CONTROLLER_COMMANDS:
+            raise ValueError(command)
+        if self.controller_commands and command not in self.controller_commands:
+            log.info('sendspin: %s not offered by server right now', command)
+            return False
+        payload = {'command': command}
+        payload.update(args)
+        return self._send({'type': 'client/command', 'payload': {'controller': payload}})
+
+    def server_now_us(self):
+        return self.clock.server_time(ws_mod.now_us())
+
+    # ------------------------------------------------------------- internals
+    def _send(self, message):
+        ws = self._ws
+        if not ws:
+            return False
+        try:
+            ws.send_text(json.dumps(message, separators=(',', ':')))
+            return True
+        except ws_mod.WebSocketClosed:
+            return False
+
+    def _hello(self):
+        device = {'product_name': self.product[:64], 'manufacturer': 'Kodi'}
+        if self.software_version:
+            device['software_version'] = str(self.software_version)[:64]
+        if self.mac_address:
+            device['mac_address'] = self.mac_address.lower()
+        return {'type': 'client/hello', 'payload': {
+            'client_id': self.client_id,
+            'name': self.name,
+            'version': 1,
+            'device_info': device,
+            'supported_roles': ['player@v1', 'controller@v1', 'metadata@v1'],
+            'player@v1_support': {
+                'supported_formats': [PCM_FORMAT],
+                'buffer_capacity': self.buffer_capacity,
+                # Older MA (aiosendspin < 10) reads commands here, newer
+                # ones from client/state; both ignore the other place.
+                'supported_commands': ['volume', 'mute'],
+            },
+        }}
+
+    def _player_state(self):
+        lead = self.lead_time_ms
+        return {
+            'volume': self.volume,
+            'muted': self.muted,
+            'output_delay_ms': 0,
+            # Kodi must have `lead` ms of audio in hand before it plays, so
+            # ask MA to start streams (and keep live streams) that far ahead.
+            'required_lead_time_ms': lead + 500,
+            'min_buffer_ms': min(5000, lead + 500),
+            'supported_commands': ['volume', 'mute'],
+        }
+
+    def _send_state(self):
+        if not self._state_sent and not self.clock.ready:
+            return False  # spec: first state only after clock sync
+        msg = {'type': 'client/state', 'payload': {'available': self.available}}
+        if 'player@v1' in self.active_roles:
+            msg['payload']['player'] = self._player_state()
+        ok = self._send(msg)
+        self._state_sent = self._state_sent or ok
+        return ok
+
+    def _session(self):
+        ws = ws_mod.connect(self.url, timeout=15)
+        self._ws = ws
+        ws.settimeout(15)
+        if self.token:
+            ws.send_text(json.dumps({'type': 'auth', 'token': self.token,
+                                     'client_id': self.client_id}))
+            try:
+                op, data, _ = ws.recv()
+            except ws_mod.WebSocketClosed as e:
+                raise _AuthError(f'server closed during login: {e}')
+            reply = _loads(data) if op == ws_mod.OP_TEXT else {}
+            if reply.get('type') != 'auth_ok':
+                raise _AuthError(f"login refused: {reply.get('error') or reply.get('type') or data!r}")
+        ws.send_text(json.dumps(self._hello()))
+        op, data, _ = ws.recv()
+        hello = _loads(data) if op == ws_mod.OP_TEXT else {}
+        if hello.get('type') != 'server/hello':
+            raise ws_mod.WebSocketError(f'expected server/hello, got {str(data)[:120]}')
+        p = hello.get('payload') or {}
+        self.server_name = p.get('name')
+        self.active_roles = p.get('active_roles') or []
+        log.info('sendspin: connected to %s, roles %s', self.server_name, self.active_roles)
+        if 'player@v1' not in self.active_roles:
+            log.warning('sendspin: server did not activate the player role')
+
+        ws.settimeout(None)   # MA pings us; reading blocks until data
+        self._connected.set()
+        self.listener.on_connected(self.server_name)
+        sync = threading.Thread(target=self._time_loop, name='sendspin-time', daemon=True)
+        sync.start()
+
+        while not self._stop.is_set():
+            op, data, arrived = ws.recv()
+            if op == ws_mod.OP_BINARY:
+                self._on_binary(data)
+            else:
+                self._on_json(_loads(data), arrived)
+
+    def _teardown(self, reason):
+        was_connected = self._connected.is_set()
+        self._connected.clear()
+        self._time_event.set()
+        if self._ws:
+            self._ws.close()
+            self._ws = None
+        if self._streaming:
+            self._streaming = False
+            self.listener.on_stream_end()
+        self._state_sent = False
+        self.clock.reset()
+        if was_connected:
+            self.listener.on_disconnected(reason)
+
+    # --------------------------------------------------------- clock sync
+    def _time_loop(self):
+        """Bursts of >= 8 client/time exchanges, one at a time (spec)."""
+        while self._connected.is_set() and not self._stop.is_set():
+            best = None
+            valid = True
+            for _ in range(8):
+                self._time_event.clear()
+                self._time_reply = None
+                t1 = ws_mod.now_us()
+                if not self._send({'type': 'client/time', 'payload': {'client_transmitted': t1}}):
+                    return
+                if not self._time_event.wait(1.0) or self._time_reply is None:
+                    valid = False
+                    break
+                p, t4 = self._time_reply
+                if p.get('client_transmitted') != t1:
+                    valid = False
+                    break
+                m = measurement_from(t1, p['server_received'], p['server_transmitted'], t4)
+                if m[1] > 0 and (best is None or m[1] < best[1]):
+                    best = m
+            if valid and best:
+                self.clock.update(*best)
+                if not self._state_sent:
+                    self._send_state()
+            # Quick bursts until the filter settles, then every 5 s (spec: <= 10 s)
+            if not self._stop.wait(0.5 if self.clock.count < 10 else 5):
+                continue
+            return
+
+    # ------------------------------------------------------------ messages
+    def _on_json(self, msg, arrived):
+        kind = msg.get('type')
+        p = msg.get('payload') or {}
+        if kind == 'server/time':
+            self._time_reply = (p, arrived)
+            self._time_event.set()
+        elif kind == 'stream/start':
+            if 'player' in p:
+                fmt = p['player']
+                if not self._streaming:
+                    self._header = None
+                    self._pending_chunk = None
+                self._streaming = True
+                self.listener.on_stream_start(fmt)
+        elif kind == 'stream/clear':
+            roles = p.get('roles')
+            if roles is None or 'player' in roles:
+                self._pending_chunk = None
+                self.listener.on_stream_clear(p.get('from_timestamp'))
+        elif kind == 'stream/end':
+            roles = p.get('roles')
+            if roles is None or 'player' in roles:
+                self._streaming = False
+                self._pending_chunk = None
+                self.listener.on_stream_end()
+        elif kind == 'server/state':
+            if p.get('metadata') is not None:
+                self.listener.on_metadata(p['metadata'])
+            if p.get('controller') is not None:
+                self.controller_commands = p['controller'].get('supported_commands') or []
+                self.listener.on_controller_state(p['controller'])
+        elif kind == 'group/update':
+            self.listener.on_group(p)
+        elif kind == 'server/command':
+            cmd = p.get('player') or {}
+            if cmd.get('command') == 'volume' and 'volume' in cmd:
+                self.volume = max(0, min(100, int(cmd['volume'])))
+            elif cmd.get('command') == 'mute' and 'mute' in cmd:
+                self.muted = bool(cmd['mute'])
+            else:
+                return
+            self.listener.on_volume(self.volume, self.muted)
+            self._send_state()   # spec: report state changed by a command
+        elif kind == 'server/activate':
+            roles = p.get('active_roles')
+            if roles is not None:
+                self.active_roles = roles
+                self._send_state()
+
+    def _on_binary(self, data):
+        if not data or data[0] != AUDIO_TYPE or len(data) < 9 or not self._streaming:
+            return
+        ts = struct.unpack_from('>q', data, 1)[0]
+        if self._header:
+            self._deliver(ts, data)
+            return
+        # Header size unknown yet: newer MA adds a 4-byte send_ahead after
+        # the timestamp. Consecutive chunks are contiguous in time, so the
+        # header size that makes chunk 1 end where chunk 2 starts is right.
+        if self._pending_chunk is None:
+            self._pending_chunk = (ts, data)
+            return
+        ts0, data0 = self._pending_chunk
+        gap = ts - ts0
+        best = min((13, 9), key=lambda h: abs((len(data0) - h) * 1_000_000 / BYTES_PER_SECOND - gap))
+        self._header = best
+        log.info('sendspin: audio header is %d bytes', best)
+        self._pending_chunk = None
+        self._deliver(ts0, data0)
+        self._deliver(ts, data)
+
+    def _deliver(self, ts, data):
+        pcm = data[self._header:]
+        if len(pcm) % 4:
+            pcm = pcm[:len(pcm) - len(pcm) % 4]
+        self.listener.on_audio(ts, pcm)
+
+
+class _AuthError(Exception):
+    pass
+
+
+def _loads(text):
+    try:
+        v = json.loads(text)
+        return v if isinstance(v, dict) else {}
+    except (ValueError, TypeError):
+        return {}

@@ -7,6 +7,7 @@
     <extension point="xbmc.python.pluginsource" library="addon.py">
         <provides>audio</provides>
     </extension>
+    <extension point="xbmc.service" library="service.py" start="login"/>
     <extension point="xbmc.addon.metadata">
         <platform>all</platform>
         <license>Apache-2.0</license>
@@ -15,8 +16,8 @@
         <source>https://github.com/music-assistant/client</source>
         <summary lang="en_GB">Music Assistant for Kodi</summary>
         <summary lang="en_US">Music Assistant for Kodi</summary>
-        <description lang="en_GB">Browse and play music from your Music Assistant 2.7+ server. Connect to your Music Assistant instance to access your entire music library including artists, albums, tracks, playlists, radio stations, podcasts, and audiobooks.</description>
-        <description lang="en_US">Browse and play music from your Music Assistant 2.7+ server. Connect to your Music Assistant instance to access your entire music library including artists, albums, tracks, playlists, radio stations, podcasts, and audiobooks.</description>
+        <description lang="en_GB">Browse and play music from your Music Assistant 2.7+ server: artists, albums, tracks, playlists, radio, podcasts and audiobooks. Also turns this Kodi into a Music Assistant speaker (Sendspin) that plays through Kodi's own player, with Now Playing info, remote control and synchronised multi-room playback. Works on every Kodi platform, nothing else to install.</description>
+        <description lang="en_US">Browse and play music from your Music Assistant 2.7+ server: artists, albums, tracks, playlists, radio, podcasts and audiobooks. Also turns this Kodi into a Music Assistant speaker (Sendspin) that plays through Kodi's own player, with Now Playing info, remote control and synchronised multi-room playback. Works on every Kodi platform, nothing else to install.</description>
         <disclaimer lang="en_GB">This addon requires a running Music Assistant server (version 2.7 or newer).</disclaimer>
         <disclaimer lang="en_US">This addon requires a running Music Assistant server (version 2.7 or newer).</disclaimer>
         <assets>
@@ -25,9 +26,18 @@
         </assets>
         <news>
 v2026.12.8
+- Built-in speaker: this Kodi shows up in Music Assistant as a player by
+  itself (Sendspin, pure Python, every platform). No separate sendspin
+  program to install; the old external-CLI launcher is removed.
+  - plays through Kodi's own audio player with title, artist, album and art
+  - Kodi pause, resume, stop, Next and Previous control Music Assistant
+  - synchronised with other speakers; auto-sync measures Kodi's own delay
+    and corrects it, plus a manual offset slider
+  - steps aside while Kodi plays a video, comes back afterwards
+  - settings in the new Speaker section
 - Plays on this Kodi automatically: finds the Music Assistant player that is
-  this box (Kodi-Sendspin, or Kodi's own DLNA/AirPlay receiver) by Sendspin
-  id, MAC, IP or name, instead of asking you to pick a player
+  this box (the built-in speaker, or Kodi's own DLNA/AirPlay receiver) by
+  Sendspin id, MAC, IP or name, instead of asking you to pick a player
 - Artwork fixed for MA 2.10: uses the image proxy (Plex and local-file art now
   shows), tracks fall back to album art, no login token in image URLs
 - Removed unused stream-URL code

@@ -6,11 +6,17 @@
         <setting id="password" type="text" label="Password" option="hidden" default="" />
     </category>
     <category label="Playback">
-        <setting id="ma_player_id" type="text" label="Music Assistant Player ID" default="" />
+        <setting id="ma_player_id" type="text" label="Music Assistant Player ID (blank = this Kodi)" default="" />
         <setting id="hidden_players" type="text" label="Hidden Players (comma-separated IDs)" default="" />
-        <setting id="auto_start_sendspin" type="bool" label="Auto-start Sendspin Player" default="true" />
-        <setting id="sendspin_player_name" type="text" label="Sendspin Player Name" default="" enable="eq(-1,true)" />
-        <setting id="sendspin_path" type="text" label="Sendspin Path (e.g. /usr/local/bin/sendspin)" default="" enable="eq(-2,true)" />
+    </category>
+    <category label="Speaker">
+        <setting id="speaker_enabled" type="bool" label="Use this Kodi as a Music Assistant speaker" default="true" />
+        <setting id="sendspin_player_name" type="text" label="Speaker name (blank = Kodi device name)" default="" enable="eq(-1,true)" />
+        <setting id="speaker_yield_video" type="bool" label="Step aside while Kodi plays video" default="true" enable="eq(-2,true)" />
+        <setting id="speaker_auto_sync" type="bool" label="Automatic sync with other speakers" default="true" enable="eq(-3,true)" />
+        <setting id="speaker_delay_ms" type="slider" label="Extra delay for TV/receiver (ms, + = later)" default="0" range="-500,10,1000" option="int" enable="eq(-4,true)" />
+        <setting id="speaker_lead_ms" type="slider" label="Expert: audio sent ahead to Kodi (ms)" default="3000" range="1000,100,4500" option="int" enable="eq(-5,true)" />
+        <setting id="speaker_debug" type="bool" label="Expert: debug logging" default="false" enable="eq(-6,true)" />
     </category>
     <category label="Display">
         <setting id="items_per_page" type="number" label="Items per page" default="50" />

@@ -1,0 +1,538 @@
+"""Kodi side of the built-in Music Assistant speaker (runs as a service).
+
+Ties the Sendspin client and the audio pipeline to Kodi:
+
+- Each MA stream becomes one Kodi playback of the local WAV URL, inside a
+  three-item music playlist [previous, stream, next]. The outer items are
+  short silent WAVs on the same local server; Kodi opens one when you press
+  Previous/Next on the remote, and the server sends that command to MA.
+  (Kodi also opens "next" by itself when a stream ends; that is ignored.)
+- Kodi pause/resume/stop are sent to MA's queue as controller commands.
+- While Kodi plays a video, the speaker reports itself unavailable, so music
+  never interrupts a film.
+- Now Playing shows MA's title/artist/album/artwork, switched at the moment
+  the audible track changes (MA schedules metadata updates).
+- Auto-sync compares Kodi's play position with where the audio should be
+  and nudges the timeline, so Kodi stays in step with other speakers.
+
+Kodi's Player.play()/stop() block while Kodi opens or closes a stream, so
+they run on one worker thread, never on the Sendspin reader thread. The
+old stream is always ended (EOF) before a new one is started, so Kodi never
+waits on a stream we still hold open.
+"""
+import logging
+import os
+import queue
+import statistics
+import threading
+import time
+import uuid
+
+import xbmc
+import xbmcaddon
+import xbmcgui
+import xbmcvfs
+
+from .client import Listener, SendspinClient, sendspin_url
+from .stream import AudioPipeline
+from .websocket import now_us
+
+ADDON = xbmcaddon.Addon()
+ADDON_ID = ADDON.getAddonInfo('id')
+WINDOW = xbmcgui.Window(10000)
+PROP_PORT = 'musicassistant.speaker.port'
+PROP_CLIENT = 'musicassistant.speaker.client_id'
+PROP_STATE = 'musicassistant.speaker.state'
+
+SYNC_SETTLE_S = 4         # let Kodi settle before measuring
+SYNC_SAMPLES = 9
+SYNC_THRESHOLD_MS = 40
+SYNC_MAX_MS = 15000       # beyond this the measurement is wrong, not Kodi
+STARTUP_LEARN_S = 30      # corrections this early in a stream are start-up delay
+
+
+class _KodiLogHandler(logging.Handler):
+    def emit(self, record):
+        level = xbmc.LOGWARNING if record.levelno >= logging.WARNING else (
+            xbmc.LOGINFO if record.levelno >= logging.INFO else xbmc.LOGDEBUG)
+        xbmc.log(f'[{ADDON_ID}] {self.format(record)}', level)
+
+
+def _setup_logging(debug):
+    root = logging.getLogger('sendspin')
+    if not any(isinstance(h, _KodiLogHandler) for h in root.handlers):
+        root.addHandler(_KodiLogHandler())
+    root.setLevel(logging.DEBUG if debug else logging.INFO)
+    root.propagate = False
+
+
+log = logging.getLogger('sendspin.kodi')
+
+
+def setting(key):
+    return xbmcaddon.Addon().getSetting(key)
+
+
+def setting_bool(key, default=True):
+    value = setting(key)
+    return default if value == '' else value == 'true'
+
+
+def setting_int(key, default=0):
+    try:
+        return int(float(setting(key)))
+    except (TypeError, ValueError):
+        return default
+
+
+def info_label(name):
+    value = xbmc.getInfoLabel(name) or ''
+    return '' if value in ('Busy', name) or name in value else value
+
+
+def client_id():
+    """Stable Sendspin id for this Kodi profile (kept in addon_data)."""
+    folder = xbmcvfs.translatePath(f'special://profile/addon_data/{ADDON_ID}/')
+    path = os.path.join(folder, 'sendspin_client_id')
+    try:
+        with open(path) as f:
+            cid = f.read().strip()
+        if cid:
+            return cid
+    except OSError:
+        pass
+    cid = 'kodi-ma-' + uuid.uuid4().hex[:12]
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with open(path, 'w') as f:
+            f.write(cid)
+    except OSError as e:
+        log.warning('could not save client id: %s', e)
+    return cid
+
+
+def speaker_name():
+    name = setting('sendspin_player_name').strip()
+    if name:
+        return name
+    return info_label('System.FriendlyName') or 'Kodi'
+
+
+def get_token(force_login=False):
+    """The add-on's MA login token, logging in with the saved user if needed."""
+    from ma_client import login_with_token
+    token = '' if force_login else setting('auth_token')
+    if token:
+        return token
+    server, user, password = setting('server_url'), setting('username'), setting('password')
+    if not (server and user and password):
+        return ''
+    if not server.startswith('http'):
+        server = 'http://' + server
+    _, token = login_with_token(server, user, password)
+    xbmcaddon.Addon().setSetting('auth_token', token)
+    return token
+
+
+class _Player(xbmc.Player):
+    def __init__(self, bridge):
+        super().__init__()
+        self.bridge = bridge
+
+    def onAVStarted(self):
+        self.bridge.post('av_started')
+
+    def onPlayBackPaused(self):
+        self.bridge.post('paused')
+
+    def onPlayBackResumed(self):
+        self.bridge.post('resumed')
+
+    def onPlayBackStopped(self):
+        self.bridge.post('stopped')
+
+    def onPlayBackEnded(self):
+        self.bridge.post('ended')
+
+    def onPlayBackError(self):
+        self.bridge.post('ended')
+
+
+class Speaker(Listener):
+    """One instance per service run; restart() on settings changes."""
+
+    def __init__(self):
+        self.monitor = xbmc.Monitor()
+        self.player = _Player(self)
+        self.events = queue.Queue()
+        self.kodi_jobs = queue.Queue()
+        self.client = None
+        self.pipeline = None
+        self.client_thread = None
+        self.metadata = {}
+        self.pending_meta = None       # (due_local_us, metadata)
+        self.artwork = None
+        self.playing_ours = False
+        self.user_paused = False
+        self.yielded = False
+        self.expect_stop = False       # the next Kodi stop was caused by us
+        self.startup_us = 0            # learned: how late Kodi starts a stream
+        self.sync = []
+        self.sync_from = 0
+        self.last_adjust = 0
+        self.config = None
+        threading.Thread(target=self._kodi_worker, name='ma-speaker-kodi', daemon=True).start()
+
+    # --------------------------------------------------------------- setup
+    def _config(self):
+        return (setting('server_url'), setting('username'), setting_bool('speaker_enabled'),
+                speaker_name(), setting_int('speaker_lead_ms', 3000))
+
+    def start(self):
+        self.config = self._config()
+        server, _, enabled, name, lead = self.config
+        _setup_logging(setting_bool('speaker_debug', False))
+        if not enabled or not server:
+            log.info('speaker disabled')
+            WINDOW.clearProperty(PROP_PORT)
+            return
+        lead = max(1000, min(4500, lead))
+        token = ''
+        try:
+            token = get_token()
+        except Exception as e:
+            log.warning('speaker: login failed: %s', e)
+        cid = client_id()
+        self.client = SendspinClient(
+            sendspin_url(server), cid, name, self, token=token or None,
+            software_version=xbmcaddon.Addon().getAddonInfo('version'),
+            mac_address=_mac(), lead_time_ms=lead)
+        self.pipeline = AudioPipeline(self.client.clock, lead_ms=lead)
+        self.pipeline.output_delay_us = setting_int('speaker_delay_ms', 0) * 1000
+        self.pipeline.on_skip = self._on_skip
+        WINDOW.setProperty(PROP_PORT, str(self.pipeline.port))
+        WINDOW.setProperty(PROP_CLIENT, cid)
+        self.client_thread = threading.Thread(target=self.client.run, name='ma-speaker', daemon=True)
+        self.client_thread.start()
+        log.info('speaker "%s" (%s) starting, local port %d', name, cid, self.pipeline.port)
+
+    def stop(self):
+        if self.client:
+            self.client.stop()
+        if self.pipeline:
+            if self.playing_ours:
+                self.expect_stop = True
+            self.pipeline.close()
+        self.client = self.pipeline = None
+        self.playing_ours = False
+        WINDOW.clearProperty(PROP_PORT)
+        WINDOW.clearProperty(PROP_STATE)
+
+    def restart(self):
+        self.stop()
+        self.start()
+
+    # ------------------------------------------------------- service loop
+    def run(self):
+        self.start()
+        while not self.monitor.abortRequested():
+            if self.monitor.waitForAbort(0.25):
+                break
+            self._drain_events()
+            if self.config != self._config():
+                log.info('speaker settings changed, restarting')
+                self.restart()
+            if not self.client:
+                continue
+            self.pipeline.output_delay_us = setting_int('speaker_delay_ms', 0) * 1000
+            self._apply_pending_metadata()
+            self._auto_sync()
+        self.stop()
+
+    def post(self, event, *args):
+        self.events.put((event, args))
+
+    def _drain_events(self):
+        while True:
+            try:
+                event, args = self.events.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                getattr(self, '_ev_' + event)(*args)
+            except Exception as e:
+                log.warning('speaker: %s handler failed: %s', event, e)
+
+    def _is_ours(self):
+        if not self.pipeline:
+            return False
+        try:
+            playing = self.player.getPlayingFile()
+        except RuntimeError:
+            return False
+        return playing.startswith(f'http://127.0.0.1:{self.pipeline.port}/stream/')
+
+    # ----------------------------------------------- Kodi player events
+    def _ev_av_started(self):
+        if self._is_ours():
+            self.expect_stop = False
+            self.playing_ours = True
+            self.user_paused = False
+            self.sync, self.sync_from = [], time.monotonic() + SYNC_SETTLE_S
+            self._update_now_playing()
+            return
+        self.playing_ours = False
+        try:
+            video = self.player.isPlayingVideo()
+        except RuntimeError:
+            video = False
+        if video and self.client and setting_bool('speaker_yield_video') and not self.yielded:
+            log.info('speaker: Kodi is playing video, stepping aside')
+            self.yielded = True
+            self.client.set_available(False)
+
+    def _ev_paused(self):
+        if self.playing_ours and self.client:
+            self.user_paused = True
+            self.client.command('pause')
+
+    def _ev_resumed(self):
+        if not (self.playing_ours and self.client):
+            return
+        if self.pipeline and not self.pipeline.active:
+            # The stream ended while paused; hold Kodi until MA restarts it,
+            # so the audio Kodi buffered before the pause is never heard.
+            self.kodi_jobs.put(('pause',))
+        self.user_paused = False
+        self.client.command('play')
+
+    def _ev_stopped(self):
+        self._back_from_video()
+        if not self.playing_ours:
+            return
+        self.playing_ours = False
+        if self.expect_stop or not self.client:
+            self.expect_stop = False
+            return
+        log.info('speaker: stopped in Kodi, stopping Music Assistant')
+        self.client.command('stop')
+
+    def _ev_ended(self):
+        self._back_from_video()
+        if self.playing_ours and not self._is_ours():
+            self.playing_ours = False
+
+    def _back_from_video(self):
+        if self.yielded and self.client:
+            try:
+                still_video = self.player.isPlayingVideo()
+            except RuntimeError:
+                still_video = False
+            if not still_video:
+                log.info('speaker: video finished, available again')
+                self.yielded = False
+                self.client.set_available(True)
+
+    # ---------------------------------------------- Sendspin callbacks
+    # (reader thread: keep short, hand Kodi work to the worker)
+    def on_connected(self, server_name):
+        WINDOW.setProperty(PROP_STATE, 'connected')
+        if self.pipeline:
+            self.pipeline.set_volume(self.client.volume, self.client.muted)
+        if self.yielded:
+            self.client.set_available(False)
+
+    def on_disconnected(self, reason):
+        WINDOW.setProperty(PROP_STATE, 'disconnected')
+
+    def on_auth_failed(self, reason):
+        log.warning('speaker: Music Assistant refused the login (%s); logging in again', reason)
+        try:
+            token = get_token(force_login=True)
+            if token and self.client:
+                self.client.token = token
+        except Exception as e:
+            log.warning('speaker: login failed: %s', e)
+
+    def on_stream_start(self, fmt):
+        if self.pipeline.active:
+            return            # format update on a running stream
+        self.pipeline.start_session(self.startup_us)
+        self.kodi_jobs.put(('play',))
+
+    def on_stream_clear(self, from_server_us):
+        if from_server_us is not None:
+            self.pipeline.clear(from_server_us)
+            return
+        # Seek or track jump: drop what Kodi buffered by starting afresh.
+        self.pipeline.clear()
+        if self.pipeline.active:
+            self.pipeline.start_session(self.startup_us)
+            self.kodi_jobs.put(('play',))
+
+    def on_stream_end(self):
+        self.pipeline.clear()
+        if self.pipeline.active:
+            self.pipeline.end_session()
+            # Stop output now (spec), unless the user paused in Kodi: then
+            # keep Kodi paused so they can resume from the remote.
+            if not self.user_paused:
+                self.kodi_jobs.put(('stop',))
+
+    def on_audio(self, server_us, pcm):
+        self.pipeline.add_audio(server_us, pcm)
+
+    def on_metadata(self, metadata):
+        due = self.client.clock.client_time(metadata.get('timestamp') or 0)
+        if metadata.get('timestamp') and due > now_us() + 50_000:
+            self.pending_meta = (due, metadata)
+        else:
+            self.pending_meta = None
+            self.metadata = metadata
+            self.post('metadata')
+
+    def on_volume(self, volume, muted):
+        self.pipeline.set_volume(volume, muted)
+
+    def _ev_metadata(self):
+        self._update_now_playing()
+
+    def _apply_pending_metadata(self):
+        pending = self.pending_meta
+        if pending and now_us() >= pending[0]:
+            self.pending_meta = None
+            self.metadata = pending[1]
+            self._update_now_playing()
+
+    # ------------------------------------------------- Kodi Now Playing
+    def _listitem(self, url=''):
+        m = self.metadata or {}
+        title = m.get('title') or 'Music Assistant'
+        li = xbmcgui.ListItem(label=title, path=url)
+        artist = m.get('artist') or ''
+        try:
+            tag = li.getMusicInfoTag()
+            tag.setTitle(title)
+            tag.setArtist(artist)
+            tag.setAlbum(m.get('album') or '')
+            tag.setAlbumArtist(m.get('album_artist') or '')
+            if m.get('year'):
+                tag.setYear(int(m['year']))
+            if m.get('track'):
+                tag.setTrack(int(m['track']))
+            tag.setMediaType('song')
+        except AttributeError:   # Kodi 19
+            li.setInfo('music', {'title': title, 'artist': artist, 'album': m.get('album') or ''})
+        art = _artwork_url(m.get('artwork_url'))
+        if art:
+            li.setArt({'thumb': art, 'icon': art, 'fanart': art})
+        return li
+
+    def _update_now_playing(self):
+        if not self.playing_ours:
+            return
+        try:
+            self.player.updateInfoTag(self._listitem(self.player.getPlayingFile()))
+        except Exception as e:
+            log.debug('now playing update failed: %s', e)
+
+    # --------------------------------------------------------- Kodi jobs
+    def _kodi_worker(self):
+        while True:
+            job = self.kodi_jobs.get()
+            try:
+                kind = job[0]
+                if kind == 'play':
+                    self._play_current()
+                elif kind == 'stop':
+                    if self._is_ours():
+                        self.expect_stop = True
+                        self.player.stop()
+                elif kind == 'pause':
+                    if self._is_ours() and not xbmc.getCondVisibility('Player.Paused'):
+                        self.player.pause()
+            except Exception as e:
+                log.warning('speaker: Kodi %s failed: %s', job[0], e)
+
+    def _play_current(self):
+        pipeline = self.pipeline
+        if not pipeline or not pipeline.active:
+            return
+        # Drop stale 'play' jobs: only the newest session matters.
+        while True:
+            try:
+                nxt = self.kodi_jobs.get_nowait()
+            except queue.Empty:
+                break
+            if nxt[0] != 'play':
+                self.kodi_jobs.put(nxt)
+                break
+        url = pipeline.url()
+        playlist = xbmc.PlayList(0)
+        playlist.clear()
+        # [previous, stream, next]: Kodi's Prev/Next open a neighbour, which
+        # our HTTP server turns into the Music Assistant command.
+        for path in (pipeline.skip_url('previous'), url, pipeline.skip_url('next')):
+            li = self._listitem(path) if path == url else xbmcgui.ListItem('Music Assistant', path=path)
+            playlist.add(path, li)
+        # Replacing what Kodi plays may report a stop for the old item.
+        self.expect_stop = self.player.isPlaying()
+        log.info('speaker: playing %s', url)
+        self.player.play(playlist, startpos=1)
+
+    def _on_skip(self, command):
+        """HTTP thread: Kodi opened the Previous/Next neighbour of a live stream."""
+        if self.client:
+            log.info('speaker: Kodi %s -> Music Assistant', command)
+            self.expect_stop = True      # Kodi reports the old item stopped
+            self.client.command(command)
+
+    # ---------------------------------------------------------- auto-sync
+    def _auto_sync(self):
+        if not (self.playing_ours and self.pipeline and self.pipeline.active):
+            return
+        if not setting_bool('speaker_auto_sync') or time.monotonic() < self.sync_from:
+            return
+        if xbmc.getCondVisibility('Player.Paused'):
+            return
+        try:
+            t = self.player.getTime()
+        except RuntimeError:
+            return
+        err = self.pipeline.report_play_position(t, now_us())
+        if err is None or abs(err) > SYNC_MAX_MS:
+            return
+        self.sync.append(err)
+        if len(self.sync) < SYNC_SAMPLES:
+            return
+        median = statistics.median(self.sync)
+        self.sync = []
+        if abs(median) >= SYNC_THRESHOLD_MS:
+            self.pipeline.adjust(median)
+            self.sync_from = time.monotonic() + SYNC_SETTLE_S
+            if self.pipeline.session_age_s < STARTUP_LEARN_S:
+                # Mostly Kodi's own start-up time: start later streams
+                # with it, so they begin in sync instead of jumping.
+                limit = SYNC_MAX_MS * 1000
+                self.startup_us = max(-limit, min(limit, self.pipeline.session_delta_us))
+        else:
+            log.debug('speaker: in sync (%+.0f ms)', median)
+
+
+def _mac():
+    mac = info_label('Network.MacAddress')
+    return mac if mac.count(':') == 5 and mac != '00:00:00:00:00:00' else None
+
+
+def _artwork_url(url):
+    """MA artwork URLs use the server's own base URL; point them at ours."""
+    if not url:
+        return None
+    server = setting('server_url').rstrip('/')
+    if '/imageproxy' in url and server:
+        return server + url[url.index('/imageproxy'):]
+    return url
+
+
+def run():
+    Speaker().run()
