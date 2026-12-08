@@ -156,7 +156,7 @@ default._client = lambda quiet=False: client
 said[:] = []
 default.route_follow("film-id", "A Film", True)
 check("a page with no Follow button sends nothing and says so",
-      (client.calls, said), ([], ["YouTube TV has no Follow for A Film"]))
+      (client.calls, said), ([], ["YouTube TV doesn't offer Follow for A Film"]))
 
 print("failures:", fails)
 sys.exit(1 if fails else 0)

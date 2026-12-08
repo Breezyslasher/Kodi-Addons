@@ -217,6 +217,9 @@ class Session(object):
         self.held = {}
         self.initialisation = {}
         self.segments = {}
+        # Live only: the lowest sequence whose bytes are still kept, None
+        # until the first are let go (see _let_go).
+        self._floor = None
         # header id -> (itag, sequence, buffer)
         self._open = {}
         self._announced = set()
@@ -356,6 +359,14 @@ class Session(object):
                 continue
             if itag in self._audio_itags and self.track_entries:
                 continue    # a real audio itag never holds anything here
+            if self._floor is not None:
+                # What was let go is no longer held: claiming it would stop
+                # the server sending it again for a rewind.
+                kept = self.segments.get(itag) or {}
+                seen = dict((s, t) for s, t in list(seen.items())
+                            if s in kept)
+                if not seen:
+                    continue
             for first, last in _runs(seen):
                 claims.append(sabr.buffered_range(
                     entry, seen[first], seen[last] - seen[first]
@@ -675,7 +686,16 @@ class Session(object):
                     stand_in = self._stand_in(itag, sequence)
                     if stand_in is not None:
                         return stand_in
-            if held and sequence < min(held) and number is None:
+            # Let go to save memory and asked for again -- a rewind of more
+            # than KEEP_BEHIND: asked for from its own time, as a switch is.
+            again = (number is None and self._floor is not None
+                     and sequence < self._floor
+                     and sequence in (self.held.get(itag) or {}))
+            if again and not attempt:
+                kodiutils.log("sabr session: %d of %d was let go; asking for "
+                              "it again from %s ms"
+                              % (sequence, itag, self._start_of(sequence)))
+            if held and sequence < min(held) and number is None and not again:
                 # Older than anything the session has seen. The window moved
                 # on and this cannot be served; saying so beats an empty body
                 # that ISA would read as a broken segment.
@@ -688,8 +708,9 @@ class Session(object):
             # falls in. That brings it when the server has not yet sent
             # video more than two segments past it -- at the start of a
             # play; otherwise the stand-in above covers the one segment.
-            seek = self._start_of(sequence) if number is not None else None
-            if seek is not None and not attempt:
+            seek = (self._start_of(sequence)
+                    if number is not None or again else None)
+            if seek is not None and not attempt and number is not None:
                 kodiutils.log("sabr session: track %d needs %d; asking from "
                               "%d ms" % (number, sequence, seek))
             got = self.fetch(
@@ -718,12 +739,48 @@ class Session(object):
         return b""
 
     def _served(self, number, data, sequence=None, itag=None):
+        if self.live and sequence is not None:
+            self._let_go(sequence)
         if number is not None:
             self._last_served_track = number
             if sequence is not None:
                 self._remember(itag, sequence, data,
                                self.track_labels.get(number, "track %d" % number))
         return data
+
+    # Every segment used to be kept for the whole playback: about 4.5 MB per
+    # five seconds of 1080p, over 3 GB an hour of live TV, until Kodi ran out
+    # of memory. ISA reads a few segments ahead of what is shown, so only a
+    # rewind ever asks for one far behind; the last five minutes are kept
+    # for that, and anything older is fetched again if it is ever asked for.
+    KEEP_BEHIND = 60
+    LET_GO_EVERY = 6
+
+    def _let_go(self, sequence):
+        """Drop every track's segments more than KEEP_BEHIND behind the one
+        just served. Their start times stay in ``held``, which is what a
+        later ask for one needs (_start_of)."""
+        floor = sequence - self.KEEP_BEHIND
+        if self._floor is not None and floor < self._floor + self.LET_GO_EVERY:
+            return
+        # Not while an answer is being filed; the next segment served will
+        # try again.
+        if not self._lock.acquire(False):
+            return
+        try:
+            dropped = 0
+            for kept in list(self.segments.values()):
+                for old in [s for s in list(kept) if s < floor]:
+                    kept.pop(old, None)
+                    dropped += 1
+            if self._floor is None and dropped:
+                kodiutils.log("sabr session: keeping the last %d segments; "
+                              "letting go of those before %d"
+                              % (self.KEEP_BEHIND, floor))
+            if dropped or self._floor is not None:
+                self._floor = floor
+        finally:
+            self._lock.release()
 
     def _remember(self, itag, sequence, data, label):
         """Note what ISA was given for an audio sequence."""

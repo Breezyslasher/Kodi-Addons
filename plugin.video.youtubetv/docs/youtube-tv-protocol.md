@@ -4224,6 +4224,35 @@ The refresh log now also says when an answer brought video ("video came
 too: [...]"): if a box shows that on every refresh, Secondary is costing a
 second copy of the video and this needs undoing.
 
+## Memory: letting go of what was played (.99)
+
+The session kept every segment's bytes in `segments` for the whole
+playback. At 1080p a live video segment is about 4.5 MB per five seconds
+(WTAE, .97: 4514354 and 4676676 bytes), so a live channel grew Kodi by over
+3 GB an hour, plus each kept audio track -- a few hours from running out on
+a 16 GB box, much sooner on smaller ones.
+
+ISA reads a few segments ahead of what is shown and never goes back except
+on a rewind. From .99 a live session, each time a segment is served, lets go
+of every track's segments more than `KEEP_BEHIND` (60, five minutes) behind
+it, every `LET_GO_EVERY` (6) segments, under the exchange lock taken
+without waiting (an answer being filed is left alone; the next segment
+served tries again). The start times in `held` are kept -- a few bytes each
+-- so:
+
+- `_buffered` claims only segments whose bytes are still here, so the
+  server will send a let-go one again;
+- a video ask below the floor (a rewind of more than five minutes) is asked
+  for from its own start time (`_start_of`), as an audio switch is, instead
+  of "segment N is behind the session";
+- on-demand titles keep everything, as before.
+
+Log: "keeping the last 60 segments; letting go of those before N" once per
+playback, and "N of I was let go; asking for it again from T ms" on a
+rewind past them. Whether the server serves a live segment from minutes
+back has not been seen on a box yet; the rewind log line will say.
+`tools/checks/test_memory.py` covers it against a fake endpoint.
+
 ## A kept client and an expired token
 
 The service builds one `api.Api` for the heartbeat and one for position

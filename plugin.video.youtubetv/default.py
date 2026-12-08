@@ -651,7 +651,9 @@ def route_follow(browse_id, name, on):
         if command:
             break
     if not command:
-        kodiutils.notify("YouTube TV has no Follow for %s" % what)
+        # Most titles have none: seven of 24 title pages sampled carried the
+        # button (2026-12-07). YouTube TV's own app shows none on them.
+        kodiutils.notify("YouTube TV doesn't offer Follow for %s" % what)
         return
     try:
         said = client.bell_follow(command)
