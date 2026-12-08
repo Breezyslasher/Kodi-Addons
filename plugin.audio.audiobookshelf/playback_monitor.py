@@ -108,14 +108,15 @@ class PlaybackMonitor:
                 except:
                     pass
             
-            # Seek to position if needed
-            if self.start_position > 0:
-                try:
-                    xbmc.sleep(500)
-                    self.player.seekTime(self.start_position)
-                    xbmc.log(f"[MONITOR] Seeked to {self.start_position:.1f}s", xbmc.LOGINFO)
-                except Exception as e:
-                    xbmc.log(f"[MONITOR] Seek error: {str(e)}", xbmc.LOGERROR)
+            # Seek to the start position. If Kodi ignores the seek, the player is at
+            # the wrong place, so nothing it reports may be saved over real progress.
+            self.position_trusted = True
+            if self.start_position > 0 and not self._seek_to_start():
+                self.position_trusted = False
+                xbmc.log(f"[MONITOR] Could not seek to {self.start_position:.1f}s; "
+                         f"not saving progress for this playback", xbmc.LOGWARNING)
+                xbmcgui.Dialog().notification('Audiobookshelf', 'Could not jump to the saved position; '
+                                              'progress will not be saved', xbmcgui.NOTIFICATION_WARNING, 6000)
             
             # Start session if we have library service
             if self.library_service and self.sync_enabled:
@@ -177,7 +178,7 @@ class PlaybackMonitor:
                     
                     # Periodic sync
                     elapsed = time.time() - last_sync_time
-                    if self.sync_enabled and elapsed >= self.sync_interval:
+                    if self.sync_enabled and self.position_trusted and elapsed >= self.sync_interval:
                         # Only sync if position changed significantly (more than 5 seconds)
                         if abs(current_time - self.last_synced_position) > 5:
                             xbmc.log(f"[MONITOR] Periodic sync at {current_time:.1f}s", xbmc.LOGINFO)
@@ -198,7 +199,7 @@ class PlaybackMonitor:
                 return
 
             # Final sync when playback stops
-            if self.sync_on_stop and self.last_position > 0:
+            if self.sync_on_stop and self.position_trusted and self.last_position > 0:
                 xbmc.log(f"[MONITOR] Final sync at {self.last_position:.1f}s", xbmc.LOGINFO)
                 self._save_progress(self.last_position, is_final=True)
             
@@ -206,7 +207,7 @@ class PlaybackMonitor:
             # so only send it when "Sync when playback stops" is on.
             if self.session_id and self.library_service:
                 try:
-                    if self.sync_on_stop:
+                    if self.sync_on_stop and self.position_trusted:
                         self.library_service.close_playback_session(
                             self.session_id,
                             current_time=self.last_position + self.file_offset,
@@ -225,6 +226,37 @@ class PlaybackMonitor:
         except Exception as e:
             xbmc.log(f"[MONITOR] Worker error: {str(e)}", xbmc.LOGERROR)
     
+    def _seek_to_start(self, attempts=3):
+        """Seek to start_position and confirm the player got there, retrying if not."""
+        target = self.start_position
+        for attempt in range(1, attempts + 1):
+            for _ in range(10):  # Wait (up to 5s) until the stream reports its length
+                try:
+                    if self.player.getTotalTime() > 0:
+                        break
+                except Exception:
+                    pass
+                xbmc.sleep(500)
+            try:
+                self.player.seekTime(target)
+            except Exception as e:
+                xbmc.log(f"[MONITOR] Seek error: {e}", xbmc.LOGWARNING)
+            for _ in range(10):  # Up to 5s for the seek to land
+                xbmc.sleep(500)
+                try:
+                    if abs(self.player.getTime() - target) < 30:
+                        xbmc.log(f"[MONITOR] Seeked to {target:.1f}s (attempt {attempt})", xbmc.LOGINFO)
+                        return True
+                except Exception:
+                    pass
+            try:
+                now = self.player.getTime()
+            except Exception:
+                now = -1
+            xbmc.log(f"[MONITOR] Seek to {target:.1f}s didn't land (player at {now:.1f}s), "
+                     f"attempt {attempt}/{attempts}", xbmc.LOGWARNING)
+        return False
+
     def _refresh_listing(self):
         """Kodi refreshes the folder as playback stops, before the final position is
         saved, so refresh it again if one of our folders is showing."""

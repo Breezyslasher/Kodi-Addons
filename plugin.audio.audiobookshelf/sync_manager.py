@@ -390,7 +390,13 @@ class SyncManager:
     def _resolve(self, local, server):
         """'pull' (server wins), 'push' (local wins) or None. Already-uploaded local
         data never beats the server; otherwise the most recent change wins."""
-        if not server:
+        if server == {}:
+            # The server confirmed it has no progress. If ours was already uploaded,
+            # it was cleared elsewhere (e.g. reset in the app), so follow that.
+            if local and not local.get('needs_upload') and (local.get('current_time') or local.get('is_finished')):
+                return 'reset'
+            return 'push' if local and local.get('needs_upload') else None
+        if not server:  # None: couldn't reach the server
             return 'push' if local and local.get('needs_upload') else None
         if not local:
             return 'pull'
@@ -419,6 +425,10 @@ class SyncManager:
             self.save_local_progress(item_id, episode_id, server_time, duration, is_finished=finished,
                                      needs_upload=False, from_server=True,
                                      updated_at=(server.get('lastUpdate') or 0) / 1000.0 or None)
+            return self.get_local_progress(item_id, episode_id), True, False
+        if action == 'reset':
+            self.save_local_progress(item_id, episode_id, 0, duration, is_finished=False,
+                                     needs_upload=False, from_server=True)
             return self.get_local_progress(item_id, episode_id), True, False
         if action == 'push':
             pushed = self.upload_progress_to_server(item_id, episode_id, local.get('current_time', 0),

@@ -215,9 +215,9 @@ class AudioBookShelfLibraryService:
 			raise
 
 	def get_media_progress(self, library_item_id, episode_id=None):
-		"""Get playback progress for a library item"""
+		"""Progress for an item: a dict, {} when the server has none, None on error."""
 		if self._progress_cache is not None:
-			return self._progress_cache.get((library_item_id, episode_id or None))
+			return self._progress_cache.get((library_item_id, episode_id or None), {})
 		endpoint = f"/api/me/progress/{library_item_id}"
 		if episode_id:
 			endpoint += f"/{episode_id}"
@@ -228,7 +228,7 @@ class AudioBookShelfLibraryService:
 			# 404 means no progress saved yet (not an error)
 			if response.status_code == 404:
 				xbmc.log(f"No progress found for item (new item)", xbmc.LOGINFO)
-				return None
+				return {}
 			
 			response.raise_for_status()
 			if not response.content:
