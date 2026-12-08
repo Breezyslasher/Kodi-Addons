@@ -3714,11 +3714,12 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
         </assets>
     </extension>
 </addon>
-<addon id="plugin.video.ted.talks" name="TED Talks" version="2026.12.8" provider-name="Breezyslasher">
+<addon id="plugin.video.ted.talks" name="TED Talks" version="2026.12.9" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
 		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="plugin.video.youtube" version="7.0.0" optional="true"/>
 	</requires>
 	<extension point="xbmc.python.pluginsource" library="default.py">
 		<provides>video</provides>
@@ -3737,7 +3738,9 @@ TED is a nonprofit devoted to spreading ideas, usually in the form of short, pow
 		<assets>
 			<icon>icon.png</icon>
 		</assets>
-		<news>
+		<news>2026.12.9
+- New talks TED has only on YouTube so far play through the YouTube add-on (when installed)
+
 2026.12.8 - Audio-only talks (TED podcasts) play again. TED dropped the
   separate MP3 download, so the "Listen (audio)" option is gone; the
   audio-only talks themselves play through their normal HLS stream.
@@ -3765,6 +3768,31 @@ TED is a nonprofit devoted to spreading ideas, usually in the form of short, pow
 - Works on Kodi installs whose certificate list lacks the root ted.com's
   API now uses.
 		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.ted.talks" name="TED Talks" version="2026.12.8" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Watch talks from TED.com, ideas worth spreading</summary>
+		<description lang="en_GB">TED talks in Kodi: the newest talks, every topic, TED's playlists, the speaker directory and search. Talks play in HD with subtitles in every language TED has for them.
+
+TED is a nonprofit devoted to spreading ideas, usually in the form of short, powerful talks. This add-on reads the public API ted.com's own website uses; no account is needed.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by TED Conferences LLC.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<website>https://www.ted.com/talks</website>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>icon.png</icon>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.jafc" name="Japanese Animated Film Classics" version="2026.12.7" provider-name="Breezyslasher">
