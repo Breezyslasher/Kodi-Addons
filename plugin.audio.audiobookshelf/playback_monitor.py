@@ -175,7 +175,10 @@ class PlaybackMonitor:
                             current_file = self.player.getPlayingFile()
                         except Exception:
                             current_file = self.playing_file
-                        if current_file and current_file != self.playing_file:
+                        # A chapter title update makes Kodi report our plugin path as the
+                        # playing file (Python can't set the update's dynamic path).
+                        if current_file and current_file not in (self.playing_file,
+                                                                 self.now_playing.get('path')):
                             xbmc.log("[MONITOR] Playing file changed (playlist advanced); stopping monitor", xbmc.LOGINFO)
                             break
 
@@ -303,11 +306,9 @@ class PlaybackMonitor:
             return
         self._shown_chapter = label
         try:
-            # Kodi matches the update to the playing item by its plugin path, but also
-            # copies the update's dynamic path onto it, so keep that the real file.
-            playing = self.player.getPlayingFile()
+            # Kodi matches the update to the playing item by its plugin path. It also
+            # copies that path onto the playing item as its file, which the loop allows for.
             li = xbmcgui.ListItem(label=label, path=self.now_playing['path'])
-            li.setDynamicPath(playing)
             tag = li.getMusicInfoTag()
             tag.setTitle(label)
             tag.setAlbum(self.now_playing.get('book', ''))
@@ -316,7 +317,6 @@ class PlaybackMonitor:
             if self.now_playing.get('duration'):
                 tag.setDuration(int(self.now_playing['duration']))
             self.player.updateInfoTag(li)
-            self.playing_file = playing
             xbmc.log(f"[MONITOR] Now playing: {label}", xbmc.LOGINFO)
         except Exception as e:
             xbmc.log(f"[MONITOR] Chapter title update failed ({label}): {e}", xbmc.LOGWARNING)
