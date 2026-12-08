@@ -2629,7 +2629,7 @@ def play_offline_item(item_id, episode_id=None, seek_position=None, queued=False
         xbmcgui.Dialog().notification('Error', 'Not found', xbmcgui.NOTIFICATION_ERROR)
         return
     
-    duration = download_info.get('duration', 0)
+    duration = download_length(download_info)
     
     # Try to get library service for server sync (even for downloaded items)
     library_service = None
@@ -2729,6 +2729,14 @@ def play_offline_item(item_id, episode_id=None, seek_position=None, queued=False
     _active_monitor.start_monitoring_async(start_pos)
 
 
+def download_length(info):
+    """Length of a download. Older downloads were saved with 0, so fall back to the
+    parts or the chapter list."""
+    return (info.get('duration')
+            or sum(f.get('duration') or 0 for f in info.get('files', []))
+            or max([c.get('end') or 0 for c in info.get('chapters') or []] or [0]))
+
+
 def play_offline_at(item_id, seek_time):
     """Play downloaded audiobook at specific position (for chapter selection)"""
     play_offline_item(item_id, episode_id=None, seek_position=seek_time)
@@ -2751,7 +2759,8 @@ def download_item(item_id, library_id):
         
         item_data = {
             'title': metadata.get('title', 'Unknown'),
-            'duration': media.get('duration', 0),
+            # The short item form has no media duration; add up the files instead.
+            'duration': media.get('duration') or sum(f.get('duration') or 0 for f in media.get('audioFiles', [])),
             'author': metadata.get('authorName', ''),
             'cover_url': f"{url}/api/items/{item_id}/cover?token={token}",
             'audio_files': media.get('audioFiles', []),
