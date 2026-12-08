@@ -905,7 +905,7 @@ def list_offline_episodes(item_id):
         list_item = xbmcgui.ListItem(label=f"{prefix}{ep['title']}")
         # With auto-play-next on, the click starts an offline queue (a
         # non-resolving play_queue action); otherwise it's a resolvable item.
-        list_item.setProperty('IsPlayable', 'false' if autoplay_next else 'true')
+        list_item.setProperty('IsPlayable', 'false')  # Plays via its own playlist (see list_episodes)
 
         # Try to use cached cover first for consistency with streaming version
         cover_url = ep.get('cover_url') or ep.get('cover_path')
@@ -935,7 +935,7 @@ def list_offline_episodes(item_id):
         if autoplay_next:
             ep_url = build_url(action='play_queue', item_id=item_id, episode_id=episode_id)
         else:
-            ep_url = build_url(action='play_offline', key=ep['key'])
+            ep_url = build_url(action='play_episode_single', item_id=item_id, episode_id=episode_id)
         xbmcplugin.addDirectoryItem(ADDON_HANDLE, ep_url, list_item, isFolder=False)
 
     xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
@@ -1391,11 +1391,9 @@ def list_episodes(item_id, sort_by='date'):
             
             list_item = xbmcgui.ListItem(label=f'{prefix}{ep_info}{title}')
             playable = has_audio or is_downloaded
-            # With auto-play-next on, the click triggers play_queue - a
-            # non-resolving action that starts a Kodi playlist - so it must NOT
-            # be flagged IsPlayable (Kodi would otherwise wait for a resolve).
-            # Otherwise it's a normal single-play resolvable item.
-            list_item.setProperty('IsPlayable', 'true' if (playable and not autoplay_next) else 'false')
+            # Not IsPlayable: both actions start their own playlist, so Kodi doesn't
+            # queue this folder and play on into the (older) episodes below.
+            list_item.setProperty('IsPlayable', 'false')
             # Add episode description
             if description:
                 # Clean up HTML tags and truncate if too long
@@ -1435,7 +1433,7 @@ def list_episodes(item_id, sort_by='date'):
             if playable and autoplay_next:
                 url_params = build_url(action='play_queue', item_id=item_id, episode_id=episode_id)
             elif playable:
-                url_params = build_url(action='play_episode', item_id=item_id, episode_id=episode_id)
+                url_params = build_url(action='play_episode_single', item_id=item_id, episode_id=episode_id)
             else:
                 url_params = build_url(action='download_to_server', item_id=item_id, episode_id=episode_id)
 
@@ -2108,7 +2106,7 @@ def list_downloads():
     
     for key, info in downloads.items():
         list_item = xbmcgui.ListItem(label=info['title'])
-        list_item.setProperty('IsPlayable', 'true')
+        list_item.setProperty('IsPlayable', 'false')  # Plays on its own, not the whole list
         
         # Try to use cached cover first for consistency with streaming version
         cover_url = info.get('cover_url') or info.get('cover_path')
@@ -2130,7 +2128,7 @@ def list_downloads():
             ('Delete', f'RunPlugin({build_url(action="delete_download", key=key)})')
         ])
         
-        xbmcplugin.addDirectoryItem(ADDON_HANDLE, build_url(action='play_offline', key=key), list_item, isFolder=False)
+        xbmcplugin.addDirectoryItem(ADDON_HANDLE, build_url(action='play_offline_single', key=key), list_item, isFolder=False)
     
     xbmcplugin.endOfDirectory(ADDON_HANDLE, cacheToDisc=False)
 
@@ -2527,14 +2525,19 @@ def play_podcast_queue(item_id, start_episode_id):
         _play_episode_via_playlist(item_id, start_episode_id)
 
 
-def _play_episode_via_playlist(item_id, episode_id):
-    """Play one episode from a non-playable item (handle -1) via a one-entry playlist."""
-    li = xbmcgui.ListItem(label='Episode')
+def _play_single(url, label='Episode'):
+    """Play one item from a non-playable list item (handle -1) via a one-entry playlist.
+    Playing a playable list item makes Kodi queue the rest of the folder after it."""
+    li = xbmcgui.ListItem(label=label)
     li.setProperty('IsPlayable', 'true')
     pl = xbmc.PlayList(xbmc.PLAYLIST_MUSIC)
     pl.clear()
-    pl.add(build_url(action='play_episode', item_id=item_id, episode_id=episode_id), li)
+    pl.add(url, li)
     xbmc.Player().play(pl)
+
+
+def _play_episode_via_playlist(item_id, episode_id):
+    _play_single(build_url(action='play_episode', item_id=item_id, episode_id=episode_id))
 
 
 def _play_offline_podcast_queue(item_id, start_episode_id):
@@ -3046,6 +3049,10 @@ def router(paramstring):
         play_podcast_queue(params['item_id'], params['episode_id'])
     elif action == 'downloads':
         list_downloads()
+    elif action == 'play_episode_single':
+        _play_episode_via_playlist(params['item_id'], params['episode_id'])
+    elif action == 'play_offline_single':
+        _play_single(build_url(action='play_offline', key=params['key']), 'Download')
     elif action == 'play_offline':
         parts = params.get('key', '').split('_', 1)
         play_offline_item(parts[0], parts[1] if len(parts) > 1 else None)
