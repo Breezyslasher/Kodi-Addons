@@ -73,6 +73,23 @@ class ImageType:
     LANDSCAPE = 'landscape'
 
 
+# The image proxy answers 400 to any size outside this list (MA 2.10).
+PROXY_SIZES = (80, 160, 256, 512, 1024)
+
+
+def proxy_size(size):
+    """Round a wanted image size up to one the MA image proxy accepts.
+
+    0/None means the original image.
+    """
+    if not size or size <= 0:
+        return 0
+    for allowed in PROXY_SIZES:
+        if size <= allowed:
+            return allowed
+    return PROXY_SIZES[-1]
+
+
 class MusicAssistantClient:
     """
     Synchronous client for Music Assistant Server 2.7+ API.
@@ -228,189 +245,66 @@ class MusicAssistantClient:
         except Exception as e:
             raise CannotConnect(f"Connection test failed: {e}")
     
-    def get_media_item_image_url(self, item, image_type=ImageType.THUMB, size=0):
+    def get_media_item_image_url(self, item, image_type=ImageType.THUMB, size=512):
         """
-        Get image URL for a media item.
-        
+        Get an image URL Kodi can load for a media item.
+
+        MA 2.10 gives every image a proxy_id; /imageproxy/{proxy_id} serves
+        it from any provider (Plex, local files, streaming services) without
+        authentication, so no token goes into image URLs (Kodi stores them
+        in its texture cache). Images without a proxy_id fall back to their
+        own URL when MA marks them remotely accessible.
+
         Args:
-            item: Media item dict with image/metadata
-            image_type: Type of image (thumb, fanart, etc.)
-            size: Desired size (0 for original)
-            
+            item: Media item dict
+            image_type: Preferred image type (thumb, fanart, logo, ...)
+            size: Longest edge in pixels to ask the proxy for (0 = original)
+
         Returns:
             Image URL string or None
         """
         if not isinstance(item, dict):
             return None
-        
-        # Check for direct image fields
-        for key in ['image', 'thumb', 'thumb_url', 'artwork', 'cover']:
-            img = item.get(key)
-            if img:
-                url = self._build_image_url(img, size)
-                if url:
-                    return url
-        
-        # Check metadata for images
-        metadata = item.get('metadata', {})
-        if metadata:
-            for key in ['images', 'image', 'thumb', 'artwork', 'cover']:
-                if key in metadata and metadata[key]:
-                    img = metadata[key]
-                    if isinstance(img, list) and img:
-                        img = img[0]
-                    url = self._build_image_url(img, size)
-                    if url:
-                        return url
-        
-        # Check for images list
-        images = item.get('images', [])
-        if images:
-            # Find matching type or use first
-            for img in images:
-                if isinstance(img, dict) and img.get('type') == image_type:
-                    url = self._build_image_url(img, size)
-                    if url:
-                        return url
-            # Fallback to first image
-            url = self._build_image_url(images[0], size)
+
+        candidates = []
+        if item.get('image'):
+            candidates.append(item['image'])
+        metadata = item.get('metadata') or {}
+        for img in metadata.get('images') or []:
+            candidates.append(img)
+        for img in item.get('images') or []:
+            candidates.append(img)
+
+        typed = [i for i in candidates if isinstance(i, dict) and i.get('type') == image_type]
+        for img in typed + candidates:
+            url = self._build_image_url(img, size)
             if url:
                 return url
-        
-        # Try MA image proxy endpoint as last resort
-        item_id = item.get('item_id')
-        media_type = item.get('media_type')
-        provider = item.get('provider', 'library')
-        if item_id and media_type:
-            # Build MA image proxy URL
-            proxy_url = f"{self.server_url}/api/image?item_id={item_id}&provider={provider}&media_type={media_type}"
-            if self.token:
-                proxy_url += f"&token={self.token}"
-            return proxy_url
-        
         return None
-    
-    def _build_image_url(self, image, size=0):
-        """Build full image URL from image data."""
-        if isinstance(image, str):
-            url = image
-        elif isinstance(image, dict):
-            # Check for remotely_accessible flag
-            if image.get('remotely_accessible') == False:
-                # This image needs to be proxied through MA
-                path = image.get('path') or image.get('url')
-                if path and path.startswith('http'):
-                    from urllib.parse import quote
-                    proxy_url = f"{self.server_url}/imageproxy?url={quote(path, safe='')}"
-                    if self.token:
-                        proxy_url += f"&token={self.token}"
-                    return proxy_url
-                # For relative paths, we can't proxy them - return None
+
+    def _build_image_url(self, image, size=512):
+        """Build a loadable URL for one MA image (dict) or image path (str)."""
+        if isinstance(image, dict):
+            proxy_id = image.get('proxy_id')
+            if proxy_id:
+                url = f"{self.server_url}/imageproxy/{quote(str(proxy_id), safe='')}"
+                size = proxy_size(size)
+                return f"{url}?size={size}" if size else url
+            if image.get('remotely_accessible') is False:
                 return None
-            url = image.get('path') or image.get('url') or image.get('thumb') or image.get('uri')
+            path = image.get('path') or image.get('url') or ''
+        elif isinstance(image, str):
+            path = image
         else:
             return None
-        
-        if not url:
-            return None
-        
-        # Skip placeholder/empty URLs
-        if url in ('', 'null', 'None') or url.startswith('data:'):
-            return None
-        
-        # Handle Plex/Jellyfin relative URLs - these cannot be proxied without server info
-        # Skip them to avoid 500 errors
-        if url.startswith('/library/') or url.startswith('/Items/'):
-            # These are provider-relative paths that we can't use directly
-            # Return None - the fallback in get_media_item_image_url may find an alternative
-            return None
-        
-        # Make other relative URLs absolute (MA server paths)
-        if url.startswith('/'):
-            url = f"{self.server_url}{url}"
-        
-        # For non-HTTP URLs without protocol, skip (these are local paths we can't use)
-        if not url.startswith('http') and '://' not in url:
-            return None
-        
-        # Add token if needed and URL is from our server
-        if self.token and url.startswith('http') and self.server_url in url and 'token=' not in url:
-            separator = '&' if '?' in url else '?'
-            url = f"{url}{separator}token={self.token}"
-        
-        return url
-    
-    def get_stream_url(self, media_type, item_id, provider_instance_id_or_domain='library'):
-        """
-        Get streaming URL for a track.
-        
-        Args:
-            media_type: Type of media (track, radio, etc.)
-            item_id: Item ID
-            provider_instance_id_or_domain: Provider ID or 'library'
-            
-        Returns:
-            Stream URL string or None
-        """
-        # Get the full track/media item to extract the URL from provider_mappings
-        try:
-            if media_type == 'track':
-                item = self.music.get_track(item_id, provider_instance_id_or_domain)
-            elif media_type == 'radio':
-                item = self.music.get_radio(item_id, provider_instance_id_or_domain)
-            else:
-                item = self.send_command(
-                    f'music/{media_type}s/get',
-                    item_id=str(item_id),
-                    provider_instance_id_or_domain=provider_instance_id_or_domain
-                )
-            
-            if not item:
-                return None
-            
-            # Try to get URL from provider_mappings
-            provider_mappings = item.get('provider_mappings', [])
-            for mapping in provider_mappings:
-                url = mapping.get('url')
-                if url:
-                    # Add token if needed for authentication
-                    if self.token and 'token=' not in url:
-                        separator = '&' if '?' in url else '?'
-                        url = f"{url}{separator}token={self.token}"
-                    return url
-            
-            # Fallback: try to get stream URL from metadata
-            metadata = item.get('metadata', {})
-            preview_url = metadata.get('preview')
-            if preview_url:
-                if preview_url.startswith('/'):
-                    preview_url = f"{self.server_url}{preview_url}"
-                if self.token and 'token=' not in preview_url:
-                    separator = '&' if '?' in preview_url else '?'
-                    preview_url = f"{preview_url}{separator}token={self.token}"
-                return preview_url
-            
-            # Last resort: try the preview API command
-            try:
-                url = self.send_command(
-                    f'music/{media_type}s/preview',
-                    provider_instance_id_or_domain=provider_instance_id_or_domain,
-                    item_id=str(item_id)
-                )
-                if url:
-                    if isinstance(url, str) and url.startswith('/'):
-                        url = f"{self.server_url}{url}"
-                    if self.token and isinstance(url, str) and 'token=' not in url:
-                        separator = '&' if '?' in url else '?'
-                        url = f"{url}{separator}token={self.token}"
-                    return url
-            except Exception:
-                pass
-            
-            return None
-            
-        except Exception as e:
-            return None
+
+        if path.startswith('/imageproxy'):
+            return f"{self.server_url}{path}"
+        if path.startswith(('http://', 'https://')):
+            return path
+        # Provider-relative paths (Plex /library/..., local files) are only
+        # loadable through a proxy_id, handled above.
+        return None
 
 
 class MusicController:

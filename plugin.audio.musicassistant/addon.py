@@ -15,6 +15,7 @@ import xbmc
 import xbmcgui
 import xbmcplugin
 import xbmcaddon
+import xbmcvfs
 
 # Add lib directory to path
 ADDON = xbmcaddon.Addon()
@@ -31,6 +32,7 @@ from ma_client import (
     MediaType, QueueOption, ImageType,
     login_with_token, get_server_info
 )
+from local_player import find_local_player
 
 # Global sendspin process reference
 _sendspin_process = None
@@ -63,6 +65,41 @@ def get_hostname():
         return socket.gethostname()
     except Exception:
         return "Kodi"
+
+
+def local_identity():
+    """Everything Music Assistant might know this Kodi box by.
+
+    Returns kwargs for local_player.find_local_player: the Kodi-Sendspin
+    client id (service.sendspin keeps it in its profile folder), this box's
+    IP and MAC, and its device names.
+    """
+    sendspin_ids = []
+    try:
+        path = xbmcvfs.translatePath(
+            'special://profile/addon_data/service.sendspin/client_id')
+        if xbmcvfs.exists(path):
+            f = xbmcvfs.File(path)
+            try:
+                cid = f.read().strip()
+            finally:
+                f.close()
+            if cid:
+                sendspin_ids.append(cid)
+    except Exception as e:
+        log(f"Could not read Kodi-Sendspin client id: {e}")
+
+    def label(name):
+        value = xbmc.getInfoLabel(name) or ''
+        # Unresolved labels come back as the label name or 'Busy'
+        return '' if value in ('Busy', name) or name in value else value
+
+    ips = [ip for ip in (label('Network.IPAddress'),) if ip and ip != '0.0.0.0']
+    macs = [label('Network.MacAddress')]
+    names = [label('System.FriendlyName'), get_hostname(),
+             f"Kodi ({get_hostname()})", get_setting('sendspin_player_name')]
+    return {'sendspin_ids': sendspin_ids, 'ips': ips, 'macs': macs,
+            'names': [n for n in names if n]}
 
 
 def find_sendspin():
@@ -1500,6 +1537,21 @@ class MusicAssistantAddon:
                 xbmcgui.Dialog().ok(ADDON_NAME, "No players available (all hidden or unavailable)")
                 return None
             
+            # Prefer the player that is this Kodi box (Kodi-Sendspin,
+            # or Kodi's own DLNA/AirPlay receiver), so music plays here.
+            local = find_local_player(
+                [p for p in players if p.get('player_id') not in hidden_list],
+                **local_identity())
+            if local:
+                player_id = local.get('player_id')
+                p_name = local.get('display_name') or local.get('name') or player_id
+                set_setting('ma_player_id', player_id)
+                log(f"Auto-selected this Kodi as player: {p_name} ({player_id})")
+                xbmcgui.Dialog().notification(
+                    ADDON_NAME, f"Using this Kodi: {p_name}",
+                    xbmcgui.NOTIFICATION_INFO, 3000)
+                return player_id
+
             # Try to auto-select sendspin player if we started one
             sendspin_player_name = get_setting('sendspin_player_name')
             if not sendspin_player_name:

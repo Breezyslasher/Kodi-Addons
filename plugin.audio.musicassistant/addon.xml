@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.audio.musicassistant" name="Music Assistant" version="2026.7.13" provider-name="Breezyslasher">
+<addon id="plugin.audio.musicassistant" name="Music Assistant" version="2026.12.8" provider-name="Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests" version="2.22.0"/>
@@ -24,6 +24,15 @@
             <fanart>resources/media/fanart.jpg</fanart>
         </assets>
         <news>
+v2026.12.8
+- Plays on this Kodi automatically: finds the Music Assistant player that is
+  this box (Kodi-Sendspin, or Kodi's own DLNA/AirPlay receiver) by Sendspin
+  id, MAC, IP or name, instead of asking you to pick a player
+- Artwork fixed for MA 2.10: uses the image proxy (Plex and local-file art now
+  shows), tracks fall back to album art, no login token in image URLs
+- Removed unused stream-URL code
+- Added tools/smoke_test.py (offline, plus read-only live checks)
+
 v2.4.4 (2024-12-25)
 - Steam Deck fix: Launch sendspin through login shell to initialize environment
 - Uses: flatpak-spawn --host /bin/bash -lc "sendspin --headless"
