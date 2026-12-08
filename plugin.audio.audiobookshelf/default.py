@@ -292,6 +292,17 @@ def download_cover(url, item_id):
         return None
 
 
+def author_of(metadata):
+    """Author text for any ABS item form: books have authorName in the
+    minified/expanded forms but only an authors list in the plain one
+    (/api/items/<id> without expanded=1); podcasts have author."""
+    metadata = metadata or {}
+    name = metadata.get('authorName') or metadata.get('author')
+    if name:
+        return name
+    return ', '.join(a.get('name', '') for a in metadata.get('authors') or [] if a.get('name'))
+
+
 def offline_cover(item_id, episode_id, info):
     """A local cover for a download: the cached copy the offline lists use
     (covers/<item>_<episode>.jpg or covers/<item>.jpg), then the cover saved
@@ -568,8 +579,10 @@ def list_audiobooks_combined(book_libs=None):
             local_cover = download_cover(cover_url, item_id)
             
             title = metadata.get('title', 'Unknown')
-            author = metadata.get('authorName', '')
+            author = author_of(metadata)
             duration = media.get('duration', 0)
+            if is_downloaded:  # Older book downloads were saved without an author
+                download_manager.fill_author(item_id, author)
             
             prefix = ''
             if show_markers:
@@ -1175,8 +1188,10 @@ def list_library_items(library_id, is_podcast=False):
             local_cover = download_cover(cover_url, item_id)
             
             title = metadata.get('title', 'Unknown')
-            author = metadata.get('authorName', '')
+            author = author_of(metadata)
             duration = media.get('duration', 0)
+            if is_downloaded:  # Older book downloads were saved without an author
+                download_manager.fill_author(item_id, author)
             
             # Also save cover to download folder for offline use
             if local_cover and is_downloaded:
@@ -1309,7 +1324,7 @@ def list_episodes(item_id, sort_by='date'):
         episodes = item.get('media', {}).get('episodes', [])
         feed_url = item.get('media', {}).get('metadata', {}).get('feedUrl', '')
         try:  # Episodes downloaded by older versions have no author for offline playback
-            download_manager.fill_author(item_id, item.get('media', {}).get('metadata', {}).get('author'))
+            download_manager.fill_author(item_id, author_of(item.get('media', {}).get('metadata', {})))
         except Exception:
             pass
 
@@ -2279,7 +2294,7 @@ def play_book_from(item_id, position):
             raise ValueError('No audio files')
         metadata = media.get('metadata', {})
         title = metadata.get('title', 'Unknown')
-        author = metadata.get('authorName', '')
+        author = author_of(metadata)
         chapters = media.get('chapters')
         cover = download_cover(f"{url}/api/items/{item_id}/cover?token={token}", item_id)
 
@@ -2401,7 +2416,7 @@ def play_at_position(item_id, file_ino, seek_time, overall_time=None):
         
         metadata = media.get('metadata', {})
         title = metadata.get('title', 'Unknown')
-        author = metadata.get('authorName', '')
+        author = author_of(metadata)
 
         # Calculate file offset (difference between overall_time and seek_time)
         # This is where the file starts in the overall audiobook
@@ -2460,7 +2475,7 @@ def play_item(item_id):
         
         metadata = media.get('metadata', {})
         title = metadata.get('title', 'Unknown')
-        author = metadata.get('authorName', '')
+        author = author_of(metadata)
 
         xbmc.log(f"[PLAY] play_item: item={item_id}, duration={duration}", xbmc.LOGINFO)
         
@@ -2810,7 +2825,7 @@ def download_item(item_id, library_id):
             'title': metadata.get('title', 'Unknown'),
             # The short item form has no media duration; add up the files instead.
             'duration': media.get('duration') or sum(f.get('duration') or 0 for f in media.get('audioFiles', [])),
-            'author': metadata.get('authorName', ''),
+            'author': author_of(metadata),
             'cover_url': f"{url}/api/items/{item_id}/cover?token={token}",
             'audio_files': media.get('audioFiles', []),
             'chapters': media.get('chapters', [])
@@ -2836,7 +2851,7 @@ def download_podcast(item_id):
     try:
         item = library_service.get_library_item_by_id(item_id, expanded=1)
         podcast_title = item.get('media', {}).get('metadata', {}).get('title', 'Unknown Podcast')
-        podcast_author = item.get('media', {}).get('metadata', {}).get('author') or ''
+        podcast_author = author_of(item.get('media', {}).get('metadata', {}))
         all_episodes = [ep for ep in item.get('media', {}).get('episodes', []) if ep.get('audioFile')]
 
         if not all_episodes:
@@ -2948,7 +2963,7 @@ def download_episode(item_id, episode_id):
             raise ValueError("Episode not found")
         
         podcast_title = item.get('media', {}).get('metadata', {}).get('title', 'Unknown Podcast')
-        podcast_author = item.get('media', {}).get('metadata', {}).get('author') or ''
+        podcast_author = author_of(item.get('media', {}).get('metadata', {}))
 
         item_data = {
             'title': episode.get('title', 'Unknown'),
