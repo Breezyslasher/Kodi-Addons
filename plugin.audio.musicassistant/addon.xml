@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.audio.musicassistant" name="Music Assistant" version="2026.12.8" provider-name="Breezyslasher">
+<addon id="plugin.audio.musicassistant" name="Music Assistant" version="2026.12.9" provider-name="Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests" version="2.22.0"/>
@@ -25,6 +25,13 @@
             <fanart>resources/media/fanart.jpg</fanart>
         </assets>
         <news>
+v2026.12.9
+- Finds Music Assistant on your network by itself when the server address is blank
+- Speaker: Music Assistant's Next no longer stops playback (a stop Kodi
+  reported for the old stream was taken for yours)
+- Speaker: first sync correction of a new stream comes sooner
+- Speaker: output sample rate setting (48 kHz or 44.1 kHz)
+
 v2026.12.8
 - Built-in speaker: this Kodi shows up in Music Assistant as a player by
   itself (Sendspin, pure Python, every platform). No separate sendspin

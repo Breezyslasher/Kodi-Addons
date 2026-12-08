@@ -162,6 +162,76 @@ pipe.start_session(1_500_000)
 check('new session starts with learned Kodi delay', pipe.session_delta_us == 1_500_000)
 pipe.close()
 
+# 44.1 kHz output (setting): the WAV, the client's format and the timing
+pipe44 = ST.AudioPipeline(_Clock(), rate=44100)
+pipe44.start_session()
+w = wave.open(io.BytesIO(_get(pipe44.skip_url('next'))))
+check('44.1 kHz speaker serves 44.1 kHz WAV', w.getframerate() == 44100 and
+      abs(w.getnframes() - 2 * 44100) < 2, f'{w.getframerate()} Hz, {w.getnframes()} frames')
+check('44.1 kHz timing (1 s = 44100 frames)', ST.us_to_frames(1_000_000, 44100) == 44100
+      and ST.frames_to_us(44100, 44100) == 1_000_000)
+pipe44.close()
+from sendspin.client import SendspinClient  # noqa: E402
+fmts = SendspinClient('ws://x/sendspin', 'id', 'n', sample_rate=44100)._hello()['payload'][
+    'player@v1_support']['supported_formats']
+check('client offers exactly one format (44.1 kHz when chosen)',
+      fmts == [{'codec': 'pcm', 'channels': 2, 'sample_rate': 44100, 'bit_depth': 16}], str(fmts))
+
+# Finding Music Assistant on the network (mDNS): a fake responder answers
+# the query the way MA's zeroconf does (_mass._tcp, server info in TXT).
+import socket  # noqa: E402
+import struct  # noqa: E402
+import threading  # noqa: E402
+import mdns  # noqa: E402
+
+
+def _dns_name(name):
+    return b''.join(bytes([len(p)]) + p.encode() for p in name.split('.')) + b'\0'
+
+
+def _rr(name, rtype, rdata):
+    return name + struct.pack('>HHIH', rtype, 0x8001, 120, len(rdata)) + rdata
+
+
+def _ma_answer(qid, base_url='http://192.168.1.28:8095'):
+    inst = _dns_name('abc123._mass._tcp.local')
+    host = _dns_name('musicassistant-abc123.local')
+    txt = b''.join(bytes([len(e)]) + e for e in (
+        b'server_id=abc123', b'server_version=2.10.4', b'base_url=' + base_url.encode()))
+    # The PTR answer points back at the instance name in the record before
+    # it (name compression), as real responders do.
+    body = (_rr(inst, mdns.T_TXT, txt) + _rr(_dns_name('_mass._tcp.local'), mdns.T_PTR,
+            b'\xc0\x0c') + _rr(inst, mdns.T_SRV, struct.pack('>HHH', 0, 0, 8095) + host) +
+            _rr(host, mdns.T_A, socket.inet_aton('192.168.1.28')))
+    return struct.pack('>HHHHHH', qid, 0x8400, 0, 4, 0, 0) + body
+
+
+fake = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+fake.bind(('127.0.0.1', 0))
+asked = []
+
+
+def _respond():
+    data, addr = fake.recvfrom(2048)
+    asked.append(data)
+    fake.sendto(_ma_answer(struct.unpack_from('>H', data)[0]), addr)
+
+
+threading.Thread(target=_respond, daemon=True).start()
+found = mdns.discover(timeout=1.0, target=fake.getsockname())
+fake.close()
+check('mDNS query asks for _mass._tcp PTR', asked and b'\x05_mass\x04_tcp\x05local\x00\x00\x0c' in asked[0])
+check('mDNS finds Music Assistant (base_url from TXT)',
+      [(f['url'], f['server_id'], f['version']) for f in found] ==
+      [('http://192.168.1.28:8095', 'abc123', '2.10.4')], str(found))
+rec = mdns.parse_response(_ma_answer(1, base_url=''))
+check('mDNS without base_url uses SRV port + A address',
+      [f['url'] for f in mdns.servers_from(rec)] == ['http://192.168.1.28:8095'])
+rec = [r for r in mdns.parse_response(_ma_answer(1, base_url='')) if r[1] != mdns.T_A]
+check('mDNS never uses a loopback sender address',
+      mdns.servers_from(rec, sender='127.0.0.1') == [])
+check('mDNS: nothing found is an empty list', mdns.discover(timeout=0.3, target=('127.0.0.1', 9)) == [])
+
 # ------------------------------------------------------------------- live
 url, user, pw = (os.environ.get(k) for k in ('MA_URL', 'MA_USERNAME', 'MA_PASSWORD'))
 if not (url and user and pw):

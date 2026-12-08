@@ -46,9 +46,25 @@ PROP_STATE = 'musicassistant.speaker.state'
 
 SYNC_SETTLE_S = 4         # let Kodi settle before measuring
 SYNC_SAMPLES = 9
+FIRST_SETTLE_S = 2        # a new stream: first correction sooner ...
+FIRST_SAMPLES = 5         # ... on fewer samples (start-up errors are large)
 SYNC_THRESHOLD_MS = 40
 SYNC_MAX_MS = 15000       # beyond this the measurement is wrong, not Kodi
 STARTUP_LEARN_S = 30      # corrections this early in a stream are start-up delay
+
+
+# Sync measurement (tools/measure_sync.py): with MA_SPEAKER_TAP set to a
+# file path in Kodi's environment, every chunk received is appended there
+# with the local time it is due, the reference the real output is compared
+# with. Off (and free) otherwise.
+TAP = os.environ.get('MA_SPEAKER_TAP')
+_tap_lock = threading.Lock()
+
+
+def _tap(server_us, local_us, pcm):
+    import struct
+    with _tap_lock, open(TAP, 'ab') as f:
+        f.write(struct.pack('<qqI', server_us, local_us, len(pcm)) + pcm)
 
 
 class _KodiLogHandler(logging.Handler):
@@ -179,19 +195,25 @@ class Speaker(Listener):
         self.startup_us = 0            # learned: how late Kodi starts a stream
         self.sync = []
         self.sync_from = 0
+        self.adjusted = False          # this stream had its first correction
         self.last_adjust = 0
         self.config = None
+        self.next_discovery = 0        # retry finding the server (monotonic s)
         threading.Thread(target=self._kodi_worker, name='ma-speaker-kodi', daemon=True).start()
 
     # --------------------------------------------------------------- setup
     def _config(self):
         return (setting('server_url'), setting('username'), setting_bool('speaker_enabled'),
-                speaker_name(), setting_int('speaker_lead_ms', 3000))
+                speaker_name(), setting_int('speaker_lead_ms', 3000),
+                44100 if setting('speaker_sample_rate') == '1' else 48000)
 
     def start(self):
         self.config = self._config()
-        server, _, enabled, name, lead = self.config
+        server, _, enabled, name, lead = self.config[:5]
         _setup_logging(setting_bool('speaker_debug', False))
+        self.next_discovery = 0
+        if enabled and not server:
+            server = self._discover()
         if not enabled or not server:
             log.info('speaker disabled')
             WINDOW.clearProperty(PROP_PORT)
@@ -206,8 +228,8 @@ class Speaker(Listener):
         self.client = SendspinClient(
             sendspin_url(server), cid, name, self, token=token or None,
             software_version=xbmcaddon.Addon().getAddonInfo('version'),
-            mac_address=_mac(), lead_time_ms=lead)
-        self.pipeline = AudioPipeline(self.client.clock, lead_ms=lead)
+            mac_address=_mac(), lead_time_ms=lead, sample_rate=self.config[5])
+        self.pipeline = AudioPipeline(self.client.clock, lead_ms=lead, rate=self.config[5])
         self.pipeline.output_delay_us = setting_int('speaker_delay_ms', 0) * 1000
         self.pipeline.on_skip = self._on_skip
         WINDOW.setProperty(PROP_PORT, str(self.pipeline.port))
@@ -215,6 +237,23 @@ class Speaker(Listener):
         self.client_thread = threading.Thread(target=self.client.run, name='ma-speaker', daemon=True)
         self.client_thread.start()
         log.info('speaker "%s" (%s) starting, local port %d', name, cid, self.pipeline.port)
+
+    def _discover(self):
+        """No server address: use the one Music Assistant on the network,
+        saved to the settings (which the add-on's browser uses too). With
+        none or several, try again in a minute (the add-on asks which)."""
+        from mdns import discover
+        servers = discover()
+        if len(servers) == 1:
+            url = servers[0]['url']
+            log.info('speaker: found Music Assistant at %s', url)
+            xbmcaddon.Addon().setSetting('server_url', url)
+            self.config = self._config()
+            return url
+        log.info('speaker: %s Music Assistant servers on the network; set the address in settings',
+                 len(servers) or 'no')
+        self.next_discovery = time.monotonic() + 60
+        return ''
 
     def stop(self):
         if self.client:
@@ -243,6 +282,8 @@ class Speaker(Listener):
                 log.info('speaker settings changed, restarting')
                 self.restart()
             if not self.client:
+                if self.next_discovery and time.monotonic() >= self.next_discovery:
+                    self.start()
                 continue
             self.pipeline.output_delay_us = setting_int('speaker_delay_ms', 0) * 1000
             self._apply_pending_metadata()
@@ -278,7 +319,8 @@ class Speaker(Listener):
             self.expect_stop = False
             self.playing_ours = True
             self.user_paused = False
-            self.sync, self.sync_from = [], time.monotonic() + SYNC_SETTLE_S
+            self.sync, self.sync_from = [], time.monotonic() + FIRST_SETTLE_S
+            self.adjusted = False
             self._update_now_playing()
             return
         self.playing_ours = False
@@ -355,6 +397,9 @@ class Speaker(Listener):
             log.warning('speaker: login failed: %s', e)
 
     def on_stream_start(self, fmt):
+        if fmt.get('sample_rate') and fmt['sample_rate'] != self.pipeline.rate:
+            log.warning('speaker: server sends %s Hz, speaker plays %d Hz', fmt['sample_rate'],
+                        self.pipeline.rate)
         if self.pipeline.active:
             return            # format update on a running stream
         self.pipeline.start_session(self.startup_us)
@@ -381,6 +426,8 @@ class Speaker(Listener):
 
     def on_audio(self, server_us, pcm):
         self.pipeline.add_audio(server_us, pcm)
+        if TAP:
+            _tap(server_us, self.client.clock.client_time(server_us), pcm)
 
     def on_metadata(self, metadata):
         due = self.client.clock.client_time(metadata.get('timestamp') or 0)
@@ -475,8 +522,10 @@ class Speaker(Listener):
         for path in (pipeline.skip_url('previous'), url, pipeline.skip_url('next')):
             li = self._listitem(path) if path == url else xbmcgui.ListItem('Music Assistant', path=path)
             playlist.add(path, li)
-        # Replacing what Kodi plays may report a stop for the old item.
-        self.expect_stop = self.player.isPlaying()
+        # Replacing what Kodi plays may report a stop for the old item. A
+        # stop we asked for just before (stream end, then a new start: MA's
+        # Next) may not have been reported yet, so never clear the flag here.
+        self.expect_stop = self.expect_stop or self.player.isPlaying()
         log.info('speaker: playing %s', url)
         self.player.play(playlist, startpos=1)
 
@@ -503,12 +552,14 @@ class Speaker(Listener):
         if err is None or abs(err) > SYNC_MAX_MS:
             return
         self.sync.append(err)
-        if len(self.sync) < SYNC_SAMPLES:
+        young = self.pipeline.session_age_s < STARTUP_LEARN_S and not self.adjusted
+        if len(self.sync) < (FIRST_SAMPLES if young else SYNC_SAMPLES):
             return
         median = statistics.median(self.sync)
         self.sync = []
         if abs(median) >= SYNC_THRESHOLD_MS:
             self.pipeline.adjust(median)
+            self.adjusted = True
             self.sync_from = time.monotonic() + SYNC_SETTLE_S
             if self.pipeline.session_age_s < STARTUP_LEARN_S:
                 # Mostly Kodi's own start-up time: start later streams

@@ -292,3 +292,15 @@ msgstr ""
 msgctxt "#30804"
 msgid "Removed from favorites"
 msgstr ""
+
+msgctxt "#30805"
+msgid "Searching the network for Music Assistant..."
+msgstr ""
+
+msgctxt "#30806"
+msgid "Choose your Music Assistant server"
+msgstr ""
+
+msgctxt "#30807"
+msgid "No Music Assistant server found on this network. Enter its address in the settings."
+msgstr ""

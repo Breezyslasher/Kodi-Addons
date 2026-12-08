@@ -97,15 +97,40 @@ def local_identity():
             'names': [n for n in names if n]}
 
 
+def find_server():
+    """Blank server address: look for Music Assistant on the network and
+    save the one found (asking which, when there are several)."""
+    from mdns import discover
+    progress = xbmcgui.DialogProgressBG()
+    progress.create(ADDON_NAME, get_localized_string(30805))
+    try:
+        servers = discover()
+    finally:
+        progress.close()
+    log(f"Music Assistant on the network: {[s['url'] for s in servers]}")
+    if not servers:
+        return ''
+    pick = 0
+    if len(servers) > 1:
+        pick = xbmcgui.Dialog().select(get_localized_string(30806), [
+            f"{s['url']}  ({s['version']})" if s['version'] else s['url'] for s in servers])
+        if pick < 0:
+            return ''
+    set_setting('server_url', servers[pick]['url'])
+    return servers[pick]['url']
+
+
 def get_client():
     """Create and return a configured Music Assistant client."""
     server_url = get_setting('server_url')
     auth_token = get_setting('auth_token')
     
     if not server_url:
+        server_url = find_server()
+    if not server_url:
         xbmcgui.Dialog().ok(
             get_localized_string(30503),
-            get_localized_string(30502)
+            get_localized_string(30807)
         )
         ADDON.openSettings()
         return None

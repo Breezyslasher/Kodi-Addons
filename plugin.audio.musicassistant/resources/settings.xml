@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <settings>
     <category label="Server">
-        <setting id="server_url" type="text" label="Music Assistant Server URL" default="http://192.168.1.28:8095" />
+        <setting id="server_url" type="text" label="Music Assistant Server URL (blank = find on network)" default="" />
         <setting id="username" type="text" label="Username" default="" />
         <setting id="password" type="text" label="Password" option="hidden" default="" />
     </category>
@@ -15,8 +15,9 @@
         <setting id="speaker_yield_video" type="bool" label="Step aside while Kodi plays video" default="true" enable="eq(-2,true)" />
         <setting id="speaker_auto_sync" type="bool" label="Automatic sync with other speakers" default="true" enable="eq(-3,true)" />
         <setting id="speaker_delay_ms" type="slider" label="Extra delay for TV/receiver (ms, + = later)" default="0" range="-500,10,1000" option="int" enable="eq(-4,true)" />
-        <setting id="speaker_lead_ms" type="slider" label="Expert: audio sent ahead to Kodi (ms)" default="3000" range="1000,100,4500" option="int" enable="eq(-5,true)" />
-        <setting id="speaker_debug" type="bool" label="Expert: debug logging" default="false" enable="eq(-6,true)" />
+        <setting id="speaker_sample_rate" type="enum" label="Expert: output sample rate (Music Assistant converts to it)" values="48000 Hz|44100 Hz (CD)" default="0" enable="eq(-5,true)" />
+        <setting id="speaker_lead_ms" type="slider" label="Expert: audio sent ahead to Kodi (ms)" default="3000" range="1000,100,4500" option="int" enable="eq(-6,true)" />
+        <setting id="speaker_debug" type="bool" label="Expert: debug logging" default="false" enable="eq(-7,true)" />
     </category>
     <category label="Display">
         <setting id="items_per_page" type="number" label="Items per page" default="50" />

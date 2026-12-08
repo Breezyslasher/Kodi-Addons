@@ -36,7 +36,8 @@ from .websocket import now_us
 
 log = logging.getLogger(__name__)
 
-RATE = 48000
+RATE = 48000                    # default; 44100 is the other choice (setting)
+RATES = (48000, 44100)
 CHANNELS = 2
 FRAME = CHANNELS * 2            # bytes per frame (16-bit stereo)
 TICK = 0.02                     # release every 20 ms
@@ -45,21 +46,21 @@ TRIM_TO_US = 5_000_000
 SKIP_SILENCE_US = 2_000_000     # what a Prev/Next playlist item plays
 
 
-def frames_to_us(frames):
-    return frames * 1_000_000 // RATE
+def frames_to_us(frames, rate=RATE):
+    return frames * 1_000_000 // rate
 
 
-def us_to_frames(us):
-    return int(round(us * RATE / 1_000_000))
+def us_to_frames(us, rate=RATE):
+    return int(round(us * rate / 1_000_000))
 
 
-def wav_header(data_size=None):
+def wav_header(data_size=None, rate=RATE):
     """WAV header; without a size it describes an endless stream."""
     riff = 0xFFFFFFFF if data_size is None else 36 + data_size
     if data_size is None:
         data_size = 0xFFFFFFFF - 36
     return (b'RIFF' + struct.pack('<I', riff) + b'WAVE' +
-            b'fmt ' + struct.pack('<IHHIIHH', 16, 1, CHANNELS, RATE, RATE * FRAME, FRAME, 16) +
+            b'fmt ' + struct.pack('<IHHIIHH', 16, 1, CHANNELS, rate, rate * FRAME, FRAME, 16) +
             b'data' + struct.pack('<I', data_size))
 
 
@@ -85,7 +86,8 @@ def volume_gain(volume, muted):
 class ChunkStore:
     """Audio chunks ordered by server timestamp, read back by time."""
 
-    def __init__(self):
+    def __init__(self, rate=RATE):
+        self.rate = rate
         self._ts = []       # chunk start times (server µs)
         self._data = []     # pcm bytes
         self._lock = threading.Lock()
@@ -109,7 +111,7 @@ class ChunkStore:
         with self._lock:
             if not self._ts:
                 return None
-            return self._ts[-1] + frames_to_us(len(self._data[-1]) // FRAME)
+            return self._ts[-1] + frames_to_us(len(self._data[-1]) // FRAME, self.rate)
 
     def __len__(self):
         return len(self._ts)
@@ -122,11 +124,11 @@ class ChunkStore:
         """
         out = bytearray(frames * FRAME)
         filled = 0
-        end_us = start_us + frames_to_us(frames)
+        end_us = start_us + frames_to_us(frames, self.rate)
         with self._lock:
             # drop chunks that end before the read window
             while self._ts:
-                c_end = self._ts[0] + frames_to_us(len(self._data[0]) // FRAME)
+                c_end = self._ts[0] + frames_to_us(len(self._data[0]) // FRAME, self.rate)
                 if c_end > start_us:
                     break
                 self._ts.pop(0)
@@ -135,7 +137,7 @@ class ChunkStore:
                 if ts >= end_us:
                     break
                 n = len(data) // FRAME
-                off = us_to_frames(ts - start_us)          # chunk start in window
+                off = us_to_frames(ts - start_us, self.rate)   # chunk start in window
                 src = max(0, -off)
                 dst = max(0, off)
                 count = min(n - src, frames - dst)
@@ -147,8 +149,9 @@ class ChunkStore:
 
 
 class Session:
-    def __init__(self, number, p0_us):
+    def __init__(self, number, p0_us, rate=RATE):
         self.number = number
+        self.rate = rate
         self.p0 = p0_us
         self.delta = 0                 # auto-sync correction (µs)
         self.released = 0              # frames released
@@ -165,12 +168,12 @@ class Session:
         self.corrections = 0
 
     def local_due(self, frame):
-        return self.p0 + self.delta + frames_to_us(frame)
+        return self.p0 + self.delta + frames_to_us(frame, self.rate)
 
     @property
     def content_us(self):
         """Server time of the next content frame (exact, no rounding drift)."""
-        return self.content_base + frames_to_us(self.content_frames)
+        return self.content_base + frames_to_us(self.content_frames, self.rate)
 
     def resync_content(self, server_us):
         self.content_base, self.content_frames = server_us, 0
@@ -179,10 +182,11 @@ class Session:
 class AudioPipeline:
     """Owns the chunk store, the release clock and the local HTTP server."""
 
-    def __init__(self, clock, lead_ms=3000, port=0):
+    def __init__(self, clock, lead_ms=3000, port=0, rate=RATE):
         self.clock = clock               # TimeFilter
         self.lead_us = lead_ms * 1000
-        self.store = ChunkStore()
+        self.rate = rate if rate in RATES else RATE
+        self.store = ChunkStore(self.rate)
         self.volume = 100
         self.muted = False
         self.output_delay_us = 0         # extra delay after Kodi (TV, AVR)
@@ -226,7 +230,7 @@ class AudioPipeline:
             if self._session:
                 self._session.ended = True
             self._numbers += 1
-            self._session = Session(self._numbers, now_us() + self.lead_us)
+            self._session = Session(self._numbers, now_us() + self.lead_us, self.rate)
             self._session.delta = int(delta_us)
             self._cond.notify_all()
             log.info('stream: session %d started', self._numbers)
@@ -281,7 +285,7 @@ class AudioPipeline:
         if s is None or seconds is None or seconds <= 0:
             return None
         measured_us = measured_us or now_us()
-        actual_p0 = measured_us - int(seconds * 1_000_000) - frames_to_us(s.reader_start)
+        actual_p0 = measured_us - int(seconds * 1_000_000) - frames_to_us(s.reader_start, s.rate)
         return (actual_p0 - (s.p0 + s.delta)) / 1000.0
 
     def adjust(self, error_ms):
@@ -304,11 +308,11 @@ class AudioPipeline:
             if s is None or not self.clock.ready:
                 continue
             now = now_us()
-            target = us_to_frames(now - s.p0 + self.lead_us)
+            target = us_to_frames(now - s.p0 + self.lead_us, s.rate)
             n = target - s.released
             if n <= 0:
                 continue
-            n = min(n, RATE)   # at most 1 s per tick (start burst)
+            n = min(n, s.rate)   # at most 1 s per tick (start burst)
             due_local = s.local_due(s.released)
             want = self.clock.server_time(due_local + self.output_delay_us)
             if s.content_base is None:
@@ -335,9 +339,9 @@ class AudioPipeline:
                     continue
                 s.buf += pcm
                 s.released += n
-                kept_us = frames_to_us(s.released - s.buf_start)
-                if s.released > us_to_frames(KEEP_FROM_START_US) and kept_us > KEEP_FROM_START_US:
-                    drop = len(s.buf) - us_to_frames(TRIM_TO_US) * FRAME
+                kept_us = frames_to_us(s.released - s.buf_start, s.rate)
+                if s.released > us_to_frames(KEEP_FROM_START_US, s.rate) and kept_us > KEEP_FROM_START_US:
+                    drop = len(s.buf) - us_to_frames(TRIM_TO_US, s.rate) * FRAME
                     drop -= drop % FRAME
                     del s.buf[:drop]
                     s.buf_start += drop // FRAME
@@ -357,13 +361,13 @@ class AudioPipeline:
             except Exception as e:
                 log.warning('stream: skip callback failed: %s', e)
         # A short silent WAV: Kodi plays it until the new stream replaces it.
-        silence = bytes(us_to_frames(SKIP_SILENCE_US) * FRAME)
+        silence = bytes(us_to_frames(SKIP_SILENCE_US, self.rate) * FRAME)
         handler.send_response(200)
         handler.send_header('Content-Type', 'audio/wav')
         handler.send_header('Content-Length', str(44 + len(silence)))
         handler.end_headers()
         if handler.command == 'GET':
-            handler.wfile.write(wav_header(len(silence)) + silence)
+            handler.wfile.write(wav_header(len(silence), self.rate) + silence)
 
     def _serve(self, handler, number):
         with self._cond:
@@ -380,12 +384,12 @@ class AudioPipeline:
             handler.end_headers()
             if handler.command == 'HEAD':
                 return
-            handler.wfile.write(wav_header())
+            handler.wfile.write(wav_header(rate=s.rate))
             with self._cond:
                 # Readers in the first seconds (Kodi's probe, then its
                 # player) start at the beginning; a later one (Kodi
                 # reopening) joins live instead of replaying old audio.
-                if s.released > us_to_frames(3_000_000):
+                if s.released > us_to_frames(3_000_000, s.rate):
                     pos = s.buf_start + len(s.buf) // FRAME
                 else:
                     pos = s.buf_start

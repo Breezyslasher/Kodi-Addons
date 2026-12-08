@@ -32,9 +32,15 @@ log = logging.getLogger(__name__)
 
 AUDIO_TYPE = 4
 # One output format: Kodi plays one endless WAV, which cannot change rate or
-# channel count mid-stream, so ask MA to resample everything to this.
+# channel count mid-stream (nor switch between streams without a gap), so
+# list a single format and MA resamples everything to it (spec: a player
+# that cannot switch formats gaplessly SHOULD list one rate). 48 kHz by
+# default; 44.1 kHz is a setting, for libraries that are mostly CD rate.
 PCM_FORMAT = {'codec': 'pcm', 'channels': 2, 'sample_rate': 48000, 'bit_depth': 16}
-BYTES_PER_SECOND = 48000 * 2 * 2
+
+
+def pcm_format(rate=48000):
+    return dict(PCM_FORMAT, sample_rate=rate)
 CONTROLLER_COMMANDS = ('play', 'pause', 'stop', 'next', 'previous', 'volume', 'mute',
                        'repeat_off', 'repeat_one', 'repeat_all', 'shuffle', 'unshuffle',
                        'switch', 'seek', 'seek_relative')
@@ -69,8 +75,9 @@ def sendspin_url(server_url):
 class SendspinClient:
     def __init__(self, url, client_id, name, listener=None, token=None,
                  product='Kodi', software_version=None, mac_address=None,
-                 lead_time_ms=3000, buffer_capacity=2_000_000):
+                 lead_time_ms=3000, buffer_capacity=2_000_000, sample_rate=48000):
         self.url = url
+        self.format = pcm_format(sample_rate)
         self.client_id = client_id
         self.name = name[:64]
         self.listener = listener or Listener()
@@ -190,7 +197,7 @@ class SendspinClient:
             'device_info': device,
             'supported_roles': ['player@v1', 'controller@v1', 'metadata@v1'],
             'player@v1_support': {
-                'supported_formats': [PCM_FORMAT],
+                'supported_formats': [self.format],
                 'buffer_capacity': self.buffer_capacity,
                 # Older MA (aiosendspin < 10) reads commands here, newer
                 # ones from client/state; both ignore the other place.
@@ -371,7 +378,8 @@ class SendspinClient:
             return
         ts0, data0 = self._pending_chunk
         gap = ts - ts0
-        best = min((13, 9), key=lambda h: abs((len(data0) - h) * 1_000_000 / BYTES_PER_SECOND - gap))
+        bps = self.format['sample_rate'] * 4
+        best = min((13, 9), key=lambda h: abs((len(data0) - h) * 1_000_000 / bps - gap))
         self._header = best
         log.info('sendspin: audio header is %d bytes', best)
         self._pending_chunk = None
