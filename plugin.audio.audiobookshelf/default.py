@@ -2163,9 +2163,11 @@ def play_audio(play_url, title, duration, library_service, item_id, episode_id=N
             pass
     
     list_item = xbmcgui.ListItem(path=play_url)
-    set_music_info(list_item, title=title, artist=artist, duration=duration)
     # Single-file items: the file is the whole book/episode
     this_file = file_duration if file_duration is not None else (duration if not file_offset else None)
+    # Kodi's elapsed time is within the playing file, so give it that file's length
+    # (a part of a multi-file book), not the whole book's.
+    set_music_info(list_item, title=title, artist=artist, duration=this_file or duration)
     long_file = use_video_player_for_long_files(list_item, this_file)
     # Podcast episode lists carry a video tag (their description), so they play in VideoPlayer too.
     set_start_position(list_item, start_position, this_file or duration, long_file or is_podcast)
@@ -2646,11 +2648,11 @@ def play_offline_item(item_id, episode_id=None, seek_position=None, queued=False
     list_item = xbmcgui.ListItem(path=file_path)
     # For audiobooks 'author' is set; for podcast episodes fall back to the show title.
     artist = download_info.get('author') or download_info.get('podcast_title', '')
-    set_music_info(list_item, title=download_info['title'], artist=artist, duration=duration)
     file_duration = duration
     if download_info.get('is_multifile'):
         file_duration = next((f.get('duration') for f in download_info.get('files', [])
                               if f.get('path') == file_path), None)
+    set_music_info(list_item, title=download_info['title'], artist=artist, duration=file_duration or duration)
     long_file = use_video_player_for_long_files(list_item, file_duration)
     set_start_position(list_item, start_pos, file_duration or duration, long_file)
 
