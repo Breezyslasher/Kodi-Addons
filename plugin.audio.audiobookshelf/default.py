@@ -2097,8 +2097,21 @@ def list_downloads():
 
 # === PLAYBACK FUNCTIONS ===
 
+LONG_FILE_SECONDS = 3 * 3600
+
+
+def use_video_player_for_long_files(list_item, file_duration):
+    """Kodi's music player (PAPlayer) counts samples in 32-bit ints, so seeking or
+    playing past roughly 6-12 hours into one file fails. A video MIME type makes
+    Kodi use VideoPlayer, which handles long files; the format is still probed."""
+    if file_duration and file_duration > LONG_FILE_SECONDS:
+        list_item.setMimeType('video/mp4')
+        list_item.setContentLookup(False)
+        xbmc.log(f"[PLAY] {file_duration / 3600:.1f}h file: playing with VideoPlayer", xbmc.LOGINFO)
+
+
 def play_audio(play_url, title, duration, library_service, item_id, episode_id=None,
-               start_position=0, is_podcast=False, file_offset=0, artist=''):
+               start_position=0, is_podcast=False, file_offset=0, artist='', file_duration=None):
     """
     Start audio playback with progress monitoring.
     
@@ -2131,6 +2144,9 @@ def play_audio(play_url, title, duration, library_service, item_id, episode_id=N
     
     list_item = xbmcgui.ListItem(path=play_url)
     set_music_info(list_item, title=title, artist=artist, duration=duration)
+    # Single-file items: the file is the whole book/episode
+    use_video_player_for_long_files(list_item, file_duration if file_duration is not None
+                                    else (duration if not file_offset else None))
 
     # Set cover art so Kodi's now-playing screen has something to render.
     if library_service and item_id:
@@ -2308,9 +2324,12 @@ def play_at_position(item_id, file_ino, seek_time, overall_time=None):
         xbmc.log(f"[PLAY] play_at_position: item={item_id}, duration={duration}, seek={seek_time}, "
                 f"overall={overall_time}, file_offset={file_offset}", xbmc.LOGINFO)
         
+        file_duration = next((f.get('duration') for f in media.get('audioFiles', [])
+                              if f.get('ino') == file_ino), None)
         play_url = f"{url}/api/items/{item_id}/file/{file_ino}?token={token}"
         play_audio(play_url, title, duration, library_service, item_id,
-                  start_position=seek_time, file_offset=file_offset, artist=author)
+                  start_position=seek_time, file_offset=file_offset, artist=author,
+                  file_duration=file_duration)
         
     except Exception as e:
         xbmc.log(f"[PLAY] Error: {str(e)}", xbmc.LOGERROR)
@@ -2606,6 +2625,11 @@ def play_offline_item(item_id, episode_id=None, seek_position=None, queued=False
     # For audiobooks 'author' is set; for podcast episodes fall back to the show title.
     artist = download_info.get('author') or download_info.get('podcast_title', '')
     set_music_info(list_item, title=download_info['title'], artist=artist, duration=duration)
+    file_duration = duration
+    if download_info.get('is_multifile'):
+        file_duration = next((f.get('duration') for f in download_info.get('files', [])
+                              if f.get('path') == file_path), None)
+    use_video_player_for_long_files(list_item, file_duration)
 
     # Set cover art for the now-playing screen. Prefer the locally
     # downloaded cover; fall back to server URL if we're back online.
