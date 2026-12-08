@@ -392,7 +392,6 @@ def clear_progress(item_id, episode_id=None):
     
     xbmcgui.Dialog().notification('Progress Cleared', 'Reset to beginning', xbmcgui.NOTIFICATION_INFO, 2000)
     xbmc.executebuiltin('Container.Refresh')
-    xbmc.executebuiltin('ReloadSkin')  # Force skin reload to update context menus
 
 
 def mark_as_finished(item_id, episode_id=None, finished=True):
@@ -431,7 +430,6 @@ def mark_as_finished(item_id, episode_id=None, finished=True):
     status = 'Finished' if finished else 'Unfinished'
     xbmcgui.Dialog().notification(f'Marked {status}', 'Progress updated', xbmcgui.NOTIFICATION_INFO, 2000)
     xbmc.executebuiltin('Container.Refresh')
-    xbmc.executebuiltin('ReloadSkin')  # Force skin reload to update context menus
 
 
 
