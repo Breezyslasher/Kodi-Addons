@@ -292,6 +292,25 @@ def download_cover(url, item_id):
         return None
 
 
+def offline_cover(item_id, episode_id, info):
+    """A local cover for a download: the cached copy the offline lists use
+    (covers/<item>_<episode>.jpg or covers/<item>.jpg), then the cover saved
+    with the download. Never touches the network."""
+    try:
+        cache_dir = os.path.join(xbmcvfs.translatePath(ADDON.getAddonInfo('profile')), 'covers')
+        keys = [f"{item_id}_{episode_id}", item_id] if episode_id else [item_id]
+        for key in keys:
+            cached = os.path.join(cache_dir, f"{key}.jpg")
+            if os.path.exists(cached):
+                return cached
+    except Exception:
+        pass
+    path = (info or {}).get('cover_path')
+    if path and os.path.exists(path):
+        return path
+    return None
+
+
 def set_music_info(list_item, title, artist='', duration=0, playcount=0, tracknumber=0, album=''):
     try:
         info_tag = list_item.getMusicInfoTag()
@@ -2719,10 +2738,10 @@ def play_offline_item(item_id, episode_id=None, seek_position=None, queued=False
                                                 podcast=episode_id is not None or any_long_part)
     set_start_position(list_item, start_pos, file_duration or duration, long_file)
 
-    # Set cover art for the now-playing screen. Prefer the locally
-    # downloaded cover; fall back to server URL if we're back online.
-    art_source = download_info.get('cover_path')
-    if (not art_source or not os.path.exists(art_source)) and library_service and item_id:
+    # Cover art for the now-playing screen: the same local copy the
+    # downloads list shows, so it works offline.
+    art_source = offline_cover(item_id, episode_id, download_info)
+    if not art_source and library_service and item_id:
         art_source = f"{library_service.base_url}/api/items/{item_id}/cover?token={library_service.token}"
     if art_source:
         list_item.setArt({'thumb': art_source, 'poster': art_source,
