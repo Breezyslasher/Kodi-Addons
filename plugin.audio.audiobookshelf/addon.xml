@@ -53,11 +53,6 @@
 2026.7.27 - API call fixes
 - FIXED: Playback sessions use the real endpoints; they previously hit
   non-existent /api/session/local/... routes and never registered.
-- FIXED: Server-side podcast downloads no longer report a false error.
-
-2026.7.26 - Chapters for single-file audiobooks
-- FIXED: Single-file audiobooks (e.g. M4B) with embedded chapters now
-  open a chapter list. The library list API returns numChapters rather
-  than a chapters array, so they were treated as having no chapters.</news>
+- FIXED: Server-side podcast downloads no longer report a false error.</news>
 	</extension>
 </addon>
