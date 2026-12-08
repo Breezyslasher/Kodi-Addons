@@ -152,6 +152,7 @@ class PlaybackMonitor:
                 self.playing_file = None
 
             self._shown_chapter = chapter_title(self.chapters, self.start_position + self.file_offset)
+            xbmc.log(f"[MONITOR] {len(self.chapters)} chapters; starting in: {self._shown_chapter}", xbmc.LOGINFO)
             last_sync_time = time.time()
             self.last_position = self.start_position
             self.last_synced_position = self.start_position
@@ -318,7 +319,7 @@ class PlaybackMonitor:
             self.playing_file = playing
             xbmc.log(f"[MONITOR] Now playing: {label}", xbmc.LOGINFO)
         except Exception as e:
-            xbmc.log(f"[MONITOR] Chapter title update failed: {e}", xbmc.LOGDEBUG)
+            xbmc.log(f"[MONITOR] Chapter title update failed ({label}): {e}", xbmc.LOGWARNING)
 
     def _refresh_listing(self):
         """Kodi refreshes the folder as playback stops, before the final position is
