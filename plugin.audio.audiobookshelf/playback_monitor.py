@@ -183,16 +183,19 @@ class PlaybackMonitor:
                 xbmc.log(f"[MONITOR] Final sync at {self.last_position:.1f}s", xbmc.LOGINFO)
                 self._save_progress(self.last_position, is_final=True)
             
-            # Close session, recording the final position in the same call
+            # Close session. The server saves a position sent here as progress,
+            # so only send it when "Sync when playback stops" is on.
             if self.session_id and self.library_service:
                 try:
-                    overall_time = self.last_position + self.file_offset
-                    self.library_service.close_playback_session(
-                        self.session_id,
-                        current_time=overall_time,
-                        duration=self.duration,
-                        time_listened=self._listened_since_last_sync(self.last_position)
-                    )
+                    if self.sync_on_stop:
+                        self.library_service.close_playback_session(
+                            self.session_id,
+                            current_time=self.last_position + self.file_offset,
+                            duration=self.duration,
+                            time_listened=self._listened_since_last_sync(self.last_position)
+                        )
+                    else:
+                        self.library_service.close_playback_session(self.session_id)
                     xbmc.log(f"[MONITOR] Closed session: {self.session_id}", xbmc.LOGINFO)
                 except:
                     pass
@@ -234,8 +237,12 @@ class PlaybackMonitor:
         try:
             overall_time = current_time + self.file_offset
             listened = self._listened_since_last_sync(current_time)
-            self.library_service.sync_playback_session(
+            result = self.library_service.sync_playback_session(
                 self.session_id, overall_time, self.duration, time_listened=listened)
+            if result is None:
+                # Keep the counters so the next sync includes this stretch.
+                xbmc.log("[MONITOR] Session sync failed; will retry with the next sync", xbmc.LOGDEBUG)
+                return
             self._session_clock = time.time()
             self._session_position = overall_time
             xbmc.log(f"[MONITOR] Session synced at {overall_time:.1f}s "
