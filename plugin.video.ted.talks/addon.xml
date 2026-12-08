@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.ted.talks" name="TED Talks" version="2026.12.8" provider-name="Breezyslasher">
+<addon id="plugin.video.ted.talks" name="TED Talks" version="2026.12.9" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
 		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="plugin.video.youtube" version="7.0.0" optional="true"/>
 	</requires>
 	<extension point="xbmc.python.pluginsource" library="default.py">
 		<provides>video</provides>
@@ -22,7 +23,9 @@ TED is a nonprofit devoted to spreading ideas, usually in the form of short, pow
 		<assets>
 			<icon>icon.png</icon>
 		</assets>
-		<news>
+		<news>2026.12.9
+- New talks TED has only on YouTube so far play through the YouTube add-on (when installed)
+
 2026.12.8 - Audio-only talks (TED podcasts) play again. TED dropped the
   separate MP3 download, so the "Listen (audio)" option is gone; the
   audio-only talks themselves play through their normal HLS stream.

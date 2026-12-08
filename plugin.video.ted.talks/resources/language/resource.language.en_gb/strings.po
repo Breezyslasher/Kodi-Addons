@@ -113,3 +113,7 @@ msgstr ""
 msgctxt "#32131"
 msgid "Original (%s)"
 msgstr ""
+
+msgctxt "#32132"
+msgid "This talk is only on YouTube for now: install the YouTube add-on to play it"
+msgstr ""
