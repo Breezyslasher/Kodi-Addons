@@ -244,56 +244,51 @@ class AudioBookShelfLibraryService:
 			xbmc.log(f"Error getting media progress: {str(e)}", xbmc.LOGDEBUG)
 			return None
 
-	def update_media_progress(self, library_item_id, current_time, duration, is_finished=False, episode_id=None):
-		"""Update playback progress on the server"""
+	def update_media_progress(self, library_item_id, current_time, duration, is_finished=False, episode_id=None,
+							  mark_unfinished=False):
+		"""Update playback progress on the server.
+
+		The server only stores the progress percentage when the update has no
+		isFinished field (MediaProgress.applyProgressUpdate), so isFinished is sent
+		only to finish, and un-finishing (mark_unfinished) is a separate request.
+		"""
 		endpoint = f"/api/me/progress/{library_item_id}"
 		if episode_id:
 			endpoint += f"/{episode_id}"
 
-		data = {
-			"currentTime": current_time,
-			"isFinished": is_finished,
-		}
+		data = {"currentTime": current_time}
 		# Only send duration/progress when known; a placeholder like 1s would
 		# make the server show the item as complete.
 		if duration and duration > 1:
 			data["duration"] = duration
 			data["progress"] = min(current_time / duration, 1.0)
+		if is_finished:
+			data["isFinished"] = True
 
+		result = self._patch_progress(endpoint, data)
+		if result is not None:
+			self._remember_progress(library_item_id, episode_id, dict(data, isFinished=bool(is_finished)))
+			if mark_unfinished and not is_finished:
+				if self._patch_progress(endpoint, {"isFinished": False}) is None:
+					return None
+		return result
+
+	def _patch_progress(self, endpoint, data):
+		"""PATCH a progress update; the parsed reply, {"success": True}, or None on failure."""
 		xbmc.log(f"[SYNC] Sending to {endpoint}: {data}", xbmc.LOGINFO)
-		
 		try:
 			response = requests.patch(self.base_url + endpoint, headers=self.headers, json=data, timeout=TIMEOUT)
 			xbmc.log(f"[SYNC] Response status: {response.status_code}", xbmc.LOGINFO)
 			response.raise_for_status()
-
-			# A 2xx means the progress was saved. Audiobookshelf returns an
-			# empty body here, and the Kodi-bundled requests raises its own
-			# JSONDecodeError (a ValueError subclass, NOT the stdlib
-			# json.JSONDecodeError) when parsing an empty body - so we must
-			# catch ValueError, and short-circuit when there is no content.
-			# Returning None on an empty-but-successful reply made SYNC_MGR
-			# think the upload failed and retry it forever.
-			if not response.content:
-				xbmc.log(f"[SYNC] Success (empty response)", xbmc.LOGINFO)
-				self._remember_progress(library_item_id, episode_id, data)
-				return {"success": True}
-			try:
-				result = response.json()
-				xbmc.log(f"[SYNC] Success: Progress saved to server", xbmc.LOGINFO)
-			except ValueError:
-				xbmc.log(f"[SYNC] Success (non-JSON response)", xbmc.LOGINFO)
-				result = {"success": True}
-			self._remember_progress(library_item_id, episode_id, data)
-			return result
-				
+			# Success is usually an empty or non-JSON body.
+			return self._json_or_ok(response)
 		except requests.exceptions.HTTPError as e:
 			xbmc.log(f"[SYNC] HTTP Error: {e.response.status_code} - {e.response.text[:100]}", xbmc.LOGERROR)
 			return None
 		except Exception as e:
 			xbmc.log(f"[SYNC] Error updating media progress: {str(e)}", xbmc.LOGERROR)
 			return None
-	
+
 	def _remember_progress(self, library_item_id, episode_id, data):
 		"""Keep the prefetched progress in step with what we just uploaded."""
 		if self._progress_cache is None:

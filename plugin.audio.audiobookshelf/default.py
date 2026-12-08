@@ -86,6 +86,15 @@ def get_finished_threshold():
     return {0: 0.90, 1: 0.95, 2: 30, 3: 60}.get(idx, 0.95)
 
 
+def progress_percent(progress):
+    """Percent listened. Worked out from position/duration like the server's own
+    getter, because the stored 'progress' field can be stale."""
+    duration = progress.get('duration') or 0
+    if duration > 0:
+        return max(0.0, min(progress.get('currentTime', 0) / duration, 1.0)) * 100
+    return (progress.get('progress') or 0) * 100
+
+
 def prefetch_progress(library_service):
     """Fetch all progress in one request so listings don't ask once per item."""
     try:
@@ -384,7 +393,7 @@ def clear_progress(item_id, episode_id=None):
     if library_service:
         try:
             if library_service.update_media_progress(item_id, 0, duration, is_finished=False,
-                                                     episode_id=episode_id) is not None:
+                                                     episode_id=episode_id, mark_unfinished=True) is not None:
                 sync_mgr.mark_uploaded(item_id, episode_id)
             xbmc.log(f"[PROGRESS] Cleared progress on server: {key}", xbmc.LOGINFO)
         except Exception as e:
@@ -421,7 +430,8 @@ def mark_as_finished(item_id, episode_id=None, finished=True):
     if library_service:
         try:
             if library_service.update_media_progress(item_id, current_time, duration,
-                                                     is_finished=finished, episode_id=episode_id) is not None:
+                                                     is_finished=finished, episode_id=episode_id,
+                                                     mark_unfinished=not finished) is not None:
                 sync_mgr.mark_uploaded(item_id, episode_id)
             xbmc.log(f"[PROGRESS] Marked {'finished' if finished else 'unfinished'} on server: {key}", xbmc.LOGINFO)
         except Exception as e:
@@ -522,7 +532,7 @@ def list_audiobooks_combined(book_libs=None):
                 progress = library_service.get_media_progress(item_id)
                 if progress:
                     is_finished = progress.get('isFinished', False)
-                    progress_pct = progress.get('progress', 0) * 100
+                    progress_pct = progress_percent(progress)
             except:
                 pass
             
@@ -634,7 +644,7 @@ def list_podcasts_combined(podcast_libs=None):
                 progress = library_service.get_media_progress(item_id)
                 if progress:
                     is_finished = progress.get('isFinished', False)
-                    progress_pct = progress.get('progress', 0) * 100
+                    progress_pct = progress_percent(progress)
             except:
                 pass
             
@@ -1108,7 +1118,7 @@ def list_library_items(library_id, is_podcast=False):
                 progress = library_service.get_media_progress(item_id)
                 if progress:
                     is_finished = progress.get('isFinished', False)
-                    progress_pct = progress.get('progress', 0) * 100
+                    progress_pct = progress_percent(progress)
             except:
                 pass
             
@@ -1318,7 +1328,7 @@ def list_episodes(item_id, sort_by='date'):
                     progress = library_service.get_media_progress(item_id, episode_id)
                     if progress:
                         server_finished = progress.get('isFinished', False)
-                        server_pct = progress.get('progress', 0) * 100
+                        server_pct = progress_percent(progress)
                         if server_finished or reached_finish(progress.get('currentTime', 0),
                                                              progress.get('duration', 0), finished_threshold):
                             is_finished = True

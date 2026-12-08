@@ -355,7 +355,8 @@ class SyncManager:
             xbmc.log(f"[SYNC_MGR] Error getting server progress: {e}", xbmc.LOGDEBUG)
             return None
     
-    def upload_progress_to_server(self, item_id, episode_id, current_time, duration, is_finished=False):
+    def upload_progress_to_server(self, item_id, episode_id, current_time, duration, is_finished=False,
+                                  mark_unfinished=False):
         """Upload progress to server"""
         if not self._library_service:
             xbmc.log("[SYNC_MGR] No library service - cannot upload", xbmc.LOGWARNING)
@@ -366,9 +367,10 @@ class SyncManager:
                     f"{current_time:.1f}s / {duration:.1f}s finished={is_finished}", xbmc.LOGINFO)
             
             result = self._library_service.update_media_progress(
-                item_id, current_time, duration, 
-                is_finished=is_finished, 
-                episode_id=episode_id
+                item_id, current_time, duration,
+                is_finished=is_finished,
+                episode_id=episode_id,
+                mark_unfinished=mark_unfinished
             )
             
             if result is not None:
@@ -431,8 +433,10 @@ class SyncManager:
                                      needs_upload=False, from_server=True)
             return self.get_local_progress(item_id, episode_id), True, False
         if action == 'push':
+            unfinish = bool(server and server.get('isFinished') and not local.get('is_finished'))
             pushed = self.upload_progress_to_server(item_id, episode_id, local.get('current_time', 0),
-                                                    duration, local.get('is_finished', False))
+                                                    duration, local.get('is_finished', False),
+                                                    mark_unfinished=unfinish)
             return local, False, pushed
         if local and local.get('needs_upload') and server:
             self.mark_uploaded(item_id, episode_id)  # Already matches the server
