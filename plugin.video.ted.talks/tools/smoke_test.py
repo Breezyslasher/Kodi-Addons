@@ -38,6 +38,7 @@ xbmc.LOGINFO, xbmc.LOGERROR, xbmc.LOGDEBUG = 1, 3, 0
 xbmc.log = lambda msg, level=1: LOG.append(msg)
 xbmc.getLanguage = lambda *a: "en"
 xbmc.ISO_639_1 = 0
+xbmc.getCondVisibility = lambda cond: cond == "System.HasAddon(plugin.video.youtube)"
 BUILTINS = []
 xbmc.executebuiltin = lambda cmd, *a: BUILTINS.append(cmd)
 xbmc.ENGLISH_NAME = 2
@@ -156,7 +157,10 @@ def check_play(name, query):
     res = run(query)
     li = res.get("li")
     ok, detail = False, "not resolved"
-    if res.get("resolved") and li is not None and li.path:
+    if res.get("resolved") and li is not None and li.path.startswith("plugin://plugin.video.youtube/"):
+        # On YouTube only so far: handed to the YouTube add-on.
+        ok, detail = True, "YouTube add-on " + li.path.rsplit("=", 1)[-1]
+    elif res.get("resolved") and li is not None and li.path:
         # Request exactly what Kodi would: only the headers the add-on handed
         # InputStream Adaptive, and no cookies of our own.
         hdr = dict(urllib.parse.parse_qsl(li.props.get("inputstream.adaptive.manifest_headers", "")))

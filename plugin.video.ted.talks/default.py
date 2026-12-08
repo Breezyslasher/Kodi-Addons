@@ -282,7 +282,21 @@ def play(api, slug, lang=None):
     use_isa = ku.get_setting_bool("use_isa", True) and hls
     url = hls if use_isa else (mp4 or hls)
     if not url:
-        raise ApiError("no stream for %s" % slug)
+        # A talk TED has only on YouTube so far (new talks, until TED's own
+        # copy is ready): through the YouTube add-on when it is installed.
+        ext = player.get("external") or {}
+        if (ext.get("service") or "").lower() != "youtube" or not ext.get("code"):
+            raise ApiError("no stream for %s" % slug)
+        if not xbmc.getCondVisibility("System.HasAddon(plugin.video.youtube)"):
+            xbmcgui.Dialog().notification(ku.ADDON_NAME, ku.localize(32132), xbmcgui.NOTIFICATION_INFO, 6000)
+            xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
+            return
+        ku.log("play %s: on YouTube only, %s" % (slug, ext["code"]))
+        li = xbmcgui.ListItem(player.get("title") or "", offscreen=True,
+                              path="plugin://plugin.video.youtube/play/?video_id=%s" % ext["code"])
+        li.setArt({"thumb": player.get("thumb") or "", "fanart": player.get("thumb") or ""})
+        xbmcplugin.setResolvedUrl(HANDLE, True, li)
+        return
     li = xbmcgui.ListItem(player.get("title") or "", path=url, offscreen=True)
     li.setArt({"thumb": player.get("thumb") or "", "fanart": player.get("thumb") or ""})
     tag = li.getVideoInfoTag()
