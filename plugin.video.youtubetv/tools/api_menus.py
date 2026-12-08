@@ -420,6 +420,133 @@ def resume_section(client, epg):
         print("   no Resume watching row on Home")
 
 
+# Interface words a toggle may use; any other word is printed as "*" so no
+# title, team or channel name reaches the public log.
+_UI_WORDS = set("""add to library remove from follow following unfollow followed
+record recording recorded stop new episodes only all mark as watched unwatched
+favorite favorites favourite channel more info watch live start beginning the
+in your notify me remind reminder cancel undo series show team league hide not
+interested delete on off this go episode program programme save saved saving
+subscribe subscribed unsubscribe get alerts alert notifications done""".split())
+
+
+def _ui_words(said):
+    return " ".join(w if w.lower().strip(".,!?:") in _UI_WORDS else "*"
+                    for w in (said or "").split())[:60]
+
+
+def _state_tree(node, depth=0, out=None):
+    """Keys, nested; true/false and small numbers printed, interface words
+    masked; each command reduced to its own name."""
+    out = [] if out is None else out
+    if depth > 5 or len(out) > 60 or not isinstance(node, dict):
+        return out
+    for key, value in node.items():
+        pad = "  " * depth
+        if key in ("trackingParams", "clickTrackingParams", "loggingContext"):
+            continue
+        if isinstance(value, bool) or (isinstance(value, int)
+                                       and abs(value) < 1000):
+            out.append("%s%s = %r" % (pad, key, value))
+        elif isinstance(value, (int, float)):
+            out.append("%s%s number" % (pad, key))
+        elif isinstance(value, str):
+            out.append("%s%s str%s" % (pad, key, (" '%s'" % _ui_words(value))
+                                       if key in ("simpleText", "text",
+                                                  "label", "iconType",
+                                                  "style", "size")
+                                       or key.endswith("Type") else ""))
+        elif isinstance(value, dict) and (key.endswith("Endpoint")
+                                          or key.endswith("Command")):
+            inner = [k for k in value if k not in ("clickTrackingParams",
+                                                   "commandMetadata")]
+            out.append("%s%s -> %s" % (pad, key, ", ".join(inner)))
+        elif isinstance(value, dict) and set(value) & {"simpleText", "runs"}:
+            out.append("%s%s '%s'" % (pad, key, _ui_words(_text(value))))
+        elif isinstance(value, dict):
+            out.append("%s%s {}" % (pad, key))
+            _state_tree(value, depth + 1, out)
+        elif isinstance(value, list):
+            out.append("%s%s [%d]" % (pad, key, len(value)))
+            if value and isinstance(value[0], dict):
+                _state_tree(value[0], depth + 1, out)
+    return out
+
+
+_TOGGLES = ("toggleMenuServiceItemRenderer",
+            "unpluggedBellFollowButtonRenderer", "toggleButtonRenderer",
+            "unpluggedToggleButtonRenderer")
+
+
+def toggle_section(client, epg):
+    """Whether a follow or record toggle says which way it is set.
+
+    The add-on offers both "follow" and "stop following" (and both record
+    entries) because no answer it had read said which applies. Home's
+    second page carries toggleMenuServiceItemRenderer x32 -- default and
+    toggled commands, record and follow -- and toggles usually carry their
+    state. This prints every toggle's keys and true/false values, on Home,
+    the Library, show pages and the guide's tile menus (sidesheet)."""
+    print("\n== do follow and record toggles say which way they are set")
+    pages = []
+
+    def ask(label, fetch):
+        try:
+            pages.append((label, fetch()))
+        except Exception as exc:  # noqa: BLE001
+            print("   %-24s %s" % (label, type(exc).__name__))
+
+    ask("home", client.home)
+    token = epg.page_continuation(pages[0][1]) if pages else None
+    for number in range(2, 5):
+        if not token:
+            break
+        ask("home page %d" % number, lambda t=token: client.continuation(t))
+        token = epg.page_continuation(pages[-1][1])
+    ask("library", client.library)
+    ask("guide", lambda: client.epg(hours=2))
+    show_ids, sheets = [], []
+    for label, response in list(pages):
+        for node, _path in _walk(response):
+            command = node.get("unpluggedGetSidesheetCommand")
+            if isinstance(command, dict) and len(sheets) < 12 and \
+                    label.startswith(("guide", "library", "home")):
+                kind = "%s tile menu" % label.split(" ")[0]
+                if sum(1 for k, _c in sheets if k == kind) < 4:
+                    sheets.append((kind, command))
+        for station in (epg.parse_epg(response) if label == "guide" else []):
+            for airing in station.airings[:1]:
+                if airing.show_id and airing.show_id not in show_ids:
+                    show_ids.append(airing.show_id)
+        for row in (epg.any_rows(response) if label != "guide" else []):
+            for item in row.items[:4]:
+                if item.browse_id and item.browse_id not in show_ids:
+                    show_ids.append(item.browse_id)
+    for browse_id in show_ids[:12]:
+        ask("a show page", lambda b=browse_id: client.browse(b))
+    for kind, command in sheets:
+        body = {k: command[k] for k in ("requestType", "params",
+                                        "sidesheetId") if command.get(k)}
+        ask(kind, lambda b=body: client.call("sidesheet", b))
+
+    shapes = collections.Counter()
+    where = collections.defaultdict(collections.Counter)
+    for label, response in pages:
+        for node, _path in _walk(response):
+            for name in _TOGGLES:
+                if isinstance(node.get(name), dict):
+                    tree = tuple(_state_tree(node[name]))
+                    shapes[(name, tree)] += 1
+                    where[(name, tree)][label] += 1
+    if not shapes:
+        print("   no toggle on %d answer(s)" % len(pages))
+    for (name, tree), count in shapes.most_common(14):
+        print("   x%-3d %s  on: %s" % (count, name, ", ".join(
+            "%s x%d" % pair for pair in where[(name, tree)].most_common())))
+        for line in tree:
+            print("        " + line)
+
+
 def main():
     blob = os.environ.get("YOUTUBETV_OAUTH", "")
     if not blob:
@@ -429,8 +556,11 @@ def main():
     from smoke_test import epg
     smoke_test.sign_in(blob)
     client = smoke_test.STATE["client"]
-    for section in (follow_section, sidesheet_section,
-                    composite_section, resume_section):
+    sections = (toggle_section,)
+    if "--all" in sys.argv:
+        sections = (follow_section, sidesheet_section, composite_section,
+                    resume_section, toggle_section)
+    for section in sections:
         try:
             section(client, epg)
         except Exception as exc:  # noqa: BLE001
