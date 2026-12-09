@@ -312,3 +312,23 @@ msgstr ""
 msgctxt "#30809"
 msgid "To pair this speaker, open it in Music Assistant (Settings, Players), choose to pair with a pairing code or token and paste:[CR][CR][B]%s[/B][CR][CR]Keep it private: it lets a server pair with this speaker. Without pairing, Music Assistant can also simply allow this speaker.[CR][CR]Speaker id: %s"
 msgstr ""
+
+msgctxt "#30810"
+msgid "This Kodi: join the next playing group"
+msgstr ""
+
+msgctxt "#30811"
+msgid "This Kodi's speaker is not connected to Music Assistant"
+msgstr ""
+
+msgctxt "#30812"
+msgid "Music Assistant offers no group to join right now"
+msgstr ""
+
+msgctxt "#30813"
+msgid "This Kodi joined %s"
+msgstr ""
+
+msgctxt "#30814"
+msgid "This Kodi is now in %s (not playing)"
+msgstr ""

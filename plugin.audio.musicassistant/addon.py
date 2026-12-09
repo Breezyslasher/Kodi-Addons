@@ -70,6 +70,21 @@ def local_identity():
     # Our own built-in speaker first (the service publishes its id)
     sendspin_ids = [i for i in (xbmcgui.Window(10000).getProperty(
         'musicassistant.speaker.client_id'),) if i]
+    # Both of the speaker's ids, also before the service has published one:
+    # the legacy id and the encrypted (Sendspin 1.0) identity's public key.
+    folder = xbmcvfs.translatePath(f'special://profile/addon_data/{ADDON_ID}/')
+    try:
+        with open(os.path.join(folder, 'sendspin_client_id')) as f:
+            sendspin_ids.append(f.read().strip())
+    except OSError:
+        pass
+    if os.path.exists(os.path.join(folder, 'sendspin_identity.json')):
+        try:
+            from sendspin.identity import Identity
+            sendspin_ids.append(Identity(os.path.join(folder, 'sendspin_identity.json')).client_id)
+        except Exception as e:
+            log(f"Could not read the speaker identity: {e}")
+    sendspin_ids = [i for i in dict.fromkeys(sendspin_ids) if i]
     try:
         path = xbmcvfs.translatePath(
             'special://profile/addon_data/service.sendspin/client_id')
@@ -216,6 +231,10 @@ class MusicAssistantAddon:
         """Run the addon based on parameters."""
         if self.params.get('action') == 'speaker_pairing':
             return show_speaker_pairing()
+        if self.params.get('action') == 'speaker_switch':
+            # The speaker service does it (it holds the connection).
+            xbmcgui.Window(10000).setProperty('musicassistant.speaker.request', 'switch')
+            return
         try:
             self.client = get_client()
             if not self.client:
@@ -369,7 +388,14 @@ class MusicAssistantAddon:
             li.setArt({'icon': icon, 'thumb': icon})
             url = build_url({'action': action})
             xbmcplugin.addDirectoryItem(handle=self.handle, url=url, listitem=li, isFolder=True)
-        
+
+        if get_setting('speaker_enabled') != 'false':
+            # Not a folder: one press moves this Kodi's speaker on (spec 'switch').
+            li = xbmcgui.ListItem(label=get_localized_string(30810))
+            li.setArt({'icon': 'DefaultAddonMusic.png', 'thumb': 'DefaultAddonMusic.png'})
+            xbmcplugin.addDirectoryItem(handle=self.handle, url=build_url({'action': 'speaker_switch'}),
+                                        listitem=li, isFolder=False)
+
         xbmcplugin.setContent(self.handle, 'files')
         xbmcplugin.endOfDirectory(self.handle)
     

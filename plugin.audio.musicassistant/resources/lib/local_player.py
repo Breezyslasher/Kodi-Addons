@@ -10,6 +10,9 @@ Pure functions only (no xbmc imports), so tools/smoke_test.py can test them.
 """
 
 
+WEB_PLAYER_MODELS = ('web browser', 'music assistant web player')
+
+
 def norm_mac(mac):
     """'74:86:7a:5d:32:ef' / '74-86-7A-5D-32-EF' -> '74867A5D32EF'."""
     if not mac:
@@ -48,6 +51,11 @@ def match_score(player, sendspin_ids=(), ips=(), macs=(), names=()):
     """
     if set(sendspin_ids) & _ids(player):
         return 3
+    # A browser's web player on this box shares its address and maybe its
+    # name, but is not this Kodi.
+    model = ((player.get('device_info') or {}).get('model') or '').lower()
+    if model in WEB_PLAYER_MODELS:
+        return 0
     ip, mac = _device(player)
     if (mac and mac in {norm_mac(m) for m in macs}) or (ip and ip in set(ips)):
         return 2

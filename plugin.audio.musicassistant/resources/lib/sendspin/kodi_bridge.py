@@ -218,6 +218,8 @@ class Speaker(Listener):
         self.last_adjust = 0
         self.config = None
         self.next_discovery = 0        # retry finding the server (monotonic s)
+        self.group_name = ''
+        self.switch_asked = 0
         self.remote = None             # remote_view.RemoteView, made on first use
         self.playing_remote = False    # Kodi plays the remote view's stream
         threading.Thread(target=self._kodi_worker, name='ma-speaker-kodi', daemon=True).start()
@@ -337,6 +339,34 @@ class Speaker(Listener):
         if self.remote is not None:
             self.remote.tick(self.player)
 
+    def _switch_group(self):
+        """Move this speaker to the next group in Music Assistant's cycle
+        (playing groups, then players playing alone, then on its own; spec
+        16.1.2). Music Assistant answers with group/update."""
+        if not self.client or not self.client.connected:
+            return _notify(ADDON.getLocalizedString(30811))
+        if 'switch' not in self.client.controller_commands:
+            return _notify(ADDON.getLocalizedString(30812))
+        self.switch_asked = time.monotonic()
+        log.info('speaker: switching group')
+        self.client.command('switch')
+
+    def on_group(self, group):
+        self.post('group', dict(group))
+
+    def _ev_group(self, group):
+        name, state = group.get('group_name') or '', group.get('playback_state')
+        changed = name != self.group_name
+        self.group_name = name
+        WINDOW.setProperty('musicassistant.speaker.group', name)
+        if changed:
+            log.info('speaker: in group "%s" (%s)', name, state)
+        # Say where we went after a switch (a group/update follows it).
+        if self.switch_asked and time.monotonic() - self.switch_asked < 10:
+            self.switch_asked = 0
+            _notify(ADDON.getLocalizedString(30813) % name if state == 'playing'
+                    else ADDON.getLocalizedString(30814) % name)
+
     def remote_playing(self):
         return self.playing_remote
 
@@ -378,6 +408,9 @@ class Speaker(Listener):
                 break
             self._drain_events()
             self._remote_tick()
+            if WINDOW.getProperty('musicassistant.speaker.request') == 'switch':
+                WINDOW.clearProperty('musicassistant.speaker.request')
+                self._switch_group()
             if self.config != self._config():
                 log.info('speaker settings changed, restarting')
                 self.restart()
@@ -842,6 +875,10 @@ def _ma_client():
     if server and not server.startswith('http'):
         server = 'http://' + server
     return MusicAssistantClient(server, get_token())
+
+
+def _notify(text):
+    xbmcgui.Dialog().notification('Music Assistant', text, xbmcgui.NOTIFICATION_INFO, 3500, False)
 
 
 def server_connects():

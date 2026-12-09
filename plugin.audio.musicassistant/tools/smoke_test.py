@@ -57,6 +57,14 @@ check('detect by IP', pick(ips=['192.168.1.90']) == 'up74867a5d32ef')
 check('detect by MAC (any format)', pick(macs=['74-86-7a-5d-32-ef']) == 'up74867a5d32ef')
 check('detect by Kodi-Sendspin client id',
       pick(sendspin_ids=['kodi-0123456789ab']) == 'upkodi1')
+web = kodi_player('web1', 'Kodi (LibreELEC)', '192.168.1.90')
+web['device_info']['model'] = 'Web Browser'
+check('a web player on this box is not this Kodi',
+      (L.find_local_player([web], ips=['192.168.1.90'], names=['Kodi (LibreELEC)']) or {}).get('player_id') is None)
+enc = kodi_player('up8d02839e', 'Kodi MA test', protos=['B5x3fAtDrLk2XaGrjb7oRgchB5YwdY0yhFRvM4_oEEE'])
+check('encrypted speaker found by its key id', (L.find_local_player(
+    [kodi_player('upb83aacf2', 'Kodi MA test', protos=['kodi-ma-claudetest']), enc],
+    sendspin_ids=['B5x3fAtDrLk2XaGrjb7oRgchB5YwdY0yhFRvM4_oEEE'], names=['Kodi MA test']) or {}).get('player_id') == 'up8d02839e')
 check('Sendspin id beats IP', pick(sendspin_ids=['kodi-0123456789ab'],
                                    ips=['192.168.1.90']) == 'upkodi1')
 check('name match prefers the available twin',
