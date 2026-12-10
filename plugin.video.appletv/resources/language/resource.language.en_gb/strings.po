@@ -134,7 +134,7 @@ msgid "Fetch all subtitle languages (off: only Kodi's language and English)"
 msgstr ""
 
 msgctxt "#32102"
-msgid "Subtitle delay in seconds (blank = 10; adjust if subtitles run early or late)"
+msgid "Subtitle delay in seconds (blank = automatic, from Apple's timing; a number replaces it if subtitles run early or late)"
 msgstr ""
 
 msgctxt "#32103"
