@@ -1,0 +1,538 @@
+# -*- coding: utf-8 -*-
+"""
+    Copyright (C) 2017 Sebastian Golasch (plugin.video.netflix)
+    Copyright (C) 2018 Caphm (original implementation module)
+    Methods to execute requests to Netflix API
+
+    SPDX-License-Identifier: MIT
+    See LICENSES/MIT.md for more information.
+"""
+import resources.lib.common as common
+import resources.lib.kodi.ui as ui
+from resources.lib.common import cache_utils
+from resources.lib.globals import G
+from resources.lib.common.exceptions import (LoginError, MissingCredentialsError, CacheMiss, HttpError401, APIError,
+                                             ErrorMsg)
+import requests.exceptions as req_exceptions
+from . import graphql_params
+from .api_paths import EPISODES_PARTIAL_PATHS, ART_PARTIAL_PATHS, build_paths
+from .logging import LOG, measure_exec_time_decorator
+from ..database.db_utils import TABLE_SESSION
+
+
+MY_LIST_GRAPHQL_MUTATIONS = {
+    'add': {
+        'operation_name': 'AddToPlaylist',
+        'operation_id': graphql_params.OP_ADD_TO_PLAYLIST,
+        'response_key': 'addEntityToPlaylist',
+        'expected_state': True
+    },
+    'remove': {
+        'operation_name': 'RemoveFromPlaylist',
+        'operation_id': graphql_params.OP_REMOVE_FROM_PLAYLIST,
+        'response_key': 'removeEntityFromPlaylist',
+        'expected_state': False
+    }
+}
+
+# The website sends the reminders of the not yet available titles with these mutations
+# (AddReminder / RemoveReminder took the place of AddToRemindMe / RemoveFromRemindMe,
+# they name the title 'entityId' and answer with the same fields)
+REMIND_ME_GRAPHQL_MUTATIONS = {
+    'add': {
+        'operation_name': 'AddReminder',
+        'operation_id': graphql_params.OP_ADD_REMINDER,
+        'response_key': 'addUnifiedEntityToRemindMe',
+        'expected_state': True
+    },
+    'remove': {
+        'operation_name': 'RemoveReminder',
+        'operation_id': graphql_params.OP_REMOVE_REMINDER,
+        'response_key': 'removeUnifiedEntityFromRemindMe',
+        'expected_state': False
+    }
+}
+GRAPHQL_OP_REMOVE_CONTINUE_WATCHING = graphql_params.OP_REMOVE_FROM_CONTINUE_WATCHING
+
+
+def logout():
+    """Logout of the current account"""
+    common.make_call('logout')
+
+
+def login(ask_credentials=True):
+    """Perform a login"""
+    try:
+        is_success = False
+        credentials = None
+        is_login_with_credentials = False
+        # The database 'isAdsPlan' value is stored after the login, so the first time we have None value
+        # this avoids to show the notice message multiple times if more login attempts will be done over the time
+        show_ads_notice = G.LOCAL_DB.get_value('is_ads_plan', None, table=TABLE_SESSION) is None
+        if ask_credentials:
+            is_login_with_credentials = ui.show_yesno_dialog('Login', common.get_local_string(30340),
+                                                             yeslabel=common.get_local_string(30341),
+                                                             nolabel=common.get_local_string(30342))
+            if is_login_with_credentials:
+                credentials = {'credentials': ui.ask_credentials()}
+
+        if is_login_with_credentials:
+            if common.make_call('login', credentials, timeout=common.IPC_TIMEOUT_SECS_LOGIN):
+                is_success = True
+        else:
+            data = common.run_nf_authentication_key()
+            if not data:
+                raise MissingCredentialsError
+            password = ui.ask_for_password()
+            if password and common.make_call('login_auth_data', {'data': data, 'password': password}):
+                is_success = True
+        if is_success:
+            if show_ads_notice and G.LOCAL_DB.get_value('is_ads_plan', False, table=TABLE_SESSION):
+                from resources.lib.kodi.ui import show_ok_dialog
+                show_ok_dialog('Netflix - ADS plan',
+                               'ADS PLAN support is EXPERIMENTAL! You may experience of '
+                               'malfunctions of add-on features (e.g. language selection).\n'
+                               'ADS will be displayed at the beginning of the videos to allow the add-on '
+                               'to work properly. Press OK to agree the terms.')
+            return True
+    except MissingCredentialsError:
+        # Aborted from user or leave an empty field
+        ui.show_notification(common.get_local_string(30112))
+        raise
+    except LoginError as exc:
+        # Login not valid
+        ui.show_ok_dialog(common.get_local_string(30008), str(exc))
+    return False
+
+
+@measure_exec_time_decorator()
+def get_video_raw_data(videoids, custom_partial_path=None):  # Do not apply cache to this method
+    """Retrieve raw data for specified video id's"""
+    video_ids = [int(videoid.value) for videoid in videoids]
+    LOG.debug('Requesting video raw data for {}', video_ids)
+    if not custom_partial_path:
+        paths = build_paths(['videos', video_ids], EPISODES_PARTIAL_PATHS)
+        if videoids[0].mediatype == common.VideoId.EPISODE:
+            paths.extend(build_paths(['videos', int(videoids[0].tvshowid)], ART_PARTIAL_PATHS + [['title']]))
+    else:
+        paths = build_paths(['videos', video_ids], custom_partial_path)
+    return common.make_call('path_request', paths)
+
+
+@measure_exec_time_decorator()
+def rate(videoid, rating):
+    """Rate a video on Netflix"""
+    LOG.debug('Rating {} as {}', videoid.value, rating)
+    # In opposition to Kodi, Netflix uses a rating from 0 to in 0.5 steps
+    rating = min(10, max(0, rating)) / 2
+    common.make_call(
+        'post_safe',
+        {'endpoint': 'set_video_rating',
+         'data': {
+             'titleId': int(videoid.value),
+             'rating': rating}})
+    ui.show_notification(common.get_local_string(30127).format(rating * 2))
+
+
+GRAPHQL_OP_DETAIL_MODAL = graphql_params.OP_DETAIL_MODAL
+GRAPHQL_OP_SET_THUMB_RATING = graphql_params.OP_SET_THUMB_RATING
+# The website sends the rating by name, the add-on menu has the first three
+THUMB_RATING_NAMES = ['THUMBS_UNRATED', 'THUMBS_DOWN', 'THUMBS_UP', 'THUMBS_WAY_UP']
+
+
+def get_thumb_rating_info(videoid):
+    """Return the title and the thumb rating the profile gave to a video"""
+    video_id = int(videoid.value)
+    response = common.make_call(
+        'post_graphql',
+        {'operation_name': 'DetailModal',
+         'operation_id': GRAPHQL_OP_DETAIL_MODAL,
+         'variables': graphql_params.detail_modal_variables(video_id),
+         'referer': f'https://www.netflix.com/title/{video_id}'})
+    entities = common.get_path_safe(['data', 'unifiedEntities'], response, False, None) or []
+    entity = entities[0] if entities else None
+    if not entity:
+        LOG.debug('get_thumb_rating_info response: {}', response)
+        raise APIError('Unable to read the thumb rating, an error occurred in the request.')
+    name = entity.get('thumbRating') or entity.get('thumbsRating') or 'THUMBS_UNRATED'
+    LOG.info('RATE THUMB: the video {} is currently rated {}', videoid.value, name)
+    return {'title': entity.get('title') or '--',
+            'user_rating': THUMB_RATING_NAMES.index(name) if name in THUMB_RATING_NAMES else 0}
+
+
+@measure_exec_time_decorator()
+def rate_thumb(videoid, rating, track_id_jaw):
+    """Rate a video on Netflix"""
+    LOG.debug('Thumb rating {} as {}', videoid.value, rating)
+    try:
+        _rate_thumb_graphql(videoid, rating, track_id_jaw)
+    except (APIError, HttpError401, req_exceptions.HTTPError) as exc:
+        LOG.warn('Thumb rating with the website call failed ({}), using the previous one',
+                 type(exc).__name__)
+        common.make_call(
+            'post_safe',
+            {'endpoint': 'set_thumb_rating',
+             'data': {
+                 'eventUuid': common.get_random_uuid(),
+                 'titleId': int(videoid.value),
+                 'trackId': track_id_jaw,
+                 'rating': rating,
+             }})
+    if rating == 3:
+        ui.show_notification(common.get_local_string(30754))
+    else:
+        ui.show_notification(common.get_local_string(30045).split('|')[rating])
+
+
+def _rate_thumb_graphql(videoid, rating, track_id_jaw):
+    """Rate a video the way the website does"""
+    variables = {'entityId': f'Video:{videoid.value}',
+                 'rating': THUMB_RATING_NAMES[rating]}
+    if track_id_jaw and str(track_id_jaw) != 'None':
+        variables['trackId'] = int(track_id_jaw)
+    response = common.make_call(
+        'post_graphql',
+        {'operation_name': 'SetEntityThumbRating',
+         'operation_id': GRAPHQL_OP_SET_THUMB_RATING,
+         'variables': variables,
+         'referer': f'https://www.netflix.com/title/{videoid.value}'})
+    entity = common.get_path_safe(['data', 'setEntityThumbRating', 'entity'], response, False, None)
+    if not entity:
+        LOG.debug('rate_thumb response: {}', response)
+        raise APIError('Unable to rate the video, an error occurred in the request.')
+    LOG.info('RATE THUMB: Netflix set the video {} as {}', videoid.value,
+             entity.get('thumbRating') or entity.get('thumbsRating') or THUMB_RATING_NAMES[rating])
+
+
+def update_remindme(operation, videoid, trackid):
+    """Call API to add / remove "Remind Me" to not available videos"""
+    if trackid == 'None':
+        raise ErrorMsg('Unable update remind me, trackid not found.')
+    try:
+        _update_remindme_graphql(operation, videoid, trackid)
+        return
+    except (APIError, HttpError401, req_exceptions.HTTPError) as exc:
+        LOG.warn('Remind me with the website call failed ({}), using the previous one',
+                 type(exc).__name__)
+    response = common.make_call(
+        'post_safe',
+        {'endpoint': 'playlistop',
+         'data': {
+             'lolomoId': 'unknown',
+             'operation': operation,
+             'videoId': int(videoid.value),
+             'trackId': int(trackid)
+         }})
+    LOG.debug('update_remindme response: {}', response)
+
+
+def _update_remindme_graphql(operation, videoid, trackid):
+    """Add or remove the reminder the way the website does"""
+    mutation = REMIND_ME_GRAPHQL_MUTATIONS.get(operation)
+    if not mutation:
+        raise APIError(f'Unsupported remind me operation: {operation}')
+    # The website asks for the title by its unified id, the plain number is not accepted
+    variables = {'entityId': f'Video:{videoid.value}'}
+    if trackid and str(trackid) != 'None':
+        variables['trackId'] = str(trackid)
+    response = common.make_call(
+        'post_graphql',
+        {'operation_name': mutation['operation_name'],
+         'operation_id': mutation['operation_id'],
+         'variables': variables,
+         'referer': f'https://www.netflix.com/title/{videoid.value}'})
+    entity = common.get_path_safe(['data', mutation['response_key']], response, False, None)
+    if not entity or entity.get('isInRemindMeList') != mutation['expected_state']:
+        LOG.debug('update_remindme response: {}', response)
+        raise APIError('Unable update remind me, an error occurred in the request.')
+    LOG.info('REMIND ME: the reminder of the title {} was {}',
+             videoid.value, 'added' if operation == 'add' else 'removed')
+    # 05/10/2022: The remove action by using this new callpath not works
+    # op = 'addToRemindMeList' if operation == 'add' else 'removeToRemindMeList'
+    # call_args = {
+    #     'callpaths': [['videos', int(videoid.value), op]],
+    #     'params': [str(trackid)],
+    #     'path': ['videos', int(videoid.value), 'inRemindMeList']
+    # }
+    # response = common.make_call('callpath_request', call_args)
+    # if response['videos'][videoid.value]['inRemindMeList']['value'] != (operation == 'add'):
+    #     LOG.debug('update_remindme response: {}', response)
+    #     raise Exception('Unable update remind me, an error occurred in the request.')
+
+
+@measure_exec_time_decorator()
+def update_my_list(videoid, operation, params):
+    """Call API to add / remove videos to my list"""
+    mutation = MY_LIST_GRAPHQL_MUTATIONS.get(operation)
+    if not mutation:
+        raise APIError(f'Unsupported my list operation: {operation}')
+
+    LOG.debug('My List: {} {}', operation, videoid)
+    trackid = params.get('trackid')
+    response = None
+    # The website names the title by its unified id (Video:123), the plain number
+    # the add-on sent before is kept as second try
+    for entity_id in (f'Video:{videoid.value}', str(videoid.value)):
+        variables = {'entityId': entity_id}
+        if trackid and trackid != 'None':
+            variables['trackId'] = str(trackid)
+        try:
+            response = common.make_call(
+                'post_graphql',
+                {'operation_name': mutation['operation_name'],
+                 'operation_id': mutation['operation_id'],
+                 'variables': variables,
+                 'referer': f'https://www.netflix.com/title/{videoid.value}'})
+        except (APIError, req_exceptions.HTTPError) as exc:
+            LOG.warn('My List: {} with the id {} failed ({})', operation, entity_id, exc)
+            response = None
+            continue
+        entity = (((response or {}).get('data') or {})
+                  .get(mutation['response_key']) or {}).get('entity') or {}
+        if entity.get('isInPlaylist') == mutation['expected_state']:
+            _update_mylist_cache(videoid, operation, params)
+            return
+    LOG.debug('update_my_list response: {}', response)
+    raise APIError('Unable update my list, an error occurred in the request.')
+
+
+def _update_mylist_cache(videoid, operation, params):
+    """Update the my list cache to speeding up page load"""
+    # Avoids making a new request to the server to request the entire list updated
+    perpetual_range_start = params.get('perpetual_range_start')
+    mylist_identifier = 'mylist'
+    if perpetual_range_start and perpetual_range_start != 'None':
+        mylist_identifier += f'_{perpetual_range_start}'
+    if operation == 'remove':
+        try:
+            video_list_sorted_data = G.CACHE.get(cache_utils.CACHE_MYLIST, mylist_identifier)
+            del video_list_sorted_data.videos[videoid.value]
+            G.CACHE.add(cache_utils.CACHE_MYLIST, mylist_identifier, video_list_sorted_data)
+        except CacheMiss:
+            pass
+        try:
+            my_list_videoids = G.CACHE.get(cache_utils.CACHE_MYLIST, 'my_list_items')
+            my_list_videoids.remove(videoid)
+            G.CACHE.add(cache_utils.CACHE_MYLIST, 'my_list_items', my_list_videoids)
+        except CacheMiss:
+            pass
+    else:
+        G.CACHE.delete(cache_utils.CACHE_MYLIST, mylist_identifier)
+        try:
+            my_list_videoids = G.CACHE.get(cache_utils.CACHE_MYLIST, 'my_list_items')
+            if videoid not in my_list_videoids:
+                my_list_videoids.append(videoid)
+            G.CACHE.add(cache_utils.CACHE_MYLIST, 'my_list_items', my_list_videoids)
+        except CacheMiss:
+            pass
+
+
+@measure_exec_time_decorator()
+def get_parental_control_data(guid, password):
+    """Get the parental control data"""
+    return common.make_call('parental_control_data', {'guid': guid, 'password': password},
+                            timeout=common.IPC_TIMEOUT_SECS_LOGIN)
+
+
+@measure_exec_time_decorator()
+def set_parental_control_data(data):
+    """Set the parental control data"""
+    common.make_call('set_parental_control_data', {'data': data})
+
+
+@measure_exec_time_decorator()
+def set_profile_lock(guid, pin):
+    """Set the PIN that locks a profile, Netflix asks to confirm the identity first"""
+    common.make_call('set_profile_lock', {'guid': guid, 'pin': str(pin)},
+                     timeout=common.IPC_TIMEOUT_SECS_LOGIN)
+
+
+@measure_exec_time_decorator()
+def remove_profile_lock(guid):
+    """Remove the PIN that locks a profile"""
+    common.make_call('set_profile_lock', {'guid': guid, 'pin': ''},
+                     timeout=common.IPC_TIMEOUT_SECS_LOGIN)
+
+
+@measure_exec_time_decorator()
+def verify_profile_lock(guid, pin):
+    """Send profile PIN to Netflix and verify it."""
+    try:
+        response = common.make_call(
+            'post_safe',
+            {'endpoint': 'profile_lock',
+             'data': {'pin': pin,
+                      'action': 'verify',
+                      'guid': guid}}
+        )
+        is_valid = response.get('success') is True
+        LOG.info('PROFILE PIN: Netflix {} the PIN of the profile {}',
+                 'accepted' if is_valid else 'refused', guid)
+        return is_valid
+    except HttpError401:  # Wrong PIN
+        LOG.info('PROFILE PIN: the PIN of the profile {} is wrong', guid)
+        return False
+    except Exception as exc:  # pylint: disable=broad-except
+        LOG.error('PROFILE PIN: the check of the profile {} failed ({})', guid, exc)
+        raise
+
+
+# The three groups of language genres the "Browse by language" page of the website asks
+ORIGINAL_AUDIO_LANGUAGES_GENRE = 81555714
+SUBTITLE_LANGUAGES_GENRE = 81586477
+DUBBING_LANGUAGES_GENRE = 81586478
+
+
+def _get_languages_of_genre(genre_id):
+    """Get the languages listed as sub-genres of one of the language genres"""
+    call_args = {
+        'paths': [['genres', genre_id, 'subgenres', {'from': 0, 'to': 50},
+                   ['id', 'name', 'languageCode']]]
+    }
+    response = common.make_call('path_request', call_args)
+    lang_list = {}
+    data_list = response.get('genres', {}).get(str(genre_id), {}).get('subgenres', {})
+    for lang_dict in data_list.values():
+        lang_id = lang_dict['id'].get('value')
+        if lang_id is None:  # The list is padded to the requested length, the rest is empty
+            continue
+        lang_list[lang_id] = lang_dict['name']['value']
+    return lang_list
+
+
+def get_available_audio_languages():
+    """Get the list of available original audio languages of videos"""
+    return _get_languages_of_genre(ORIGINAL_AUDIO_LANGUAGES_GENRE)
+
+
+def get_available_subtitles_languages():
+    """Get the list of available subtitles languages of videos"""
+    return _get_languages_of_genre(SUBTITLE_LANGUAGES_GENRE)
+
+
+def get_available_dubbed_languages():
+    """Get the list of available dubbing languages of videos"""
+    return _get_languages_of_genre(DUBBING_LANGUAGES_GENRE)
+
+
+def get_genre_title(genre_id):
+    """
+    Get the title of a genre list of given ID
+    :return None if the ID not exists
+    """
+    # The website names a genre page with its displayString (GraphQL GetBrowsePage), the
+    # path request of the old API is the backup
+    try:
+        response = common.make_call(
+            'post_graphql',
+            {'operation_name': 'GetBrowsePage',
+             'operation_id': graphql_params.OP_GET_BROWSE_PAGE,
+             'variables': graphql_params.browse_page_variables(graphql_params.genre_category_id(genre_id), 1),
+             'referer': f'https://www.netflix.com/browse/genre/{genre_id}'})
+        title = common.get_path_safe(['data', 'page', 'displayString'], response, False, None)
+        if title:
+            return title
+        LOG.warn('GENRE TITLE: GetBrowsePage gave no name for the genre {}, asking the previous way', genre_id)
+    except Exception as exc:  # pylint: disable=broad-except
+        LOG.warn('GENRE TITLE: GetBrowsePage failed for the genre {} ({}), asking the previous way',
+                 genre_id, type(exc).__name__)
+    call_args = {
+        'paths': [['genres', int(genre_id), ['name']]]
+    }
+    response = common.make_call('path_request', call_args)
+    return response['genres'].get(genre_id, {}).get('name', {}).get('value')
+
+
+def remove_watched_status(videoid):
+    """Request to delete the watched status of a video (delete also the item from "continue watching" list)"""
+    try:
+        _remove_watched_status_graphql(videoid)
+        return
+    except (APIError, HttpError401, req_exceptions.HTTPError) as exc:
+        LOG.warn('Remove watched status with the website call failed ({}), using the previous one',
+                 type(exc).__name__)
+    call_args = {
+        'callpaths': [['removeVideosFromContinueWatching', [int(videoid.value)]]]
+    }
+    response = common.make_call('callpath_request', call_args)
+    if not response['removeVideosFromContinueWatching'][videoid.value]['value'].get('success'):
+        LOG.debug('remove_watched_status response: {}', response)
+        raise APIError('Unable to remove watched status, an error occurred in the request.')
+    # Old API way
+    # try:
+    #     data = common.make_call(
+    #         'post_safe',
+    #         {'endpoint': 'viewing_activity',
+    #          'data': {'movieID': videoid.value,
+    #                   'seriesAll': videoid.mediatype == common.VideoId.SHOW,
+    #                   'guid': G.LOCAL_DB.get_active_profile_guid()}}
+    #     )
+    #     return data.get('status', False)
+    # except Exception as exc:  # pylint: disable=broad-except
+    #     LOG.error('remove_watched_status raised this error: {}', exc)
+    #     return False
+
+
+def _remove_watched_status_graphql(videoid):
+    """Remove the item from "continue watching" the way the website does
+
+    The website card calls RemoveFromContinueEngaging (the newer one, the row holds games as well),
+    RemoveFromContinueWatching is the backup"""
+    try:
+        response = common.make_call(
+            'post_graphql',
+            {'operation_name': 'RemoveFromContinueEngaging',
+             'operation_id': graphql_params.OP_REMOVE_FROM_CONTINUE_ENGAGING,
+             'variables': {'input': {'unifiedEntityId': f'Video:{videoid.value}', 'trackId': 0}},
+             'referer': f'https://www.netflix.com/title/{videoid.value}'})
+        if common.get_path_safe(['data', 'removeFromContinueEngaging', 'success'], response, False, False):
+            LOG.info('CONTINUE WATCHING: the title {} was removed (RemoveFromContinueEngaging)', videoid.value)
+            return
+        LOG.warn('RemoveFromContinueEngaging not confirmed ({}), trying RemoveFromContinueWatching',
+                 common.get_path_safe(['data', 'removeFromContinueEngaging', 'errors'], response, False, None)
+                 or response.get('errors'))
+    except (APIError, HttpError401, req_exceptions.HTTPError) as exc:
+        LOG.warn('RemoveFromContinueEngaging failed ({}), trying RemoveFromContinueWatching', type(exc).__name__)
+    _remove_from_continue_watching_graphql(videoid)
+
+
+def hide_title_viewing(videoid):
+    """Hide a title from the viewing history of the profile"""
+    return common.make_call('hide_title_viewing', videoid.value)
+
+
+def hide_all_viewings():
+    """Hide all the viewing history of the profile"""
+    return common.make_call('hide_all_viewings')
+
+
+def get_rolling_reminder_state(videoid):
+    return common.make_call('get_rolling_reminder_state', videoid.value)
+
+
+def set_rolling_reminder(videoid, add):
+    return common.make_call('set_rolling_reminder', {'video_id': videoid.value, 'add': add})
+
+
+def _remove_from_continue_watching_graphql(videoid):
+    # The website asks for the title by its unified id, the plain number is not accepted
+    response = common.make_call(
+        'post_graphql',
+        {'operation_name': 'RemoveFromContinueWatching',
+         'operation_id': GRAPHQL_OP_REMOVE_CONTINUE_WATCHING,
+         'variables': {'unifiedEntityId': f'Video:{videoid.value}'},
+         'referer': f'https://www.netflix.com/title/{videoid.value}'})
+    if not common.get_path_safe(['data', 'removeFromContinueWatching', 'success'], response,
+                                False, False):
+        LOG.debug('remove_watched_status response: {}', response)
+        raise APIError('Unable to remove watched status, an error occurred in the request.')
+    LOG.info('CONTINUE WATCHING: the title {} was removed', videoid.value)
+
+
+def get_metadata(videoid, refresh=False):
+    return common.make_call('get_metadata', {'videoid': videoid,
+                                             'refresh': refresh})
+
+
+def get_mylist_videoids_profile_switch():
+    return common.make_call('get_mylist_videoids_profile_switch')

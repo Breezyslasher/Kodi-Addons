@@ -8,7 +8,7 @@ Stubs the xbmc* modules, then walks what a user would: the root menu, a
 section, a row, a show's seasons and episodes, search, and play -- checking
 each step returns entries and that play resolves to a stream that answers
 #EXTM3U (or a video file). Needs network access to fawesome.tv, so it runs in
-the fawesome-recon workflow (and the endpoint check), not the dev container.
+the endpoint checks (tools/check_endpoints.py), not the dev container.
 Exits non-zero on the first broken step.
 """
 
@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import types
 import urllib.parse
 
@@ -49,6 +50,12 @@ class Actor(object):
 xbmc.Actor = Actor
 
 
+# The add-on's own strings (some carry %s), as Kodi would give them.
+STRINGS = {int(m.group(1)): m.group(2) for m in re.finditer(
+    r'msgctxt "#(\d+)"\s*msgid "((?:[^"\\]|\\.)*)"',
+    open(os.path.join(ADDON, "resources", "language", "resource.language.en_gb", "strings.po"), encoding="utf-8").read())}
+
+
 class Addon(object):
     def __init__(self, *a):
         pass
@@ -63,7 +70,7 @@ class Addon(object):
         SETTINGS[key] = value
 
     def getLocalizedString(self, sid):
-        return "#%d" % sid
+        return STRINGS.get(sid, "#%d" % sid)
 
 
 _mod("xbmcaddon").Addon = Addon
@@ -141,7 +148,8 @@ xbmcplugin = _mod("xbmcplugin")
 xbmcplugin.addDirectoryItem = lambda h, url, li, folder=False: RESULT["items"].append((url, li, folder))
 xbmcplugin.setContent = lambda h, c: RESULT.__setitem__("content", c)
 xbmcplugin.endOfDirectory = lambda h, succeeded=True, cacheToDisc=True: RESULT.__setitem__("ok", succeeded)
-xbmcplugin.setResolvedUrl = lambda h, ok, li: RESULT.update(resolved=ok, li=li)
+xbmcplugin.setResolvedUrl = lambda h, ok, li: RESULT.update(resolved=ok, li=li,
+    next_at_resolve="fawesome.next" in PROPS)
 
 sys.path.insert(0, ADDON)
 import default  # noqa: E402
@@ -198,7 +206,13 @@ def check_play(name, url):
         # language first; each a real WEBVTT. Audio track labelled too.
         sub_langs = [os.path.splitext(os.path.basename(p))[0] for p in li.subs]
         for p in li.subs:
-            if not (os.path.isfile(p) and open(p, encoding="utf-8").read(16).lstrip().startswith("WEBVTT")):
+            # UTF-8 as served: an accent read as Latin-1 and saved again turns
+            # into 'Ã' followed by another character.
+            try:
+                text = open(p, "rb").read().decode("utf-8") if os.path.isfile(p) else ""
+            except UnicodeDecodeError:
+                text = ""
+            if not text.lstrip("\ufeff").lstrip().startswith("WEBVTT") or re.search("Ã[\x80-\xbf©¨ª«¡³º±§]", text):
                 ok = False
         if "en" in sub_langs and sub_langs[0] != "en":
             ok = False
@@ -266,8 +280,11 @@ if looney:
     if e1 and e2:
         run(q(e1[0]))
         hand = json.loads(PROPS.get("fawesome.playing") or "{}")
+        hand["next"] = json.loads(PROPS.get("fawesome.next") or "{}").get("next")
         want = re.search(r"nid=(\d+)", e2[0]).group(1)
-        ok = str(hand.get("next")) == want and "intro" in (hand.get("marks") or {})
+        # looked up after setResolvedUrl, so it never delays the start
+        ok = (str(hand.get("next")) == want and "intro" in (hand.get("marks") or {})
+              and not RESULT.get("next_at_resolve"))
         print("%s  hand-off S01E01                next=%s (want %s) marks=%s" % (
             "OK  " if ok else "FAIL", hand.get("next"), want, hand.get("marks")))
         if not ok:
@@ -308,6 +325,88 @@ if tz:
 else:
     print("NOTE  Tarzan not found; season-boundary check skipped")
 
+# Live TV: the app's line-up, a channel that plays, and IPTV Manager's two
+# documents over a real local socket (as IPTV Manager would read them).
+import socket  # noqa: E402
+import threading  # noqa: E402
+from lib import iptv  # noqa: E402
+
+genres = step("Live TV genres", run("action=live"))
+allch = step("Live TV all channels", run("action=live&genre=all"))
+if len(allch) < 50:
+    print("FAIL  Live TV lists only %d channels" % len(allch))
+    failures.append("live lineup size")
+played = 0
+for u, li, _ in allch[:12]:
+    if played >= 3:
+        break
+    res = run(q(u))
+    lli = res.get("li")
+    ok = bool(res.get("resolved")) and lli is not None and lli.path.startswith("http")
+    head = b""
+    if ok:
+        import requests
+        r = requests.get(lli.path.split("|", 1)[0], timeout=20, headers={"User-Agent": "okhttp/4.9.2"})
+        head = r.content[:7]
+        ok = r.status_code == 200 and head.startswith(b"#EXTM3U") and b"#EXT-X-KEY" not in r.content
+    print("%s  live play %-24s %s %s" % ("OK  " if ok else "FAIL", li.label[:24], head,
+                                         lli.path[:70] if lli is not None else "not resolved"))
+    if not ok:
+        failures.append("live play " + li.label[:20])
+    played += 1
+
+
+def iptv_call(route, live):
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port, got = srv.getsockname()[1], []
+
+    def serve():
+        conn, _ = srv.accept()
+        buf = b""
+        while True:
+            chunk = conn.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+        got.append(buf)
+        conn.close()
+
+    t = threading.Thread(target=serve)
+    t.start()
+    handled = iptv.handle("plugin://plugin.video.fawesome" + route, str(port), live, log=lambda m: LOG.append(m))
+    t.join(120)
+    srv.close()
+    return handled, json.loads(got[0].decode("utf-8")) if got else {}
+
+
+live = default.get_live()
+handled, doc = iptv_call("/iptv/channels", live)
+streams = doc.get("streams") or []
+ok = handled and len(streams) == len(allch) and all(x.get("stream", "").startswith("plugin://") for x in streams)
+print("%s  IPTV channels                 %d streams, e.g. %s" % ("OK  " if ok else "FAIL", len(streams),
+                                                             streams[0] if streams else None))
+if not ok:
+    failures.append("iptv channels")
+# The full guide is one request per channel; check it on a slice.
+import types as _types  # noqa: E402
+few = _types.SimpleNamespace(lineup=lambda: live.lineup()[:6], guide=live.guide)
+handled, doc = iptv_call("/iptv/epg", few)
+guide = doc.get("epg") or {}
+n = sum(len(v) for v in guide.values())
+now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+on_now = sum(1 for v in guide.values() if any(p["start"] <= now < p["stop"] for p in v))
+ok = handled and len(guide) == 6 and n > 0 and on_now >= 3
+first = next((v[0] for v in guide.values() if v), None)
+print("%s  IPTV EPG (6 channels)         %d programmes, %d channels on now, e.g. %s" % (
+    "OK  " if ok else "FAIL", n, on_now, json.dumps(first)[:160]))
+if not ok:
+    failures.append("iptv epg")
+if iptv.handle("plugin://plugin.video.fawesome/", "1", live):
+    print("FAIL  IPTV handler claimed the root route")
+    failures.append("iptv route")
+
 found = step("search 'love'", run("action=search&q=love"))
 page2 = [u for u, li, f in found if "page=" in u]
 if page2:
@@ -336,6 +435,66 @@ if nid:
 else:
     print("FAIL  no node id from search to test My List")
     failures.append("mylist nid")
+
+# Popular (root), More like this (context menu), and the website's overlays.
+pop = [u for u, li, f in root if li.label == STRINGS[32157]]
+if pop:
+    step("Popular", run(q(pop[0])))
+else:
+    print("FAIL  Popular missing from root")
+    failures.append("popular")
+menu = []
+for u, li, f in found:
+    if not f:
+        menu = [label for label, _ in getattr(li, "context", [])]
+        break
+if STRINGS[32156] in menu:
+    print("OK    context menu                  %s" % menu)
+else:
+    print("FAIL  context menu has no More like this: %s" % menu)
+    failures.append("context menu")
+if nid:
+    step("More like this (nid %s)" % nid, run("action=similar&nid=%s" % nid))
+
+# Coming soon / leaving soon / trailer / Widevine, on titles shaped like the
+# live ones (iFood.tv and Fawesome carry them; this site may not today).
+soon = default.video_item({"title": "Soon", "node_id": "1", "video_url": "comingsoon-2026-12-01"})
+leaving = default.video_item({"title": "Going", "node_id": "2", "video_hls_url": "https://x/a.m3u8", "leaving_soon": True})
+ok = "COMING" in soon.label and "LEAVING SOON" in leaving.label
+print("%s  overlays                      %r / %r" % ("OK  " if ok else "FAIL", soon.label, leaving.label))
+if not ok:
+    failures.append("overlays")
+real = default.get_api().detail(nid) if nid else {}
+orig_detail = default.FawesomeApi.detail
+try:
+    default.FawesomeApi.detail = lambda self, n: dict(real, video_hls_url="", video_url="comingsoon-2026-12-01")
+    res = run("action=play&nid=%s" % nid)
+    ok = res.get("resolved") is False and any("Coming" in line for line in LOG[-3:])
+    print("%s  play a coming-soon title      resolved=%s, said %s" % ("OK  " if ok else "FAIL", res.get("resolved"), LOG[-1][:80]))
+    if not ok:
+        failures.append("coming soon")
+    default.FawesomeApi.detail = lambda self, n: dict(real, video_hls_url="", video_url="https://example.invalid/a.mpd",
+                                                video_format="mpd", drm="1")
+    res = run("action=play&nid=%s" % nid)
+    key = (res.get("li").props.get("inputstream.adaptive.license_key") if res.get("li") else "") or ""
+    ok = res.get("resolved") and key.startswith(default.LICENSE_URL) and "CustomData=" in key and \
+        len(key.split("CustomData=", 1)[1].split("&", 1)[0]) > 40
+    print("%s  Widevine set-up               resolved=%s, licence %s, CustomData from drm.php: %s" % (
+        "OK  " if ok else "FAIL", res.get("resolved"), key.split("|", 1)[0], "CustomData=" in key))
+    if not ok:
+        failures.append("widevine")
+    default.FawesomeApi.detail = lambda self, n: dict(real, trailer_url="https://d8mvsutu6vcns.cloudfront.net/files/a8wn4hw/vi/09/75/10863056/s10863056.m3u8",
+        trailer_format="hls")
+    res = run("action=trailer&nid=%s" % nid)
+    ok = res.get("resolved") and res["li"].path.endswith(".m3u8")
+    print("%s  trailer                       resolved=%s %s" % ("OK  " if ok else "FAIL", res.get("resolved"),
+                                                                  res["li"].path[-40:] if res.get("li") else ""))
+    if ok:
+        check_play("  trailer stream answers", "plugin://x/?action=trailer&nid=%s" % nid)
+    if not ok:
+        failures.append("trailer")
+finally:
+    default.FawesomeApi.detail = orig_detail
 
 print("\nlog tail:")
 for line in LOG[-12:]:

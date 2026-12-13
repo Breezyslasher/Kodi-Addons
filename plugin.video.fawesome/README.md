@@ -13,6 +13,15 @@ shows in Kodi. There is no account or sign-up: Fawesome has none.
   subtitles where Fawesome has them
 - Posters, fanart, plot, year, runtime, genres, cast and director
 
+## Live TV
+
+**Live TV** on the home screen lists Fawesome's free live channels (about
+190, the line-up its TV apps show), by genre; playing one shows what is on
+now. With [IPTV Manager](https://github.com/add-ons/service.iptv.manager)
+and PVR IPTV Simple Client installed, the channels and a two-day guide also
+appear in Kodi's own TV guide (setting *Live TV*, on by default). The guide
+is one request per channel, so its first refresh takes a little while.
+
 ## Skip intro and Next episode
 
 Skip intro while a title's intro plays, and at the credits of an episode a
@@ -27,7 +36,6 @@ installing or updating** so the background service starts.
 
 - **Ads:** Fawesome's web player requests ads separately from the video
   (client-side VMAP). This add-on plays the programme stream only.
-- **FAST linear channels** from Fawesome's TV apps are not included.
 - **Region:** Fawesome is US-centric; outside the US the catalogue may differ.
 
 ## How it works
@@ -38,8 +46,9 @@ makes; see [docs/recon.md](docs/recon.md). A daily check on GitHub (`Fawesome` i
 when one changes.
 
 Development: the cloud dev container cannot reach fawesome.tv, so
-`.github/workflows/fawesome-recon.yml` runs the recon scripts and
-`tools/smoke_test.py` on GitHub's runners and commits the results to
-`docs/recon/`.
+`.github/workflows/fawesome-recon.yml` runs the recon scripts on GitHub's
+runners, and the endpoint checks (`.github/workflows/endpoint-checks.yml`, via
+`tools/check_endpoints.py`) run the spec, `tools/smoke_test.py` and the
+offline Skip Buttons service test on every change and daily.
 
 Not affiliated with or endorsed by Future Today Inc.

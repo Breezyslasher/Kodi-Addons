@@ -210,11 +210,11 @@
       "note": "The website's own route for images; for comparison with the direct URL."
     },
     {
-      "id": "movie_cast",
+      "id": "title_cast",
       "url": "https://playdata.starz.com/metadata-service/play/partner/Web/v8/content",
       "params": {
         "lang": "en-US",
-        "contentIds": "45206",
+        "contentIds": "21220",
         "includes": "contentId,contentType,title,actors,directors,credits"
       },
       "expect": {
@@ -222,7 +222,7 @@
           "playContentArray.playContents[0].actors[0].fullName"
         ]
       },
-      "note": "Movie/series cast in lists depends on includes=actors,directors."
+      "note": "Cast in lists depends on includes=actors,directors. Uses Power (21220, a STARZ original that stays in the catalogue); the movie first used here (45206) left Starz and answered an empty list."
     },
     {
       "id": "artist",

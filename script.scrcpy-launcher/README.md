@@ -135,6 +135,7 @@ Default modifier key is Left Alt. Can be changed in Settings → Controls.
 ### Device
 - **Stay Awake** - Keep device awake while streaming
 - **Turn Screen Off** - Turn off device screen while streaming
+- **Auto-start** - Start scrcpy when a USB device is plugged in (LibreELEC; off by default)
 
 ### Controls
 - **Quit Key Modifier** - Key modifier for shortcuts (LAlt, LSuper, RAlt, RSuper)
@@ -165,8 +166,13 @@ cat /storage/.kodi/temp/scrcpy.log
 
 ## Supported Architectures
 
-- x86_64 (Intel/AMD 64-bit)
-- aarch64 (ARM 64-bit)
+- x86_64 (Intel/AMD 64-bit) - bundled scrcpy 4.0 (self-contained)
+- aarch64 (ARM 64-bit) - bundled scrcpy **1.25** (no official arm64 build).
+  The add-on detects the client version and only passes flags it
+  supports, so there is no audio, codec choice is H.264 only, and
+  Virtual Desktop (`--new-display`, 3.0+) is unavailable. The arm64
+  binary also needs the system's FFmpeg 6 (`libavformat.so.60` etc.)
+  and `libusb-1.0.so.0`, which are not bundled.
 
 ## Credits
 

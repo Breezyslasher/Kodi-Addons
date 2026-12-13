@@ -11,6 +11,8 @@ import xbmcaddon
 import xbmcgui
 import xbmc
 
+import scrcpy_common as common
+
 ADDON = xbmcaddon.Addon(id='script.scrcpy-launcher')
 ADDON_PATH = ADDON.getAddonInfo('path')
 ADDON_NAME = ADDON.getAddonInfo('name')
@@ -24,8 +26,14 @@ else:
 
 ADB_PATH = os.path.join(BIN_PATH, 'adb')
 SCRCPY_PATH = os.path.join(BIN_PATH, 'scrcpy')
+SCRCPY_SERVER = os.path.join(BIN_PATH, 'scrcpy-server')
 
 IS_LIBREELEC = os.path.exists('/storage/.kodi')
+
+# Serial of the device auto-start last launched for. Persisted because
+# Kodi (and this service) restarts after scrcpy exits; without it the
+# still-plugged-in phone would be "new" again and relaunch immediately.
+LAST_DEVICE_FILE = '/storage/.kodi/temp/scrcpy_autostart_device'
 
 # Track state
 last_device = None
@@ -55,51 +63,46 @@ def get_render():
     return {0: '', 1: 'opengles2', 2: 'opengl', 3: 'software'}.get(r, 'opengles2')
 
 
-def get_extra_args():
-    args = []
-    
-    fps = get_setting('fps', 'int')
-    if fps > 0:
-        args.append(f'--max-fps {fps}')
-    
-    size = get_setting('size', 'int')
-    if size > 0:
-        args.append(f'--max-size {size}')
-    
-    bitrate = get_setting('bitrate')
-    if bitrate:
-        args.append(f'--video-bit-rate {bitrate}')
-    
-    vc = get_setting('video_codec', 'int')
-    codecs = {0: 'h264', 1: 'h265', 2: 'av1'}
-    if vc in codecs:
-        args.append(f'--video-codec {codecs[vc]}')
-    
-    crop = get_setting('crop')
-    if crop:
-        args.append(f'--crop {crop}')
-    
-    if get_setting('fullscreen', 'bool'):
-        args.append('--fullscreen')
-    
-    if get_setting('audio_enabled', 'bool'):
-        ac = get_setting('audio_codec', 'int')
-        acodecs = {0: 'opus', 1: 'aac', 2: 'flac', 3: 'raw'}
-        args.append(f'--audio-codec {acodecs.get(ac, "opus")}')
-    else:
-        args.append('--no-audio')
-    
-    if get_setting('stay_awake', 'bool'):
-        args.append('--stay-awake')
-    
-    if get_setting('turn_screen_off', 'bool'):
-        args.append('--turn-screen-off')
-    
-    extra = get_setting('extra_args')
-    if extra:
-        args.append(extra)
-    
-    return ' '.join(args)
+def read_option_settings():
+    return {
+        'fps': get_setting('fps', 'int'),
+        'size': get_setting('size', 'int'),
+        'bitrate': get_setting('bitrate'),
+        'video_codec': get_setting('video_codec', 'int'),
+        'crop': get_setting('crop'),
+        'fullscreen': get_setting('fullscreen', 'bool'),
+        'audio_enabled': get_setting('audio_enabled', 'bool'),
+        'audio_codec': get_setting('audio_codec', 'int'),
+        'stay_awake': get_setting('stay_awake', 'bool'),
+        'turn_screen_off': get_setting('turn_screen_off', 'bool'),
+        'shortcut_mod': get_setting('shortcut_mod', 'int'),
+        'extra_args': get_setting('extra_args'),
+    }
+
+
+def build_env():
+    env = os.environ.copy()
+    env['PATH'] = f"{BIN_PATH}:{env.get('PATH', '')}"
+    env['LD_LIBRARY_PATH'] = BIN_PATH
+    env['SCRCPY_SERVER_PATH'] = SCRCPY_SERVER
+    env['ADB'] = ADB_PATH
+    return env
+
+
+def start_adb_server():
+    """Start the adb server; returns True only if adb reports success."""
+    try:
+        res = subprocess.run([ADB_PATH, 'start-server'], env=build_env(),
+                             capture_output=True, text=True, timeout=10)
+    except Exception as e:
+        log(f"Failed to start ADB server: {e}")
+        return False
+    if res.returncode != 0:
+        log(f"Failed to start ADB server (exit {res.returncode}): "
+            f"{(res.stderr or res.stdout or '').strip()}")
+        return False
+    log("ADB server started")
+    return True
 
 
 def get_usb_device():
@@ -107,6 +110,7 @@ def get_usb_device():
     try:
         result = subprocess.run(
             [ADB_PATH, 'devices'],
+            env=build_env(),
             capture_output=True,
             text=True,
             timeout=5
@@ -120,74 +124,77 @@ def get_usb_device():
                     # Only return USB devices (no IP:port format)
                     if ':' not in device_id:
                         return device_id
+        else:
+            log(f"adb devices failed (exit {result.returncode}): {result.stderr.strip()}")
     except Exception as e:
         log(f"Error checking devices: {e}")
     
     return None
 
 
-def launch_scrcpy():
+def load_last_device():
+    try:
+        with open(LAST_DEVICE_FILE) as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
+def save_last_device(device):
+    try:
+        if device:
+            with open(LAST_DEVICE_FILE, 'w') as f:
+                f.write(device)
+        elif os.path.exists(LAST_DEVICE_FILE):
+            os.remove(LAST_DEVICE_FILE)
+    except OSError as e:
+        log(f"Could not update {LAST_DEVICE_FILE}: {e}")
+
+
+def launch_scrcpy(device):
     """Launch scrcpy for USB device"""
     global scrcpy_running
     
     log("=== Auto-launching scrcpy ===")
     
-    os.chmod(ADB_PATH, 0o755)
-    os.chmod(SCRCPY_PATH, 0o755)
+    common.ensure_executable(ADB_PATH, log)
+    common.ensure_executable(SCRCPY_PATH, log)
     
-    render = get_render()
-    extra = get_extra_args()
-    
-    scrcpy_cmd = SCRCPY_PATH
-    if render:
-        scrcpy_cmd += f" --render-driver {render}"
-    scrcpy_cmd += " -d"
-    if extra:
-        scrcpy_cmd += f" {extra}"
-    
-    log(f"scrcpy cmd: {scrcpy_cmd}")
-    
-    if IS_LIBREELEC:
-        launcher = "/storage/.kodi/temp/scrcpy_launch.sh"
-        
-        script = f'''#!/bin/sh
-LOG="/storage/.kodi/temp/scrcpy.log"
-echo "=== AUTO START ===" > $LOG
-date >> $LOG
-
-echo "Stopping Kodi..." >> $LOG
-systemctl stop kodi
-sleep 3
-
-echo "ADB kill-server..." >> $LOG
-{ADB_PATH} kill-server >> $LOG 2>&1
-sleep 1
-
-echo "ADB start-server..." >> $LOG
-{ADB_PATH} start-server >> $LOG 2>&1
-sleep 2
-
-echo "Running scrcpy: {scrcpy_cmd}" >> $LOG
-{scrcpy_cmd} >> $LOG 2>&1
-echo "scrcpy exit: $?" >> $LOG
-
-echo "Starting Kodi..." >> $LOG
-systemctl start kodi
-echo "=== END ===" >> $LOG
-'''
-        
-        with open(launcher, 'w') as f:
-            f.write(script)
-        os.chmod(launcher, 0o755)
-        
-        xbmcgui.Dialog().notification(ADDON_NAME, "Phone connected! Starting scrcpy...", time=2000)
-        time.sleep(1)
-        
-        scrcpy_running = True
-        os.system(f'systemd-run /bin/sh {launcher}')
-    else:
+    if not IS_LIBREELEC:
         # Desktop - just notify, don't auto-launch (would block Kodi)
         xbmcgui.Dialog().notification(ADDON_NAME, "Phone connected! Use addon to stream.", time=3000)
+        return
+
+    caps = common.Caps(common.detect_version(
+        SCRCPY_PATH,
+        run=lambda cmd: subprocess.run(cmd, env=build_env(),
+                                       capture_output=True, timeout=10)))
+    log(f"scrcpy client version: {caps.label}")
+
+    cmd = [SCRCPY_PATH]
+    render = get_render()
+    if render:
+        cmd.append(f'--render-driver={render}')
+    cmd.extend(['-s', device])
+    cmd.extend(common.build_option_args(read_option_settings(), caps, log))
+    
+    log(f"scrcpy cmd: {cmd}")
+    
+    launcher = "/storage/.kodi/temp/scrcpy_launch.sh"
+    script = common.build_launch_script(
+        BIN_PATH, ADB_PATH, SCRCPY_SERVER, cmd,
+        log_path="/storage/.kodi/temp/scrcpy.log",
+        title='AUTO START')
+    with open(launcher, 'w') as f:
+        f.write(script)
+    common.ensure_executable(launcher, log)
+    
+    xbmcgui.Dialog().notification(ADDON_NAME, "Phone connected! Starting scrcpy...", time=2000)
+    time.sleep(1)
+    
+    scrcpy_running = True
+    save_last_device(device)
+    subprocess.Popen(['systemd-run', '/bin/sh', launcher])
 
 
 class ScrcpyMonitor(xbmc.Monitor):
@@ -199,30 +206,30 @@ class ScrcpyMonitor(xbmc.Monitor):
     def run(self):
         global last_device, scrcpy_running
         
-        # Make ADB executable
-        if os.path.exists(ADB_PATH):
-            os.chmod(ADB_PATH, 0o755)
-        
-        # Start ADB server once
-        try:
-            subprocess.run([ADB_PATH, 'start-server'], capture_output=True, timeout=10)
-            log("ADB server started")
-        except Exception as e:
-            log(f"Failed to start ADB server: {e}")
-        
-        # Wait a bit before starting monitoring
-        time.sleep(5)
+        if IS_LIBREELEC:
+            last_device = load_last_device()
+        adb_started = False
         
         while not self.abortRequested():
-            # Check if auto-start is enabled
+            # Only touch adb when auto-start is enabled
             if get_setting('auto_start', 'bool'):
+                if not adb_started:
+                    common.ensure_executable(ADB_PATH, log)
+                    adb_started = start_adb_server()
+                    if not adb_started:
+                        if self.waitForAbort(30):
+                            break
+                        continue
+                
                 device = get_usb_device()
                 
                 if device and device != last_device and not scrcpy_running:
                     log(f"New device detected: {device}")
                     last_device = device
-                    launch_scrcpy()
+                    launch_scrcpy(device)
                 elif not device:
+                    if last_device:
+                        save_last_device(None)
                     last_device = None
                     scrcpy_running = False
             

@@ -55,7 +55,7 @@ msgstr ""
 
 # --- Messages ---
 msgctxt "#32110"
-msgid "This title is only available with DRM, which is not supported yet"
+msgid "This title could not be played"
 msgstr ""
 
 msgctxt "#32111"
@@ -93,4 +93,40 @@ msgstr ""
 
 msgctxt "#32125"
 msgid "My List is empty"
+msgstr ""
+
+msgctxt "#32130"
+msgid "COMING SOON"
+msgstr ""
+
+msgctxt "#32131"
+msgid "COMING %s"
+msgstr ""
+
+msgctxt "#32132"
+msgid "LEAVING SOON"
+msgstr ""
+
+msgctxt "#32133"
+msgid "NEW"
+msgstr ""
+
+msgctxt "#32134"
+msgid "Coming %s. Not available to watch yet."
+msgstr ""
+
+msgctxt "#32135"
+msgid "Play trailer"
+msgstr ""
+
+msgctxt "#32136"
+msgid "More like this"
+msgstr ""
+
+msgctxt "#32137"
+msgid "Popular"
+msgstr ""
+
+msgctxt "#32138"
+msgid "No similar titles found"
 msgstr ""

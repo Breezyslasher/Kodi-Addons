@@ -20,7 +20,7 @@ import typing
 import collections
 
 # --- AKL packages ---
-from akl import report, api
+from akl import report, api, settings
 from akl.utils import kodi, io
 
 from akl.scanners import RomScannerStrategy, ROMCandidateABC
@@ -89,6 +89,10 @@ class HeroicScanner(RomScannerStrategy):
         path = self.scanner_settings.get('heroic_path')
         if path and path != 'AUTO':
             return path
+        # Auto mode: honour the add-on wide override setting before detecting.
+        override = settings.getSetting('heroic_config_dir').strip()
+        if override:
+            return override
         return heroic.detect_config_dir()
 
     def installed_only(self) -> bool:

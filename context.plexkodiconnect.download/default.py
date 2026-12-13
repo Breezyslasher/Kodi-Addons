@@ -17,13 +17,22 @@ else:
     addonFolder = xbmc.translatePath('special://home/addons/' + addonID).decode('utf-8')
 
 
+# Timeout (seconds) for all network requests to the Plex server
+URL_TIMEOUT = 30
+
+
+def redact_token(text):
+    """Hide the Plex token in URLs so it never ends up in the Kodi log"""
+    return re.sub(r'(X-Plex-Token=)[^&\s\'"]+', r'\1***', text)
+
+
 def LOG(msg, level=xbmc.LOGINFO):
     """Log message to Kodi log"""
     if sys.version_info.major == 3:
-        log_message = '{0}: {1}'.format(addonID, msg)
+        log_message = redact_token('{0}: {1}'.format(addonID, msg))
         xbmc.log(log_message, level)
     else:
-        log_message = u'{0}: {1}'.format(addonID, msg)
+        log_message = redact_token(u'{0}: {1}'.format(addonID, msg))
         xbmc.log(log_message.encode("utf-8"), level)
 
 
@@ -32,10 +41,8 @@ def show_system_notification(title, message, icon=None, display_time=5000):
     if icon is None:
         icon = os.path.join(addonFolder, "icon.png")
     
-    # Use Kodi's built-in notification system for system notifications
-    xbmc.executebuiltin('Notification({0},{1},{2},{3})'.format(
-        title, message, display_time, icon
-    ))
+    # Use Dialog().notification - the Notification() builtin splits on commas
+    xbmcgui.Dialog().notification(title, message, icon, display_time)
 
 
 def show_persistent_notification(title, message, icon=None):
@@ -44,9 +51,7 @@ def show_persistent_notification(title, message, icon=None):
         icon = os.path.join(addonFolder, "icon.png")
     
     # Use very long display time (30 seconds) to keep notification visible
-    xbmc.executebuiltin('Notification({0},{1},{2},{3})'.format(
-        title, message, 30000, icon
-    ))
+    xbmcgui.Dialog().notification(title, message, icon, 30000)
 
 
 def getDownloadPath():
@@ -83,14 +88,14 @@ def get_plex_metadata(plex_id):
                     protocol, plex_server, plex_port, plex_id, plex_token
                 )
                 req = urllib.request.Request(metadata_url)
-                response = urllib.request.urlopen(req)
+                response = urllib.request.urlopen(req, timeout=URL_TIMEOUT)
                 xml_data = response.read()
             else:
                 import urllib2
                 metadata_url = '{0}://{1}:{2}/library/metadata/{3}?X-Plex-Token={4}'.format(
                     protocol, plex_server, plex_port, plex_id, plex_token
                 )
-                response = urllib2.urlopen(metadata_url)
+                response = urllib2.urlopen(metadata_url, timeout=URL_TIMEOUT)
                 xml_data = response.read()
             
             root = ET.fromstring(xml_data)
@@ -171,7 +176,7 @@ def get_plex_track_by_path(file_path):
             LOG('Plex search URL: {0}'.format(search_url.replace(plex_token, '***')), xbmc.LOGINFO)
             
             req = urllib.request.Request(search_url)
-            response = urllib.request.urlopen(req)
+            response = urllib.request.urlopen(req, timeout=URL_TIMEOUT)
             xml_data = response.read()
         else:
             import urllib2
@@ -184,7 +189,7 @@ def get_plex_track_by_path(file_path):
                 protocol, plex_server, plex_port, urllib.quote(search_term), plex_token
             )
             
-            response = urllib2.urlopen(search_url)
+            response = urllib2.urlopen(search_url, timeout=URL_TIMEOUT)
             xml_data = response.read()
         
         root = ET.fromstring(xml_data)
@@ -432,12 +437,12 @@ def get_plex_full_metadata(plex_id):
             import urllib.request
             metadata_url = '{0}/library/metadata/{1}?X-Plex-Token={2}'.format(base_url, plex_id, plex_token)
             req = urllib.request.Request(metadata_url)
-            response = urllib.request.urlopen(req)
+            response = urllib.request.urlopen(req, timeout=URL_TIMEOUT)
             xml_data = response.read()
         else:
             import urllib2
             metadata_url = '{0}/library/metadata/{1}?X-Plex-Token={2}'.format(base_url, plex_id, plex_token)
-            response = urllib2.urlopen(metadata_url)
+            response = urllib2.urlopen(metadata_url, timeout=URL_TIMEOUT)
             xml_data = response.read()
         
         root = ET.fromstring(xml_data)
@@ -527,10 +532,23 @@ def download_artwork(url, dest_path):
     try:
         if sys.version_info.major == 3:
             import urllib.request
-            urllib.request.urlretrieve(url, dest_path)
+            response = urllib.request.urlopen(urllib.request.Request(url), timeout=URL_TIMEOUT)
         else:
-            import urllib
-            urllib.urlretrieve(url, dest_path)
+            import urllib2
+            response = urllib2.urlopen(url, timeout=URL_TIMEOUT)
+        try:
+            data = response.read()
+        finally:
+            response.close()
+
+        # Write through xbmcvfs so special://, smb:// and nfs:// paths work
+        f = xbmcvfs.File(dest_path, 'wb')
+        written = f.write(data)
+        f.close()
+        if not written:
+            LOG('Could not write artwork to: {0}'.format(dest_path), xbmc.LOGERROR)
+            xbmcvfs.delete(dest_path)
+            return False
         return True
     except Exception as e:
         LOG('Error downloading artwork: {0}'.format(str(e)), xbmc.LOGERROR)
@@ -800,6 +818,7 @@ def get_plex_item_info():
     song_id = None
     album_id = None
     artist_id = None
+    episode_num = None
     
     # If it's a videodb path, get the actual file path using JSON-RPC
     if file_path.startswith('videodb://'):
@@ -903,7 +922,7 @@ def get_plex_item_info():
                 "method": "VideoLibrary.GetEpisodeDetails",
                 "params": {
                     "episodeid": episode_id,
-                    "properties": ["file", "tvshowid", "season"]
+                    "properties": ["file", "tvshowid", "season", "episode"]
                 },
                 "id": 1
             }
@@ -916,6 +935,7 @@ def get_plex_item_info():
                 file_path = result['result']['episodedetails'].get('file', '')
                 tvshow_id = result['result']['episodedetails'].get('tvshowid')
                 season_num = result['result']['episodedetails'].get('season')
+                episode_num = result['result']['episodedetails'].get('episode')
                 LOG('Got episode file path: |{0}|'.format(file_path), xbmc.LOGINFO)
     
     # Check if it's a music item
@@ -1077,6 +1097,7 @@ def get_plex_item_info():
         'episode_id': episode_id,
         'tvshow_id': tvshow_id,
         'season': season_num,
+        'episode': episode_num,
         'song_id': song_id,
         'album_id': album_id,
         'artist_id': artist_id,
@@ -1092,7 +1113,11 @@ def copy_with_progress(source, dest, title, pDialog):
     
     # Track last percentage to avoid duplicate notifications
     last_percent = -1
-    
+
+    # Temporary file for HTTP downloads, and whether dest may hold a partial copy
+    part_file = None
+    dest_touched = False
+
     try:
         # Get file size for progress calculation
         if source.startswith('http://') or source.startswith('https://'):
@@ -1100,25 +1125,37 @@ def copy_with_progress(source, dest, title, pDialog):
             if sys.version_info.major == 3:
                 import urllib.request
                 req = urllib.request.Request(source)
-                response = urllib.request.urlopen(req)
+                response = urllib.request.urlopen(req, timeout=URL_TIMEOUT)
             else:
                 import urllib2
-                response = urllib2.urlopen(source)
-            
+                response = urllib2.urlopen(source, timeout=URL_TIMEOUT)
+
             file_size = int(response.headers.get('Content-Length', 0))
-            
+
             # Download in chunks
-            chunk_size = 8192
+            chunk_size = 65536
             bytes_downloaded = 0
-            
-            with open(dest if dest.startswith('/') else xbmcvfs.translatePath(dest), 'wb') as f:
+            completed = False
+            monitor = xbmc.Monitor()
+
+            # Write to a .part file through xbmcvfs so smb://, nfs:// and special://
+            # destinations work and a partial download never looks complete
+            part_file = dest + '.part'
+            f = xbmcvfs.File(part_file, 'wb')
+            try:
                 while True:
+                    if monitor.abortRequested() or (pDialog and pDialog.iscanceled()):
+                        LOG('Download cancelled: {0}'.format(title), xbmc.LOGWARNING)
+                        break
                     chunk = response.read(chunk_size)
                     if not chunk:
+                        completed = True
                         break
-                    f.write(chunk)
+                    if not f.write(chunk):
+                        LOG('Could not write to {0}'.format(part_file), xbmc.LOGERROR)
+                        break
                     bytes_downloaded += len(chunk)
-                    
+
                     if file_size > 0:
                         percent = int((bytes_downloaded / file_size) * 100)
                         if pDialog:  # Only update if dialog exists
@@ -1126,7 +1163,26 @@ def copy_with_progress(source, dest, title, pDialog):
                         elif percent != last_percent and percent % 5 == 0:  # Update notification every 5% and only when changed
                             show_persistent_notification('Downloading', '{0} - {1}%'.format(title, percent))
                             last_percent = percent
-            
+            finally:
+                f.close()
+                response.close()
+
+            if completed and file_size > 0 and bytes_downloaded != file_size:
+                LOG('Incomplete download: got {0} of {1} bytes'.format(bytes_downloaded, file_size), xbmc.LOGERROR)
+                completed = False
+
+            if not completed:
+                xbmcvfs.delete(part_file)
+                return False
+
+            # Move the finished download into place
+            if xbmcvfs.exists(dest):
+                xbmcvfs.delete(dest)
+            if not xbmcvfs.rename(part_file, dest):
+                LOG('Could not rename {0} to {1}'.format(part_file, dest), xbmc.LOGERROR)
+                xbmcvfs.delete(part_file)
+                return False
+
             return True
         else:
             # For local/network files, use xbmcvfs
@@ -1136,6 +1192,7 @@ def copy_with_progress(source, dest, title, pDialog):
                 show_persistent_notification('Downloading', '{0} - 10%'.format(title))
                 last_percent = 10
             
+            dest_touched = True
             if xbmcvfs.copy(source, dest):
                 if pDialog:
                     pDialog.update(100, 'Download complete')
@@ -1184,10 +1241,55 @@ def copy_with_progress(source, dest, title, pDialog):
                             show_persistent_notification('Download Complete', '{0} - 100%'.format(title))
                         return True
                 
+                # Don't leave a partial copy that would later look complete
+                LOG('Copied file size does not match source', xbmc.LOGERROR)
+                xbmcvfs.delete(dest)
                 return False
     except Exception as e:
         LOG('Copy error: {0}'.format(str(e)), xbmc.LOGERROR)
+        # Remove any partial file left behind
+        if part_file and xbmcvfs.exists(part_file):
+            xbmcvfs.delete(part_file)
+        elif dest_touched and xbmcvfs.exists(dest):
+            xbmcvfs.delete(dest)
         return False
+
+
+def download_summary(success_count, fail_count, skipped_count=0):
+    """Summary message shown when a batch download finishes"""
+    message = 'Downloaded: {0}, Failed: {1}'.format(success_count, fail_count)
+    if skipped_count > 0:
+        message += ', Skipped: {0}'.format(skipped_count)
+    return message
+
+
+def get_episode_download_info(episode, tvshow_id):
+    """Build the item info used to download an episode, or None if it is not a Plex item"""
+    file_path = episode.get('file', '')
+    
+    # Check for plex_id or Plex direct URL
+    plex_id_match = re.search(r'plex_id=(\d+)', file_path)
+    plex_direct_match = re.search(r'plex\.direct.*?/library/parts/(\d+)/', file_path)
+    
+    if plex_id_match:
+        plex_id = plex_id_match.group(1)
+        download_url = None
+    elif plex_direct_match:
+        plex_id = plex_direct_match.group(1)
+        download_url = file_path
+    else:
+        LOG('No plex_id found for episode: {0}'.format(episode.get('title', 'Unknown')), xbmc.LOGWARNING)
+        return None
+    
+    return {
+        'path': download_url if download_url else file_path,
+        'title': episode.get('title', 'Unknown'),
+        'plex_id': plex_id,
+        'type': 'episode',
+        'season': episode.get('season', 0),
+        'episode': episode.get('episode', 0),
+        'tvshow_id': tvshow_id
+    }
 
 
 def download_episodes(episodes, tvshow_id, title='Download', show_confirm=True):
@@ -1210,6 +1312,7 @@ def download_episodes(episodes, tvshow_id, title='Download', show_confirm=True):
     
     success_count = 0
     fail_count = 0
+    skipped_count = 0
     
     # Show progress via system notifications instead of dialog
     show_system_notification(title, 'Starting download of {0} episodes...'.format(len(episodes)))
@@ -1226,50 +1329,21 @@ def download_episodes(episodes, tvshow_id, title='Download', show_confirm=True):
                 )
             )
         
-        file_path = episode.get('file', '')
+        ep_info = get_episode_download_info(episode, tvshow_id)
+        if not ep_info:
+            skipped_count += 1
+            continue
         
-        # Check for plex_id or Plex direct URL
-        plex_id_match = re.search(r'plex_id=(\d+)', file_path)
-        plex_direct_match = re.search(r'plex\.direct.*?/library/parts/(\d+)/', file_path)
-        
-        plex_id = None
-        download_url = None
-        
-        if plex_id_match:
-            plex_id = plex_id_match.group(1)
-        elif plex_direct_match:
-            plex_id = plex_direct_match.group(1)
-            download_url = file_path
+        if download_single_item(ep_info, show_notifications=False):
+            success_count += 1
         else:
-            # Try extracting from standard path
-            match = re.search(r'plex_id=(\d+)', file_path)
-            if match:
-                plex_id = match.group(1)
-        
-        if plex_id or download_url:
-            ep_info = {
-                'path': download_url if download_url else file_path,
-                'title': episode.get('title', 'Unknown'),
-                'plex_id': plex_id,
-                'type': 'episode',
-                'season': episode.get('season', 0),
-                'episode': episode.get('episode', 0),
-                'tvshow_id': tvshow_id
-            }
-            
-            if download_single_item(ep_info, show_notifications=False):
-                success_count += 1
-            else:
-                fail_count += 1
-        else:
-            LOG('No plex_id found for episode: {0}'.format(episode.get('title', 'Unknown')), xbmc.LOGWARNING)
             fail_count += 1
     
     # Progress notifications handled in loop
     
     show_system_notification(
         'Download Complete',
-        'Downloaded: {0}, Failed: {1}'.format(success_count, fail_count)
+        download_summary(success_count, fail_count, skipped_count)
     )
     
     return True
@@ -1305,6 +1379,7 @@ def download_season(tvshow_id, season_num):
     
     success_count = 0
     fail_count = 0
+    skipped_count = 0
     
     # Show progress via system notifications instead of dialog
     show_system_notification('Downloading {0}'.format(season_label), 'Starting download of {0} episodes...'.format(len(episodes)))
@@ -1320,29 +1395,21 @@ def download_season(tvshow_id, season_num):
                 )
             )
         
-        # Extract plex_id from episode file path
-        match = re.search(r'plex_id=(\d+)', episode['file'])
-        if match:
-            ep_info = {
-                'path': episode['file'],
-                'title': episode['title'],
-                'plex_id': match.group(1),
-                'type': 'episode',
-                'season': episode['season'],
-                'episode': episode['episode'],
-                'tvshow_id': tvshow_id
-            }
-            
-            if download_single_item(ep_info, show_notifications=False):
-                success_count += 1
-            else:
-                fail_count += 1
+        ep_info = get_episode_download_info(episode, tvshow_id)
+        if not ep_info:
+            skipped_count += 1
+            continue
+        
+        if download_single_item(ep_info, show_notifications=False):
+            success_count += 1
+        else:
+            fail_count += 1
     
     # Progress notifications handled in loop
     
     show_system_notification(
         'Season Download Complete',
-        'Downloaded: {0}, Failed: {1}'.format(success_count, fail_count)
+        download_summary(success_count, fail_count, skipped_count)
     )
     
     return True
@@ -1376,6 +1443,7 @@ def download_show(tvshow_id):
     
     success_count = 0
     fail_count = 0
+    skipped_count = 0
     
     # Show progress via system notifications instead of dialog
     show_system_notification('Downloading "{0}"'.format(show_title), 'Starting download of {0} episodes...'.format(len(episodes)))
@@ -1392,29 +1460,21 @@ def download_show(tvshow_id):
                 )
             )
         
-        # Extract plex_id from episode file path
-        match = re.search(r'plex_id=(\d+)', episode['file'])
-        if match:
-            ep_info = {
-                'path': episode['file'],
-                'title': episode['title'],
-                'plex_id': match.group(1),
-                'type': 'episode',
-                'season': episode['season'],
-                'episode': episode['episode'],
-                'tvshow_id': tvshow_id
-            }
-            
-            if download_single_item(ep_info, show_notifications=False):
-                success_count += 1
-            else:
-                fail_count += 1
+        ep_info = get_episode_download_info(episode, tvshow_id)
+        if not ep_info:
+            skipped_count += 1
+            continue
+        
+        if download_single_item(ep_info, show_notifications=False):
+            success_count += 1
+        else:
+            fail_count += 1
     
     # Progress notifications handled in loop
     
     show_system_notification(
         'Show Download Complete',
-        'Downloaded: {0}, Failed: {1}'.format(success_count, fail_count)
+        download_summary(success_count, fail_count, skipped_count)
     )
     
     return True
@@ -1513,9 +1573,7 @@ def download_album(album_id, album_name=None):
     
     # Progress notifications handled in loop
     
-    message = 'Downloaded: {0}, Failed: {1}'.format(success_count, fail_count)
-    if skipped_count > 0:
-        message += ', Skipped: {0}'.format(skipped_count)
+    message = download_summary(success_count, fail_count, skipped_count)
     
     show_system_notification(
         'Album Download Complete',
@@ -1615,9 +1673,7 @@ def download_artist(artist_name):
     
     # Progress notifications handled in loop
     
-    message = 'Downloaded: {0}, Failed: {1}'.format(success_count, fail_count)
-    if skipped_count > 0:
-        message += ', Skipped: {0}'.format(skipped_count)
+    message = download_summary(success_count, fail_count, skipped_count)
     
     show_system_notification(
         'Artist Download Complete',
@@ -1636,6 +1692,11 @@ def download_single_item(item_info, show_notifications=True):
     if not download_path:
         LOG("No download path selected", xbmc.LOGERROR)
         return False
+    
+    # Create the download directory if needed (e.g. the default on a fresh install)
+    if not xbmcvfs.exists(download_path):
+        LOG("Creating download directory: {0}".format(download_path), xbmc.LOGINFO)
+        xbmcvfs.mkdirs(download_path)
     
     # Check if download directory exists and is writable
     if not xbmcvfs.exists(download_path):
@@ -1708,8 +1769,8 @@ def download_single_item(item_info, show_notifications=True):
     
     # Format filename for TV episodes
     if item_info['type'] == 'episode':
-        season = item_info.get('season', 0)
-        episode = item_info.get('episode', 0)
+        season = item_info.get('season') or 0
+        episode = item_info.get('episode') or 0
         
         # Try to extract episode info from title if it contains format like "9x18. Title" or "9x18 - Title"
         title_ep_match = re.search(r'(\d+)x(\d+)[.\s-]+(.+)', item_info['title'])

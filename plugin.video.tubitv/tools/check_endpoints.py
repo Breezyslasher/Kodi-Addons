@@ -18,6 +18,9 @@ title leaves the catalogue.
 
     python3 plugin.video.tubitv/tools/check_endpoints.py
 
+Then runs tools/test_skipbuttons.py, the service's skip buttons with Kodi
+stubbed (no network).
+
 Exits non-zero if any check fails. Needs `requests`, which the addon needs
 too; nothing else outside the standard library.
 
@@ -27,6 +30,7 @@ credentials in CI and there should not be.
 """
 import collections
 import os
+import subprocess
 import sys
 import tempfile
 import types
@@ -324,7 +328,14 @@ def main():
         checks.run('live_programming', 'The programme guide, which IPTV Manager asks for.',
                    live_programming)
 
-    return checks.report()
+    status = checks.report()
+
+    # The service's skip buttons, offline (Kodi and the dialog stubbed), so a
+    # change to them or to script.module.skipbuttons fails the same check.
+    print('\n===== offline: tools/test_skipbuttons.py', flush=True)
+    skip = subprocess.call([sys.executable, '-I', '-u', os.path.join(ADDON, 'tools', 'test_skipbuttons.py')])
+    print('===== offline: %s' % ('passed' if skip == 0 else 'FAILED (exit %d)' % skip), flush=True)
+    return status or skip
 
 
 if __name__ == '__main__':
