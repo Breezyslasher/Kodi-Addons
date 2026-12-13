@@ -16,15 +16,22 @@ name: Friendly TV recon
 # (tools/smoke_test.py) runs in the endpoint checks, which give the owner's
 # account (Actions secrets FRNDLY_EMAIL / FRNDLY_PASSWORD) to that check only.
 
+# Also on pull_request, not only on push. A push is filtered by the diff
+# between the two pushed commits, so a merge of the base branch into a branch
+# that changed service.py earlier matches none of these paths and the add-on's
+# own test does not re-run on the commit a reviewer is looking at. A
+# pull_request is filtered by the whole diff against the base, which does.
 on:
   workflow_dispatch:
-  push:
-    paths:
+  pull_request:
+    paths: &frndlytv_paths
       - '.github/workflows/frndlytv-recon.yml'
       - 'plugin.video.frndlytv/tools/probe_markers.py'
       - 'plugin.video.frndlytv/tools/test_service.py'
       - 'plugin.video.frndlytv/service.py'
       - 'plugin.video.frndlytv/lib/**'
+  push:
+    paths: *frndlytv_paths
 
 concurrency:
   group: frndlytv-recon-${{ github.ref }}
