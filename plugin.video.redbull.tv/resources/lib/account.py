@@ -253,7 +253,8 @@ class Account(object):
             json.dump(self.state, handle)
 
     def signed_in(self):
-        return bool(self.state.get('refresh_token') or self.state.get('access_token') or self.state.get('claimed'))
+        # Tokens, not just a claimed activation: the data services need them.
+        return bool(self.state.get('refresh_token') or self.state.get('id_token') or self.state.get('access_token'))
 
     @staticmethod
     def new_code():
@@ -288,10 +289,7 @@ class Account(object):
         """A valid access token, renewed with the refresh token when due."""
         if self.state.get('access_token') and self.state.get('expires_at', 0) > time.time() + 120:
             return self.state['access_token']
-        if not self.state.get('refresh_token'):
-            raise SignInError('not signed in')
-        self.store(token_request({'client_id': CLIENT_ID, 'grant_type': 'refresh_token',
-                                  'refresh_token': self.state['refresh_token']}))
+        self._renew()
         return self.state['access_token']
 
     def id_token(self):
@@ -301,11 +299,24 @@ class Account(object):
         token = self.state.get('id_token')
         if token and claims(token).get('exp', 0) > time.time() + 120:
             return token
-        if not self.state.get('refresh_token'):
-            raise SignInError('not signed in')
-        self.store(token_request({'client_id': CLIENT_ID, 'grant_type': 'refresh_token',
-                                  'refresh_token': self.state['refresh_token']}))
+        self._renew()
         return self.state['id_token']
+
+    def _renew(self):
+        """New tokens from the refresh token. Red Bull refusing it (revoked,
+        expired, signed out elsewhere) signs out here too, so the add-on
+        stops offering an account that no longer works."""
+        if not self.state.get('refresh_token'):
+            self.sign_out()
+            raise SignInError('not signed in')
+        try:
+            answer = token_request({'client_id': CLIENT_ID, 'grant_type': 'refresh_token',
+                                    'refresh_token': self.state['refresh_token']})
+        except SignInError as exc:
+            if 'invalid_grant' in str(exc) or str(exc).startswith(('token: 400', 'token: 401', 'token: 403')):
+                self.sign_out()
+            raise
+        self.store(answer)
 
     # -- My List, Continue watching, progress (redbull.tv's own services) -----
 

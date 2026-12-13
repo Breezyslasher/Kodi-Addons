@@ -98,4 +98,13 @@ CONTEXT_MENU_ACTIONS = {
     'remind_me': {
         'label': common.get_local_string(30622),
         'url': ctx_item_url(['remind_me'])},
+    'hide_viewing': {
+        'label': common.get_local_string(30776),
+        'url': ctx_item_url(['hide_viewing'])},
+    'hide_all_viewings': {
+        'label': common.get_local_string(30777),
+        'url': ctx_item_url(['hide_all_viewings'])},
+    'rolling_reminder': {
+        'label': common.get_local_string(30778),
+        'url': ctx_item_url(['rolling_reminder'])},
 }

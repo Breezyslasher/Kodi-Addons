@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.frndlytv" name="Friendly TV" version="2026.12.3" provider-name="Breezyslasher">
+<addon id="plugin.video.frndlytv" name="Friendly TV" version="2026.12.13" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -34,14 +34,41 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
 		<assets>
 			<icon>resources/icon.png</icon>
-			<fanart>resources/fanart.png</fanart>
+			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>v2026.12.3
-- Fixes the service following the wrong play: a stream slot noted by a play that never started is no longer adopted by the next video, which could report progress for the wrong title and follow an unrelated file with a Friendly TV episode.
-- Fixes a leaked stream slot when one title is started straight after another, which caused "too many devices" with nothing watching.
-- Recovers a stream slot left behind by a play that failed.
-- Only plays the next episode when one actually reached its end, and leaves a Kodi playlist to pick its own next item.
-- Offers sign-in again when Friendly TV stops accepting a saved password, instead of an empty menu.
-- Installs on Kodi 20 and later, which is what it always required.</news>
+		<news>2026.12.13
+- Fixes the service following the wrong play: a slot noted by a play that
+  never started is no longer picked up by the next video.
+- Fixes a leaked stream slot when one title starts straight after another
+  ("too many devices" with nothing watching), and recovers one left by a
+  failed play.
+- The next episode plays only when one really ends; a Kodi playlist keeps
+  picking its own.
+- Offers sign-in again when a saved password stops working.
+- Installs on Kodi 20+, which it has always required.
+
+2026.12.8
+- Solid icon (no transparent corners); fanart as JPEG
+- Release notes shortened; ready for Kodi's official repository
+
+2026.11.29
+- Long plays stay alive: the service sends the stream's keepalive on the
+  interval the stream asks for.
+- Autoplay the next episode when an on-demand title really ends (not when
+  you stop it, never for live). Setting: "Play the next episode
+  automatically".
+- The stream slot is released before the next episode starts.
+
+2026.9.1 - First release
+- Live TV with what is on now, a day of guide per channel, and "What's on
+  at..." by half hour.
+- Search across the channel line-up and the next twelve hours of guide.
+- Record an episode, a series or a film (Coming Soon included), and stop or
+  delete a recording.
+- The service's Home, Movies, TV and My Stuff pages.
+- Widevine playback through InputStream Adaptive; stream slots are released
+  when playback stops.
+- Optional IPTV Manager integration for Kodi's TV section.
+        </news>
 	</extension>
 </addon>

@@ -217,10 +217,13 @@ class Tve(object):
         self.state.update(signed_in=True, mvpd_name=name)
 
     def logout(self):
+        """Sign out: tell Adobe if it can be reached, and always forget the
+        sign-in here -- a failed client token (e.g. the site's script bundle
+        renamed) must not leave a person unable to sign out."""
         try:
             self._call("DELETE", "/api/v1/logout", params=self._dev())
-        except requests.RequestException:
-            pass
+        except (requests.RequestException, TveError, KeyError, ValueError) as exc:
+            self.log("remote logout failed (signed out here anyway): %r" % (exc,))
         for k in ("signed_in", "mvpd", "mvpd_name"):
             self.state.pop(k, None)
 

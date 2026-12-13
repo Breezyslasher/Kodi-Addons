@@ -191,7 +191,11 @@ msgid "Play the next episode automatically (and show the Next Episode button)"
 msgstr ""
 
 msgctxt "#32116"
-msgid "Resume from Apple's watched position"
+msgid "Resume from Apple's watched position (titles not in Continue Watching)"
+msgstr ""
+
+msgctxt "#32117"
+msgid "Skip Apple's intro ident at the start"
 msgstr ""
 
 msgctxt "#32050"

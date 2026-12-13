@@ -59,6 +59,15 @@ OP_ACCOUNT_VIEWING_HISTORY = 'd17f5a15-6eff-464c-8099-1a1fe5a4d82c'
 # The art the website player shows on pause, for any list of video ids: its title art is the
 # portrait VERTICAL_STORY_ART, the poster of the titles that do not come from a row
 OP_PAUSE_ADS_ARTWORK = '2c0e654e-eb67-4c02-9507-c15a8a6de3af'
+# Account site (viewingAndRatingActivityClient): sent to the account gateway, ids not resolved
+OP_ACCOUNT_RATING_HISTORY = '208eaf7d-ac76-4e64-ad6f-051c5b73ae31'
+OP_HIDE_TITLE_VIEWING = '573bcc5d-b976-4302-8b57-c3f99479532d'
+OP_HIDE_ALL_VIEWINGS = '10977669-9ba3-49f3-9786-cd9e5e2acbd9'
+# Member site (akiraClient)
+OP_ADD_ROLLING_REMINDERS = 'cb703c31-6551-43c6-b611-dffb12020f52'
+OP_REMOVE_ROLLING_REMINDERS = '366a858d-002e-478b-acdb-0773b3f37fab'
+OP_MARK_NOTIFICATIONS_READ = 'dbe357c7-20a6-4e87-a376-5862ae72e70f'
+OP_REMOVE_FROM_CONTINUE_ENGAGING = 'fde9b7cc-e085-4210-9dad-3190081bcc41'
 OP_PLAYBACK_START_DATA = '6a8db9cc-c6a9-4aa1-96f9-66c0af614830'
 
 # The ids above are only the fallback: at every refresh of the session data the add-on reads the

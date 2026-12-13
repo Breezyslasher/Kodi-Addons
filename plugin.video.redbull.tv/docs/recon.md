@@ -97,3 +97,14 @@ its `sub`:
 | `GET history.redbull.com/history/v2/rbtv/<locale>/<country>/users/<sub>/continueWatching/v5.3/rail` | Continue watching |
 | `GET bookmarks.redbull.com/bookmark/v3/rbtv/users/<sub>[/<id>]` | playhead (ms), percentage, isComplete |
 | `wss://bookmarks.redbull.com/ws/bookmark/save?namespace=rbtv&uid=<sub>&token=<id_token>` | progress: `{productId, userId, playhead, duration, version: "v1.0"}` (ms), sent by the web player every 5 s; the add-on every 30 s and on stop |
+
+## The 24/7 schedule is gone (2026-12-03)
+
+`v3/epg` (and `?complete=`, `epg/linear-borb`) answers 404. The website's own
+config names `api_ids.epg_product = "epg"`; that product
+(`tv-api.redbull.com/products/v5.3/rbtv/en_US/us/epg`) is now just one
+collection, "Streaming 24/7", listing the nine channels, with no times. Each
+channel card's `upnext` (`/upnext/v5.1/rbtv/en_US/us/<channel>`) answers an
+empty list. So Red Bull publishes no programme schedule any more. The
+add-on gives IPTV Manager all nine channels, each with one two-day block
+under its own name, and reads `v3/epg` again if it comes back.

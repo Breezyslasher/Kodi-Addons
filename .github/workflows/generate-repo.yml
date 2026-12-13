@@ -160,6 +160,8 @@ jobs:
             'plugin.video.tubitv',
             'plugin.video.starz',
             'script.module.skipbuttons',
+            'script.module.lyricsview',
+            'plugin.audio.applemusic',
             'plugin.video.plexondemand',
             'plugin.video.fawesome',
             'plugin.video.ifoodtv',
@@ -169,7 +171,10 @@ jobs:
             'plugin.video.nasa',
             'plugin.video.redbull.tv',
             'plugin.program.steamlink',
-            'plugin.video.frndlytv'
+            'plugin.video.frndlytv',
+            'plugin.audio.iheart',
+            'plugin.video.ted.talks',
+            'plugin.video.jafc'
         ]
         
         addons_xml_content = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<addons>\n'

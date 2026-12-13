@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.aswim" name="Adult Swim" version="2026.11.30" provider-name="Breezyslasher">
+<addon id="plugin.video.aswim" name="Adult Swim" version="2026.12.3" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -25,6 +25,16 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2026.12.3 - Sign-in fixes
+- A dropped connection while waiting for the TV-provider sign-in no longer
+  cancels it; it keeps waiting.
+- Signing out always works, even when Adobe cannot be reached.
+- A provider sign-in the provider no longer accepts is signed out, so the
+  next play offers to sign in again instead of repeating the same message.
+- A sign-in or sign-out shows in the menu reliably (it could be undone by
+  the menu reloading too early).
+- Live channels are marked live: no resume prompt, no watched mark.
+
 2026.11.30 - TV provider sign-in
 - New: Sign in with your TV provider (main menu): pick yours (YouTube TV,
   DIRECTV, Xfinity, Spectrum and about 400 more), scan the QR code Kodi

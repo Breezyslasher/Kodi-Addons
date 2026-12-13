@@ -95,12 +95,14 @@ class ActionController(xbmc.Monitor):
         """
         Callback for Kodi notifications that handles and dispatches playback events
         """
-        LOG.warn('ActionController: onNotification {} -- {}', method, data)
         # WARNING: Do not get playerid from 'data',
         # Because when Up Next add-on play a video while we are inside Netflix add-on and
         # not externally like Kodi library, the playerid become -1 this id does not exist
         if not self.is_tracking_enabled or not method.startswith('Player.'):
+            # Every notification of Kodi arrives here (e.g. one Playlist.OnAdd per song another add-on
+            # queues): only the player events of a Netflix playback are of interest, nothing is logged
             return
+        LOG.debug('ActionController: onNotification {} -- {}', method, data)
         try:
             if method == 'Player.OnPlay':
                 if self.init_count > 0:

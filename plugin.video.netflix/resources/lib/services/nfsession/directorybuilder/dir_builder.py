@@ -74,6 +74,14 @@ class DirectoryBuilder(DirectoryPathRequests):
         ]
 
     @measure_exec_time_decorator(is_immediate=True)
+    def _rated_titles_video_list(self):
+        try:
+            return self.req_rated_titles_video_list()
+        except _GRAPHQL_ERRORS as exc:
+            LOG.warn('The rated titles are not available ({})', exc)
+            return CustomVideoList({'videos': {}})
+
+    @measure_exec_time_decorator(is_immediate=True)
     def _viewing_history_video_list(self):
         try:
             return self.req_viewing_history_video_list()
@@ -151,7 +159,8 @@ class DirectoryBuilder(DirectoryPathRequests):
         if video_list is None:
             graphql_menus = {'notifications': self.req_notifications_video_list,
                              'popularSearches': self.req_popular_searches_video_list,
-                             'viewingHistory': self._viewing_history_video_list}
+                             'viewingHistory': self._viewing_history_video_list,
+                             'ratedTitles': self._rated_titles_video_list}
             if not is_dynamic_id and menu_id in graphql_menus:
                 video_list = graphql_menus[menu_id]()
             elif not is_dynamic_id and menu_id == 'continueWatching':

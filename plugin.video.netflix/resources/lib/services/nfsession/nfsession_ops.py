@@ -93,7 +93,11 @@ class NFSessionOperations(SessionPathRequests):
             self.get_metadata,
             self.get_videoid_info,
             self.get_direct_trailer,
-            self.get_playability
+            self.get_playability,
+            self.hide_title_viewing,
+            self.hide_all_viewings,
+            self.get_rolling_reminder_state,
+            self.set_rolling_reminder
         ]
         # Share the activate profile function to SessionBase class
         self.external_func_activate_profile = self.activate_profile
@@ -562,6 +566,63 @@ class NFSessionOperations(SessionPathRequests):
         except (APIError, KeyError, TypeError, ValueError, req_exceptions.RequestException) as exc:
             LOG.debug('The player track ids are not available ({})', type(exc).__name__)
             return {}
+
+    def _account_activity_mutation(self, operation_name, variables, operation_id, result_key):
+        """A mutation of the viewing activity page of the account site, True when Netflix confirms it"""
+        referer = f'https://www.netflix.com/settings/viewed/{G.LOCAL_DB.get_active_profile_guid()}'
+        response = self.post_graphql(operation_name, variables, operation_id, referer, ACCOUNT_GRAPHQL_URL,
+                                     clcs_context_headers(operation_name, referer), resolve_id=False)
+        result = common.get_path_safe(['data', result_key, 'result'], response, False, None)
+        if not result:
+            LOG.warn('VIEWING ACTIVITY: {} not confirmed: {}', operation_name, response)
+        return bool(result)
+
+    def hide_title_viewing(self, video_id):
+        """Hide a title of the viewing history like the website: a show with all its episodes (the record of
+        the last episode watched, read with the viewing history list), a movie by itself"""
+        guid = G.LOCAL_DB.get_active_profile_guid()
+        try:
+            items = G.CACHE.get(cache_utils.CACHE_COMMON, 'viewing_history_items')
+        except CacheMiss:
+            items = {}
+        own_id, is_episode = items.get(str(video_id), [int(video_id), False])
+        done = self._account_activity_mutation(
+            'HideTitleViewing',
+            {'input': {'videoId': int(own_id), 'hideAllEpisodes': bool(is_episode), 'profileGuid': guid}},
+            graphql_params.OP_HIDE_TITLE_VIEWING, 'hideTitleViewing')
+        LOG.info('VIEWING HISTORY: hide {} ({}{}): {}', video_id, own_id, ', all episodes' if is_episode else '', done)
+        return done
+
+    def hide_all_viewings(self):
+        """Hide all the viewing history of the profile (the "Hide all" of the website)"""
+        done = self._account_activity_mutation(
+            'ViewingActivityHideAllViewings', {'input': {'profileGuid': G.LOCAL_DB.get_active_profile_guid()}},
+            graphql_params.OP_HIDE_ALL_VIEWINGS, 'hideAllViewings')
+        LOG.info('VIEWING HISTORY: hide all: {}', done)
+        return done
+
+    def get_rolling_reminder_state(self, video_id):
+        """If the show offers the reminder of new episodes (hasRecurringReleases) and if it is set"""
+        entity = ((self._detail_modal_response(video_id).get('data') or {}).get('unifiedEntities') or [None])[0] or {}
+        return {'available': bool(entity.get('hasRecurringReleases')),
+                'is_set': bool(entity.get('isInRollingRemindersList')),
+                'title': entity.get('title') or ''}
+
+    def set_rolling_reminder(self, video_id, add):
+        """Add or remove the reminder of new episodes of a show, returns the new state"""
+        name, op_id, key = (('AddRollingReminders', graphql_params.OP_ADD_ROLLING_REMINDERS,
+                             'addUnifiedEntityToRollingReminders') if add else
+                            ('RemoveRollingReminders', graphql_params.OP_REMOVE_ROLLING_REMINDERS,
+                             'removeUnifiedEntityFromRollingReminders'))
+        response = self.post_graphql(name, {'entityId': f'Video:{video_id}'}, op_id,
+                                     f'https://www.netflix.com/title/{video_id}')
+        data = response.get('data') or {}
+        entity = data.get(key) or next((value for value in data.values() if isinstance(value, dict)), None)
+        if not entity:
+            raise APIError(f'{name}: {(response.get("errors") or [{}])[0].get("message", "no data")}')
+        self.__dict__.pop('_detail_modal_memo', None)
+        LOG.info('ROLLING REMINDER: {} {} -> {}', name, video_id, entity.get('isInRollingRemindersList'))
+        return bool(entity.get('isInRollingRemindersList'))
 
     def get_playability(self, video_id):
         """If Netflix lets the title play now (DetailModal of the website), with its tagline

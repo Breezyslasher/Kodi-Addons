@@ -141,7 +141,7 @@ class ShoutTV(object):
             self._refresh()
 
     def logout(self):
-        for k in ("token", "refresh", "token_at", "account"):
+        for k in ("token", "refresh", "token_at", "account", "wl_owner"):
             self.state.pop(k, None)
 
     def _get(self, path, params=None, url=None):

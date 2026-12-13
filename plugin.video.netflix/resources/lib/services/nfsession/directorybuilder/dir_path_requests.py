@@ -2425,38 +2425,71 @@ class DirectoryPathRequests:
         LOG.info('NOTIFICATIONS: {} titles', len(video_ids))
         if not video_ids:
             raise InvalidVideoListTypeError('No notifications with titles')
-        return self._similar_video_list_graphql(video_ids)
+        video_list = self._similar_video_list_graphql(video_ids)
+        # Opened like the bell of the website: the notifications are read now
+        unread = [node.get('messageId') for node in
+                  (((edge or {}).get('node') or {}) for edge in (data.get('notifications') or {}).get('edges') or [])
+                  if node.get('messageId') and node.get('isRead') is False]
+        if unread:
+            try:
+                result = self._post_graphql('MarkNotificationsAsRead', {'messageIds': unread},
+                                            graphql_params.OP_MARK_NOTIFICATIONS_READ)
+                LOG.info('NOTIFICATIONS: {} marked as read ({})', len(unread),
+                         (result.get('markNotificationsAsRead') or {}).get('success'))
+            except (APIError, req_exceptions.RequestException, ValueError) as exc:
+                LOG.warn('NOTIFICATIONS: not marked as read ({})', type(exc).__name__)
+        return video_list
+
+    def _account_activity_ids(self, operation_name, operation_id, connection_key, max_titles):
+        """The titles of the viewing / rating activity of the account site, the newest first: a list of
+        (shown id, own id, is episode), an episode shown as its show, once"""
+        from resources.lib.services.nfsession.session.http_requests import ACCOUNT_GRAPHQL_URL
+        from resources.lib.services.nfsession.session.access import clcs_context_headers
+        guid = G.LOCAL_DB.get_active_profile_guid()
+        referer = f'https://www.netflix.com/settings/viewed/{guid}'
+        items = OrderedDict()
+        after = None
+        for _page in range(6):
+            response = self.nfsession.post_graphql(
+                operation_name, {'profileGuid': guid, 'first': 50, 'after': after},
+                operation_id, referer, ACCOUNT_GRAPHQL_URL,
+                clcs_context_headers(operation_name, referer), resolve_id=False)
+            connection = common.get_path_safe(['data', 'profile', connection_key],
+                                              response, False, None) or {}
+            for edge in connection.get('edges') or []:
+                video = ((edge or {}).get('node') or {}).get('video') or {}
+                own_id = video.get('videoId')
+                shown_id = (video.get('parentShow') or {}).get('videoId') or own_id
+                if shown_id and int(shown_id) not in items:
+                    items[int(shown_id)] = (int(own_id), bool(video.get('parentShow')))
+            page_info = connection.get('pageInfo') or {}
+            if len(items) >= max_titles or not (page_info.get('hasNextPage') and page_info.get('endCursor')):
+                break
+            after = page_info['endCursor']
+        return [(shown_id, own_id, is_episode) for shown_id, (own_id, is_episode) in items.items()][:max_titles]
 
     def req_viewing_history_video_list(self, max_titles=100):
         """The titles the profile watched, the newest first (the viewing activity page of the account site)
 
         An episode is shown as its show, once"""
-        from resources.lib.services.nfsession.session.http_requests import ACCOUNT_GRAPHQL_URL
-        from resources.lib.services.nfsession.session.access import clcs_context_headers
-        guid = G.LOCAL_DB.get_active_profile_guid()
-        referer = f'https://www.netflix.com/settings/viewed/{guid}'
-        video_ids = []
-        after = None
-        for _page in range(6):
-            response = self.nfsession.post_graphql(
-                'ViewingHistoryPaginated', {'profileGuid': guid, 'first': 50, 'after': after},
-                graphql_params.OP_ACCOUNT_VIEWING_HISTORY, referer, ACCOUNT_GRAPHQL_URL,
-                clcs_context_headers('ViewingHistoryPaginated', referer), resolve_id=False)
-            connection = common.get_path_safe(['data', 'profile', 'viewingHistoryPaginated'],
-                                              response, False, None) or {}
-            for edge in connection.get('edges') or []:
-                video = ((edge or {}).get('node') or {}).get('video') or {}
-                video_id = ((video.get('parentShow') or {}).get('videoId') or video.get('videoId'))
-                if video_id and int(video_id) not in video_ids:
-                    video_ids.append(int(video_id))
-            page_info = connection.get('pageInfo') or {}
-            if len(video_ids) >= max_titles or not (page_info.get('hasNextPage') and page_info.get('endCursor')):
-                break
-            after = page_info['endCursor']
-        LOG.info('VIEWING HISTORY: {} titles', len(video_ids))
-        if not video_ids:
+        items = self._account_activity_ids('ViewingHistoryPaginated', graphql_params.OP_ACCOUNT_VIEWING_HISTORY,
+                                           'viewingHistoryPaginated', max_titles)
+        LOG.info('VIEWING HISTORY: {} titles', len(items))
+        if not items:
             raise InvalidVideoListTypeError('No viewing history')
-        return self._similar_video_list_graphql(video_ids[:max_titles])
+        # The record to hide for each title shown: the last episode watched of a show (with all its episodes)
+        G.CACHE.add(cache_utils.CACHE_COMMON, 'viewing_history_items',
+                    {str(shown_id): [own_id, is_episode] for shown_id, own_id, is_episode in items})
+        return self._similar_video_list_graphql([shown_id for shown_id, _own_id, _is_episode in items])
+
+    def req_rated_titles_video_list(self, max_titles=100):
+        """The titles the profile rated (thumbs), the newest first (the rating activity of the account site)"""
+        items = self._account_activity_ids('RatingHistoryPaginated', graphql_params.OP_ACCOUNT_RATING_HISTORY,
+                                           'ratingHistoryPaginated', max_titles)
+        LOG.info('RATED TITLES: {} titles', len(items))
+        if not items:
+            raise InvalidVideoListTypeError('No rated titles')
+        return self._similar_video_list_graphql([shown_id for shown_id, _own_id, _is_episode in items])
 
     def req_popular_searches_video_list(self):
         """The titles of the search page of the website before anything is typed"""

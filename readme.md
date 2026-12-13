@@ -146,6 +146,9 @@ Sign in with your Starz account and browse the full Starz catalogue in Kodi, wit
 ### [Skip Buttons](script.module.skipbuttons/)
 A shared module that gives video add-ons **Skip recap**, **Skip intro** and a **Next episode** countdown (with **Watch credits**) over the video, from times the add-on supplies. Installed automatically with add-ons that use it, such as Starz. See the [module README](script.module.skipbuttons/README.md) to use it in your own add-on.
 
+### [Lyrics View](script.module.lyricsview/)
+A shared module that gives add-ons a full-screen **synced lyrics** view over the player: the line being sung large and filling in **word by word**, following the song, scrollable with keys, the mouse wheel or touch, and **click a line to play from it**. Reads LRC (including word-timed LRC) and TTML. Installed automatically with add-ons that use it, such as Apple Music. See the [module README](script.module.lyricsview/README.md) to use it in your own add-on.
+
 **Requirements:** a Starz subscription (US), a Widevine CDM, and Kodi 21+
 
 ---

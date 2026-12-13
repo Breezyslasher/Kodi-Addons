@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.11.24" provider-name="Breezyslasher">
+<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.12.8" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -30,7 +30,10 @@ Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>v2026.11.24
+		<news>v2026.12.8
+- Release notes shortened; ready for Kodi's official repository
+
+v2026.11.24
 - A title whose playback never started is no longer reported to Plex (or counted down) when the next, unrelated video plays
 - Pausing at the credits pauses the Next episode countdown (Skip Buttons 1.0.2)
 - Paused playback is reported to Plex as paused
@@ -55,70 +58,6 @@ v2026.11.20.9
 
 v2026.11.20.8
 - My Rentals &amp; Purchases is on the home menu (only when signed in and you have some), independent of the Rentals store setting
-
-v2026.11.20.7
-- Category and brand folders show their names next to the artwork
-
-v2026.11.20.6
-- Brands (AMC Networks, FilmRise, Hallmark, ...) and curated Categories, with their artwork
-
-v2026.11.20.5
-- No "Playback failed" after the not-rented dialog; rented store titles still play
-- Genre folders no longer try Plex's SVG icons (403 errors in the log)
-
-v2026.11.20.4
-- Tidier "not rented" dialog: title as heading, prices on one line, nothing cut off
-
-v2026.11.20.3
-- Movies by genre no longer list rental titles (they stay in Rentals)
-
-v2026.11.20.2
-- Context menu: "Mark as watched on Plex" / "Mark as unwatched on Plex", so they are not confused with Kodi's own entry
-
-v2026.11.20.1
-- Clearer wording for the Show Rentals setting
-
-v2026.11.20
-- Rentals menu shows only when signed in, and can be hidden (Settings, Browse, Show Rentals store)
-
-v2026.11.19.8
-- Remove from Watchlist is offered in every list, not only inside the Watchlist
-
-v2026.11.19.7
-- New fanart, sized 16:9
-
-v2026.11.19.6
-- Icon fills the whole square
-
-v2026.11.19.5
-- Rentals: My Rentals &amp; Purchases plays what your Plex account has rented or bought; the store rows show prices, and an un-rented title says where to rent it
-
-v2026.11.19.4
-- Rate… in the context menu: 1-5 stars (shown in lists as your rating), clear, or Not interested
-
-v2026.11.19.3
-- Watchlist menu, and Add to / Remove from Watchlist in the context menu
-- More like this (similar titles, and more from the cast &amp; crew)
-- Genre lists can be sorted by title or audience rating (Settings, Browse)
-- Smaller, faster artwork through Plex's image service
-- Up to 100 search results; a notice when Plex places you outside the US
-
-v2026.11.19.2
-- Next episode countdown only at a real Plex credits marker; otherwise the next episode autoplays at the end
-
-v2026.11.19.1
-- Next episode now also autoplays at the end after "Watch credits" or a dismissed countdown
-- Skip Buttons is installed with the add-on (no longer optional)
-- Search: New search opens its results directly and survives coming back from a video
-- Reaching a movie's credits marks it watched
-
-v2026.11.19
-- First release: Plex's free Movies &amp; Shows catalogue without a Plex server or account
-- Featured rows, Movies and TV Shows by genre, search
-- Clear HLS playback with subtitles; Widevine DASH for DRM titles
-- Optional plex.tv/link sign-in; watch progress reported to Plex
-- Continue Watching, resume points and watched marks shared with Plex
-- Subtitles on DRM titles too; trailers from the context menu
-- Next episode countdown at the credits (Skip Buttons), autoplay setting</news>
+</news>
 	</extension>
 </addon>

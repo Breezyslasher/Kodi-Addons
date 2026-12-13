@@ -7,6 +7,8 @@ from __future__ import absolute_import, division, unicode_literals
 import base64
 import logging
 import time
+from urllib.parse import quote, unquote
+
 import routing
 
 import xbmc
@@ -266,7 +268,12 @@ def _activation_sign_in():
                 pass
     if answer:
         _LOGGER.info('activation claimed; answer shape: %s', describe(answer))
-        _signed_in(account, answer)
+        if answer.get('refresh_token') or answer.get('id_token'):
+            _signed_in(account, answer)
+        else:
+            # Claimed, but with no token My List and Continue watching can
+            # use: saying 'signed in' would leave every account call failing.
+            ok_dialog(localize(30220), localize(30059))
 
 
 @plugin.route('/account/sign-out')
@@ -286,7 +293,8 @@ _SIGNED_IN = []
 
 
 def _account():
-    """ The Account if signed in (else None), read once per run. """
+    """ The Account if signed in (else None), read once per call (run()
+    clears it). """
     if not _SIGNED_IN:
         from account import Account
         account = Account(addon_profile())
@@ -501,9 +509,11 @@ def browse_show(uid):
         browse_product(uid)
 
 
-@plugin.route('/notify/<msg>')
-def notify(msg):
-    ok_dialog(msg)
+@plugin.route('/notify')
+def notify():
+    """ A message for an item that cannot play yet. Passed as a query
+    argument: a path part cannot hold '/', '?' or '#'. """
+    ok_dialog(plugin.args.get('msg', [''])[0])
 
 
 @plugin.route('/search')
@@ -514,6 +524,10 @@ def search():
 
 
 @plugin.route('/search/<query>')
+def search_results_route(query):
+    search_results(unquote(query))
+
+
 def search_results(query, group=None):
     """ A search: each kind of result (Videos, Films, Shows, Events) as a
     folder, then the top results. Athletes are left out: their pages are not
@@ -539,7 +553,7 @@ def search_results(query, group=None):
         total = (col.get('meta') or {}).get('total') or len(col.get('items'))
         list_item = ListItem('{} ({})'.format(col.get('label'), total))
         list_item.setArt(dict(icon='DefaultFolder.png', thumb=addon_icon()))
-        addDirectoryItem(handle=plugin.handle, url=plugin.url_for(search_group, query=query, group=index),
+        addDirectoryItem(handle=plugin.handle, url=plugin.url_for(search_group, query=quote(query, safe=''), group=index),
                          listitem=list_item, isFolder=True)
     top = next((c for c in collections if c.get('collection_type') == 'top_results'), {})
     for item in top.get('items') or []:
@@ -553,7 +567,9 @@ def search_results(query, group=None):
 
 @plugin.route('/search/<query>/<group>')
 def search_group(query, group):
-    search_results(query, group)
+    """ The routing library neither escapes nor unescapes path parts: the
+    query is escaped where the URL is built (a query like 'AC/DC'). """
+    search_results(unquote(query), group)
 
 
 def build_menu(items_url, page=1, next_url=None, extras=False):
@@ -568,6 +584,7 @@ def build_menu(items_url, page=1, next_url=None, extras=False):
         content = redbull.get_content(items_url, page)
     except IOError:
         ok_dialog(localize(30220), localize(30221))  # Error getting data from Redbull server
+        endOfDirectory(plugin.handle, succeeded=False)
         return
 
     if content.get('links'):
@@ -590,6 +607,7 @@ def build_menu(items_url, page=1, next_url=None, extras=False):
 
     if not list_items:
         ok_dialog(localize(30222), localize(30223))  # No results found
+        endOfDirectory(plugin.handle, succeeded=False)
         return
 
     for list_item in list_items:
@@ -687,7 +705,7 @@ def generate_list_item(element, element_type, in_my_list=False):
     if menu:
         list_item.addContextMenuItems(menu)
 
-    if list_item.getArt('thumb') is None:
+    if not list_item.getArt('thumb'):  # Kodi answers '' for no art, never None
         list_item.setArt(dict(thumb=addon_icon()))
 
     list_item.setInfo(type='Video', infoLabels=info_labels)
@@ -708,5 +726,9 @@ def _local_time(iso):
 
 
 def run(params):
-    """ Run the routing plugin """
+    """ Run the routing plugin. Kodi reuses this interpreter between calls
+    (reuselanguageinvoker), so what one call learnt about the sign-in is
+    forgotten before the next: it re-reads account.json (a sign-in, a
+    sign-out or a refresh token rotated by another call). """
+    del _SIGNED_IN[:]
     plugin.run(params)

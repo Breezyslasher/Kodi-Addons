@@ -82,12 +82,24 @@ msgctxt "#30875"
 msgid "Install IPTV Manager add-on…"
 msgstr ""
 
+msgctxt "#30876"
+msgid "Install IPTV Manager, which puts Red Bull TV's 24/7 channel and its guide in Kodi's TV guide."
+msgstr ""
+
 msgctxt "#30877"
 msgid "Enable IPTV Manager integration"
 msgstr ""
 
+msgctxt "#30878"
+msgid "Give IPTV Manager Red Bull TV's 24/7 channel and its programme guide."
+msgstr ""
+
 msgctxt "#30879"
 msgid "IPTV Manager settings…"
+msgstr ""
+
+msgctxt "#30880"
+msgid "Open IPTV Manager's own settings."
 msgstr ""
 
 
@@ -218,4 +230,8 @@ msgstr ""
 
 msgctxt "#30055"
 msgid "Next page ({page} of {pages})"
+msgstr ""
+
+msgctxt "#30059"
+msgid "Red Bull confirmed the code but did not hand Kodi a sign-in it can use. Try signing in with your email instead."
 msgstr ""

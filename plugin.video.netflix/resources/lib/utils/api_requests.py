@@ -474,7 +474,47 @@ def remove_watched_status(videoid):
 
 
 def _remove_watched_status_graphql(videoid):
-    """Remove the item from "continue watching" the way the website does"""
+    """Remove the item from "continue watching" the way the website does
+
+    The website card calls RemoveFromContinueEngaging (the newer one, the row holds games as well),
+    RemoveFromContinueWatching is the backup"""
+    try:
+        response = common.make_call(
+            'post_graphql',
+            {'operation_name': 'RemoveFromContinueEngaging',
+             'operation_id': graphql_params.OP_REMOVE_FROM_CONTINUE_ENGAGING,
+             'variables': {'input': {'unifiedEntityId': f'Video:{videoid.value}', 'trackId': 0}},
+             'referer': f'https://www.netflix.com/title/{videoid.value}'})
+        if common.get_path_safe(['data', 'removeFromContinueEngaging', 'success'], response, False, False):
+            LOG.info('CONTINUE WATCHING: the title {} was removed (RemoveFromContinueEngaging)', videoid.value)
+            return
+        LOG.warn('RemoveFromContinueEngaging not confirmed ({}), trying RemoveFromContinueWatching',
+                 common.get_path_safe(['data', 'removeFromContinueEngaging', 'errors'], response, False, None)
+                 or response.get('errors'))
+    except (APIError, HttpError401, req_exceptions.HTTPError) as exc:
+        LOG.warn('RemoveFromContinueEngaging failed ({}), trying RemoveFromContinueWatching', type(exc).__name__)
+    _remove_from_continue_watching_graphql(videoid)
+
+
+def hide_title_viewing(videoid):
+    """Hide a title from the viewing history of the profile"""
+    return common.make_call('hide_title_viewing', videoid.value)
+
+
+def hide_all_viewings():
+    """Hide all the viewing history of the profile"""
+    return common.make_call('hide_all_viewings')
+
+
+def get_rolling_reminder_state(videoid):
+    return common.make_call('get_rolling_reminder_state', videoid.value)
+
+
+def set_rolling_reminder(videoid, add):
+    return common.make_call('set_rolling_reminder', {'video_id': videoid.value, 'add': add})
+
+
+def _remove_from_continue_watching_graphql(videoid):
     # The website asks for the title by its unified id, the plain number is not accepted
     response = common.make_call(
         'post_graphql',

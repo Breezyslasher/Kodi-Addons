@@ -21,7 +21,7 @@ def launch(addon):
 
     # Check if systemd-run can be used in user-mode
     systemctl_mode = ''
-    if os.environ.get('DBUS_SESSION_BUS_ADDRESS') is not None or os.environ.get('XDG_RUNTIME_DIR') is not None:
+    if user_systemd_running():
         systemd_args.append('--user')
         systemctl_mode = ' --user'  # the unit has to be stopped in the same mode
     elif os.geteuid() != 0:
@@ -113,6 +113,8 @@ def launch(addon):
 
     # If the command was successful, display status messages and wait for steamlink to shut down kodi
     xbmc.log(f'Reading: {logfile}', xbmc.LOGINFO)
+    is_active_command = ['systemctl'] + systemctl_mode.split() + ['is-active', '--quiet', 'steamlink']
+    idle_ms = 0
     with open(logfile, 'r', encoding='utf-8') as f:
         while True:
             if p_dialog.iscanceled():
@@ -132,7 +134,21 @@ def launch(addon):
 
             if not line:
                 xbmc.sleep(10)
-                continue
+                idle_ms += 10
+                # The launcher ended without a final status line (killed, or
+                # an old launcher): don't wait forever.
+                if idle_ms >= 1000:
+                    idle_ms = 0
+                    if subprocess.run(is_active_command, stdout=DEVNULL, stderr=DEVNULL).returncode != 0:
+                        line = f.readline()  # anything written just before it ended
+                        if not line:
+                            xbmc.log('steamlink: launcher ended without a result', xbmc.LOGERROR)
+                            p_dialog.close()
+                            xbmcgui.Dialog().ok(addon.getLocalizedString(30200), addon.getLocalizedString(30203))
+                            return
+                if not line:
+                    continue
+            idle_ms = 0
 
             if line.startswith("###ACTION(kodi-stop)"):
                 xbmc.log(f'steamlink: Waiting to exit...', xbmc.LOGINFO)
@@ -312,6 +328,21 @@ def speaker_setup_write_alsa_config(addon):
     # Write new config to asoundrc file
     pathlib.Path(asoundrc_path).write_text(template)
     xbmc.log('New ALSA config file written to {}'.format(asoundrc_path), xbmc.LOGINFO)
+
+
+def user_systemd_running():
+    """True if a systemd user instance is running, so 'systemd-run --user' works.
+
+    XDG_RUNTIME_DIR or DBUS_SESSION_BUS_ADDRESS being set doesn't prove that.
+    """
+    try:
+        state = subprocess.run(['systemctl', '--user', 'is-system-running'], stdout=PIPE,
+                               stderr=DEVNULL, text=True, timeout=5).stdout.strip()
+    except Exception as e:
+        xbmc.log(f'steamlink: systemctl --user is-system-running failed: {e}', xbmc.LOGINFO)
+        return False
+    xbmc.log(f'steamlink: systemd user instance: {state or "none"}', xbmc.LOGINFO)
+    return state in ('running', 'degraded', 'starting', 'initializing')
 
 
 def get_resource_path(sub_path):

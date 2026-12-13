@@ -375,6 +375,13 @@ def add_playable(entry, cast=None):
     # finished game keeps its Kodi resume point, so it needs no such hand-off.
     if live_sport and (entry.get("resume") or {}).get("position"):
         play_params["resume_pos"] = int(entry["resume"]["position"])
+    # On-demand item with a Kodi resume point: tell the play flow so the service
+    # leaves resume to Kodi (which respects a "Play from beginning" choice)
+    # rather than also seeking to Apple's watched.time. Without it (a title
+    # reached via search/browse, not Continue Watching), the service may resume
+    # to watched.time -- the cross-device resume that has no Kodi point to rely on.
+    elif not live_sport and resume.get("position") and resume.get("total"):
+        play_params["has_kodi_resume"] = 1
     xbmcplugin.addDirectoryItem(
         HANDLE,
         url(action="play", **play_params),
@@ -510,6 +517,8 @@ def show_people(people):
 def show_person(api, person_id, name=""):
     """A person's own page: their details, then their films and shows."""
     if not person_id:
+        # Close the directory, or the list is left spinning on a bad id.
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
         return
     info = api.get_person_info(person_id)
     title = info.get("name") or name
@@ -587,6 +596,14 @@ def do_sign_out(auth, api):
     except Exception as exc:
         kodiutils.log_error("Sign-out request failed: %s" % exc)
     auth.clear()
+    # Playback left the account's bearer / media-user-token in these caches;
+    # a sign-out must not leave them on disk for the licence proxy or the
+    # reporter to reuse. They are rebuilt by the next playback.
+    for cache in ("playback_context.json", PLAYBACK_REPORT_CACHE):
+        try:
+            kodiutils.write_json(cache, {})
+        except Exception:
+            pass
     kodiutils.notify(L("sign_out"))
 
 
@@ -906,7 +923,7 @@ def pick_live_mode(resume_seconds=None):
 
 
 def do_play(api, item_id, item_type, external_id=None, kp_start=None, kp_end=None,
-            resume_pos=None):
+            resume_pos=None, has_kodi_resume=False):
     # An event carried in with its own feed (Continue Watching) plays that
     # feed directly. Only when the feed is not already known is the picker
     # offered, and only for an event that has more than one.
@@ -963,15 +980,18 @@ def do_play(api, item_id, item_type, external_id=None, kp_start=None, kp_end=Non
         return
 
     kodiutils.notify(L("sd_notice"))
-    write_report_context(playback, content_id=item_id, item_type=item_type)
+    write_report_context(playback, content_id=item_id, item_type=item_type,
+                         has_kodi_resume=has_kodi_resume)
     play_item = build_isa_listitem(playback)
     if is_live:
         # A live game starts where the menu said (live edge, from start, catch
         # up, or the Resume seek above) -- never where Kodi last left it. Kodi
         # otherwise resumes a sporting event from its own stored bookmark for
-        # this path, seeking on top of the choice; resumetime 0 tells it not to.
-        # A finished game is left alone, so it resumes like any on-demand title.
-        play_item.setProperty("resumetime", "0")
+        # this path, seeking on top of the choice; a resume point of 0 tells it
+        # not to. A finished game is left alone, so it resumes like on-demand.
+        play_item.getVideoInfoTag().setResumePoint(0)
+    elif not (seek_plays or seek_seconds or playback.get("override")):
+        apply_preroll_skip(play_item, playback)
     # Playback resolves from an id, so the item Kodi shows while playing knew
     # nothing about the title and its plot read "Not available". A title's own
     # page carries the description and the cast, which shelf items do not.
@@ -981,6 +1001,38 @@ def do_play(api, item_id, item_type, external_id=None, kp_start=None, kp_end=Non
         apply_title_info(play_item, api.get_title_info(item_id, item_type))
 
     xbmcplugin.setResolvedUrl(HANDLE, True, play_item)
+
+
+def kodi_resuming():
+    """Whether Kodi is about to resume this item from its own resume point.
+
+    Kodi hands a plugin the viewer's choice from its Resume / Play from
+    beginning dialog as a fourth argument, "resume:true" or "resume:false"
+    (absent on older Kodi or a PlayMedia call, which are fresh plays).
+    """
+    return len(sys.argv) > 3 and sys.argv[3].strip().lower() == "resume:true"
+
+
+def apply_preroll_skip(play_item, playback):
+    """Start playback past Apple's intro ident with a seek on open.
+
+    The ident is unencrypted and the title after it is not, so seeking over it
+    once playback is running crosses from a clear period into an encrypted one
+    after the audio engine has buffered the clear part -- on some video drivers
+    that wedges the picture or leaves ~20s of audio to drain. Setting Kodi's
+    StartOffset instead makes Kodi seek as the stream opens, the same way its
+    own resume does, before anything is buffered. A Resume is left alone: Kodi
+    seeks to the resume point itself, which is already past the ident.
+    """
+    if not kodiutils.get_setting_bool("apple_skip_preroll", True):
+        return
+    if kodi_resuming():
+        return
+    pre = (playback.get("start_markers") or {}).get("pre_roll_end") or 0.0
+    if pre < 2:
+        return
+    play_item.setProperty("StartOffset", "%.3f" % pre)
+    kodiutils.log("Start offset: skip pre-roll ident, open at %.1fs" % pre)
 
 
 def apply_title_info(item, info):
@@ -1022,7 +1074,7 @@ def apply_title_info(item, info):
 
 
 def write_report_context(playback, duration=None, content_id=None,
-                         item_type=None):
+                         item_type=None, has_kodi_resume=False):
     """Leave the service what it needs to report this stream to Apple.
 
     Playback runs in a different process from this one, so the ids that mint
@@ -1035,6 +1087,14 @@ def write_report_context(playback, duration=None, content_id=None,
     if content_id:
         # Also what Continue Watching sends as its playerContentId.
         report["content_id"] = content_id
+    if item_type:
+        # Lets the service tell an episode (which has a next one) from a film.
+        report["play_type"] = item_type
+    # Whether Kodi has its own resume point for this item. When it does, the
+    # service leaves resume to Kodi (so "Play from beginning" is honoured); when
+    # it does not, the service may resume to Apple's watched.time instead.
+    if has_kodi_resume:
+        report["has_kodi_resume"] = True
     if playback.get("adam_id"):
         # A purchase reports its resume point to the MediaAPI playback-positions
         # endpoint (not the now-playing service), keyed by its store id; the
@@ -1407,7 +1467,8 @@ def router(paramstring):
         do_play(api, params.get("item_id"), params.get("item_type", "Movie"),
                 params.get("external_id"),
                 kp_start=params.get("kp_start"), kp_end=params.get("kp_end"),
-                resume_pos=params.get("resume_pos"))
+                resume_pos=params.get("resume_pos"),
+                has_kodi_resume=params.get("has_kodi_resume") == "1")
     elif action == "key_plays":
         show_key_plays(api, params.get("item_id"),
                        params.get("item_type", "SportingEvent"),

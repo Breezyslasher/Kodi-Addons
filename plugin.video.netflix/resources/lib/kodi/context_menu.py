@@ -63,7 +63,7 @@ def generate_context_menu_remind_me(videoid, is_set, trackid):
 
 
 def generate_context_menu_items(videoid, is_in_mylist, perpetual_range_start=None, add_remove_watched_status=False,
-                                trackid=None):
+                                trackid=None, menu_id=None):
     """Generate context menu items for a listitem"""
     items = []
 
@@ -91,6 +91,14 @@ def generate_context_menu_items(videoid, is_in_mylist, perpetual_range_start=Non
         list_action = 'remove_from_list' if is_in_mylist else 'add_to_list'
         items.insert(0, _ctx_item(list_action, videoid, {'perpetual_range_start': perpetual_range_start,
                                                          'trackid': trackid}))
+
+    if videoid.mediatype == common.VideoId.SHOW:
+        # The reminder of the new episodes of a show (the website offers it only for some shows)
+        items.append(_ctx_item('rolling_reminder', videoid))
+
+    if menu_id == 'viewingHistory' and videoid.mediatype in [common.VideoId.MOVIE, common.VideoId.SHOW]:
+        items.insert(0, _ctx_item('hide_all_viewings', videoid))
+        items.insert(0, _ctx_item('hide_viewing', videoid))
 
     if videoid.mediatype in [common.VideoId.MOVIE, common.VideoId.EPISODE]:
         # Add menu to allow change manually the watched status when progress manager is enabled

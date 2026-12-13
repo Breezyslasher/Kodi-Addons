@@ -50,3 +50,24 @@ master (`#EXTM3U`, 5 Mbit/s and 2 Mbit/s variants, no EXT-X-KEY) on
 `intro_st/intro_et/endcredit_st/endcredit_et` are filled in: e.g. *Stolen*
 (10596037) has intro 0-56 s and credits from 5435 s of 5743 s. Subtitles:
 `cc_path` (English) plus `cc_path_multi_lang` (French, AI-generated).
+
+## What the API offers beyond the add-on (2026-11-30)
+
+An audit of the shared web player (`tools/recon_player.py`, run on all three
+Future Today sites: Popcornflix, Fawesome, iFood.tv) against what the add-on
+calls and reads. Added:
+
+| | |
+|---|---|
+| `recipes.php?searchType=popular` | Popular (main menu); up to 1000 titles |
+| `recipes.php?searchType=similar&keys=<node_id>` | More like this (context menu); up to 100 (`nid=` answers "fail") |
+| `trailer_url` / `trailer_format` (hls, mp4) | Play trailer; on ~7% of iFood.tv / Fawesome titles, none on Popcornflix |
+| `leaving_soon`, `new_overlay`, `new_episode_overlay` | label overlays |
+| a stream field `comingsoon-<YYYY-MM-DD>` | the player's isComingSoon: "Coming soon. Stay tuned!"; shown with the date |
+| `bg_image_portrait`, `primary_genre`, `mood_tags`, `cast` ([{name, role}]) | poster, genre, tags, cast |
+| `drm.php` -> `customdata`; Widevine licence `https://wv-keyos.licensekeyserver.com/` with header `CustomData` | a title with only a Widevine DASH stream (none seen yet: every drm=1 title also has a clear HLS) |
+
+Left out: `getSuggestions.php` (type-ahead), `tp.php` (seek thumbnails),
+`applogger.php` / `vmap-create.php` (ad and view logging), `get-ip.php`,
+share links. `rating_average`, `user_rating`, `top_overlay` came back empty
+on every title read.
