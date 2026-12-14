@@ -14,7 +14,7 @@ import routing
 import xbmc
 
 import kodilogging
-from kodiutils import (addon_fanart, addon_icon, addon_name, addon_path, addon_profile, get_search_string, has_addon,
+from kodiutils import (addon_fanart, addon_icon, addon_name, addon_path, addon_profile, get_search_string, has_addon, set_video_info,
                        localize, ok_dialog, play, show_listing, TitleItem)
 
 from redbull import RedBullTV
@@ -417,7 +417,7 @@ def play_uid(uid):
             choice = xbmcgui.Dialog().contextmenu([localize(30051, time=_clock(position)), localize(30052)])
             if choice < 0:
                 import xbmcplugin
-                xbmcplugin.setResolvedUrl(plugin.handle, False, xbmcgui.ListItem())
+                xbmcplugin.setResolvedUrl(plugin.handle, False, xbmcgui.ListItem(offscreen=True))
                 return
             start = position if choice == 0 else 0
     play(redbull.get_play_url(uid))
@@ -551,7 +551,7 @@ def search_results(query, group=None):
     from xbmcgui import ListItem
     for index, col in enumerate(groups):
         total = (col.get('meta') or {}).get('total') or len(col.get('items'))
-        list_item = ListItem('{} ({})'.format(col.get('label'), total))
+        list_item = ListItem('{} ({})'.format(col.get('label'), total), offscreen=True)
         list_item.setArt(dict(icon='DefaultFolder.png', thumb=addon_icon()))
         addDirectoryItem(handle=plugin.handle, url=plugin.url_for(search_group, query=quote(query, safe=''), group=index),
                          listitem=list_item, isFolder=True)
@@ -618,7 +618,7 @@ def build_menu(items_url, page=1, next_url=None, extras=False):
     if next_url and (meta.get('total') or 0) > page * PAGE_SIZE:
         from xbmcgui import ListItem
         pages = (meta['total'] + PAGE_SIZE - 1) // PAGE_SIZE
-        more = ListItem(localize(30055, page=page + 1, pages=pages))
+        more = ListItem(localize(30055, page=page + 1, pages=pages), offscreen=True)
         more.setArt(dict(icon='DefaultFolder.png', thumb='DefaultFolder.png'))
         addDirectoryItem(handle=plugin.handle, url=next_url, listitem=more, isFolder=True)
 
@@ -627,7 +627,7 @@ def build_menu(items_url, page=1, next_url=None, extras=False):
 
 def generate_list_item(element, element_type, in_my_list=False):
     from xbmcgui import ListItem
-    list_item = ListItem(element.get('label') or element.get('title') or '')
+    list_item = ListItem(element.get('label') or element.get('title') or '', offscreen=True)
     info_labels = dict(title=element.get('title'))
     uid = element.get('id')
     resources = element.get('resources')
@@ -708,7 +708,7 @@ def generate_list_item(element, element_type, in_my_list=False):
     if not list_item.getArt('thumb'):  # Kodi answers '' for no art, never None
         list_item.setArt(dict(thumb=addon_icon()))
 
-    list_item.setInfo(type='Video', infoLabels=info_labels)
+    set_video_info(list_item, info_labels)
 
     return list_item
 

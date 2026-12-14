@@ -55,7 +55,7 @@ class RedBullTV():
             request = Request('https://www.redbull.tv/en', headers={'User-Agent': 'Mozilla/5.0'})
             page = to_unicode(urlopen(request, timeout=20).read()).replace('\\"', '"')
         except Exception as exc:  # pylint: disable=broad-except
-            xbmc.log('Live channels from redbull.tv: {exc}'.format(exc=exc), xbmc.LOGINFO)
+            xbmc.log('Live channels from redbull.tv: {exc}'.format(exc=exc), xbmc.LOGWARNING)
             return list(self.LIVE_CHANNELS)
         found = []
         for match in re.finditer(r'"id":"(rrn:content:video-channels:[0-9a-f-]+)"', page):
