@@ -1457,11 +1457,11 @@ class AppleTVApi(object):
                  else [c for c in wanted if c in renditions])
         if not codes:
             return []
-        # Apple's on-demand subtitles run ahead of the picture by a fixed amount
-        # (its video timeline starts at a ~10s presentation offset, which the
-        # WebVTT X-TIMESTAMP-MAP encodes as MPEGTS:900000), and Kodi does not
-        # correct for it on an external file. Delay every cue by that amount;
-        # the setting lets it be trimmed if a title ever needs a different value.
+        # Apple's WebVTT cue times are not the picture's: each segment's
+        # X-TIMESTAMP-MAP says where its cues sit on the video timeline (usually
+        # MPEGTS:900000, 10 s), and Kodi ignores it on an external file. Each
+        # segment is shifted by its own map (_merge_vtt); a number in the
+        # "Subtitle delay" setting replaces that with a flat delay.
         delay = self._subtitle_delay(lines)
         sub_dir = os.path.join(kodiutils.profile_dir(), self.SUBTITLE_DIR)
         try:
@@ -1492,23 +1492,24 @@ class AppleTVApi(object):
             except Exception as exc:
                 kodiutils.log_error("Could not write subtitle %s: %s" % (code, exc))
         if out:
-            kodiutils.log("Fetched %d subtitle track(s); delayed %.1fs"
-                          % (len(out), delay))
+            kodiutils.log("Fetched %d subtitle track(s); %s" % (
+                len(out), "delayed %.1fs (setting)" % delay if delay is not None
+                else "timed from X-TIMESTAMP-MAP"))
         return out
 
     @staticmethod
     def _subtitle_delay(master_lines):
-        """Seconds to delay the subtitles by. A manual override wins; otherwise
-        the default (10s, Apple's presentation offset)."""
+        """A flat delay in seconds from the "Subtitle delay" setting, or None
+        to time every segment from its own X-TIMESTAMP-MAP."""
         override = (kodiutils.get_setting("subtitle_delay") or "").strip()
         if override:
             try:
                 return float(override)
             except ValueError:
                 pass
-        return 10.0
+        return None
 
-    def _subtitle_vtt(self, playlist_url, headers, delay=0.0):
+    def _subtitle_vtt(self, playlist_url, headers, delay=None):
         """Build one .vtt from a subtitle playlist's real (non-padding) WebVTT
         segments.
 
@@ -1527,7 +1528,8 @@ class AppleTVApi(object):
 
         Apple pads stretches it has no cues for with empty-*.webvtt segments.
         Those are skipped, but still count towards the running position.
-        delay shifts every cue later to line up with the picture.
+        delay, when given, replaces each segment's X-TIMESTAMP-MAP offset with
+        a flat shift (see _merge_vtt).
         """
         from urllib.parse import urljoin
         try:
@@ -1588,17 +1590,22 @@ class AppleTVApi(object):
         return None
 
     @staticmethod
-    def _merge_vtt(parts, delay=0.0):
+    def _merge_vtt(parts, delay=None):
         """Merge (segment text, asset position) pairs into one file with a
         single header.
 
         Each cue is shifted by the position of the asset it came from, which
-        places it in stream time, plus the flat delay that lines Apple's cue
-        timeline up with the picture. STYLE blocks and cue text pass through
-        untouched. X-TIMESTAMP-MAP is dropped, as Kodi ignores it on an
-        external file.
+        places it in stream time, plus the segment's own offset onto the
+        picture: its X-TIMESTAMP-MAP=MPEGTS:<90 kHz>,LOCAL:<cue time> says the
+        cue time LOCAL plays at MPEGTS (RFC 8216, 3.5), so a cue at t plays at
+        t - LOCAL + MPEGTS/90000. Apple's usual MPEGTS:900000,LOCAL:0 is 10 s,
+        the delay this used to apply to every title. A segment without a map
+        gets those 10 s; delay, when given (the setting), replaces the offset
+        for every segment. STYLE blocks and cue text pass through untouched.
+        X-TIMESTAMP-MAP is dropped, as Kodi ignores it on an external file.
         """
         import re
+        map_re = re.compile(r'X-TIMESTAMP-MAP=(.*)', re.I)
         cue_re = re.compile(
             r'(\d{2}:)?\d{2}:\d{2}\.\d{3}\s*-->\s*(\d{2}:)?\d{2}:\d{2}\.\d{3}')
         ts_re = re.compile(r'((?:\d{2}:)?\d{2}:\d{2}\.\d{3})')
@@ -1618,9 +1625,26 @@ class AppleTVApi(object):
             s = sec % 60
             return "%02d:%02d:%06.3f" % (h, m, s)
 
+        def map_offset(part):
+            """Seconds from a segment's cue times to the picture, from its
+            X-TIMESTAMP-MAP; 10.0 without one."""
+            m = map_re.search(part)
+            if not m:
+                return 10.0
+            fields = dict(f.split(":", 1) for f in m.group(1).strip().split(",") if ":" in f)
+            try:
+                mpegts = int(fields.get("MPEGTS", "900000").strip()) / 90000.0
+                local = to_sec(fields.get("LOCAL", "00:00:00.000").strip())
+            except ValueError:
+                return 10.0
+            return mpegts - local
+
         out = ["WEBVTT", ""]
+        offsets = set()
         for part, start in parts:
-            shift = start + delay
+            offset = delay if delay is not None else map_offset(part)
+            offsets.add(round(offset, 3))
+            shift = start + offset
             for line in part.splitlines():
                 s = line.strip()
                 if s.startswith("WEBVTT") or s.startswith("X-TIMESTAMP-MAP"):
@@ -1629,6 +1653,11 @@ class AppleTVApi(object):
                     line = ts_re.sub(lambda mt: fmt(to_sec(mt.group(1)) + shift), line)
                 out.append(line)
             out.append("")
+        if delay is None:
+            # Something other than [10.0] here is a title whose subtitles were
+            # off by that much before this was read from the map.
+            kodiutils.log("Subtitle timing from X-TIMESTAMP-MAP: offset(s) %s s"
+                          % ", ".join("%g" % o for o in sorted(offsets)))
         return "\n".join(out) + "\n"
 
     def _build_playback(self, assets, require_user_token=True, seek_plays=None,
