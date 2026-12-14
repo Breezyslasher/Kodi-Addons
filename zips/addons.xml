@@ -1748,7 +1748,7 @@ Streaming addons (YouTube, Disney+ and friends) follow by plugin path, so every 
     </assets>
   </extension>
 </addon>
-<addon id="plugin.video.tubitv" name="TubiTV" version="2026.12.8" provider-name="Lunatixz, Breezyslasher">
+<addon id="plugin.video.tubitv" name="TubiTV" version="2026.12.13" provider-name="Lunatixz, Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
 		<import addon="script.module.t1mlib" version="4.0.9"/>
@@ -1778,6 +1778,16 @@ Streaming addons (YouTube, Disney+ and friends) follow by plugin path, so every 
 		<website>https://tubitv.com/</website>
 		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
 		<news>
+2026.12.13 - Fixes
+- No longer crashes on every start when Tubi cannot be reached.
+- Changing to sign-in details that fail no longer keeps using the
+  previous account.
+- A title that fails to play is no longer mistaken for the next video,
+  so the skip buttons and progress go to the right title.
+- Saved details that stop working no longer disable Next episode.
+- Search no longer asks again after Add to My List or Remove from
+  Continue Watching.
+
 2026.12.8
 - Release notes shortened; ready for Kodi's official repository
 
@@ -1798,6 +1808,41 @@ Streaming addons (YouTube, Disney+ and friends) follow by plugin path, so every 
   progress reported to Tubi; ratings and language.
 - Library export as .strm files.
 		</news>
+		<assets>
+			<icon>resources/images/icon.png</icon>
+			<fanart>resources/images/fanart.jpg</fanart>
+		</assets>
+	</extension>
+</addon>
+<addon id="plugin.video.tubitv" name="TubiTV" version="2026.12.8" provider-name="Lunatixz, Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.0"/>
+		<import addon="script.module.t1mlib" version="4.0.9"/>
+		<import addon="script.module.requests" version="2.22.0"/>
+		<import addon="script.module.skipbuttons" version="1.0.1"/>
+		<import addon="inputstream.adaptive" version="2.6.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Tubi TV</summary>
+		<description lang="en_GB">Tubi TV has the largest library of FREE videos of hit and cult TV shows and films.
+
+* Browse the Tubi categories, series and films
+* Home, My List and Continue Watching from your account
+* Live TV, with IPTV Manager integration for the Kodi TV guide
+* Search the Tubi catalogue
+* Add films and shows to the Kodi library as .strm files
+* Optional Tubi account sign-in
+* PseudoTV Live support</description>
+		<disclaimer lang="en_GB">Feel free to use this script. For information visit the wiki.</disclaimer>
+		<platform>all</platform>
+		<language>en</language>
+		<license>GPL-2.0-or-later</license>
+		<website>https://tubitv.com/</website>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
 		<assets>
 			<icon>resources/images/icon.png</icon>
 			<fanart>resources/images/fanart.jpg</fanart>
@@ -3566,6 +3611,79 @@ v0.2.5
         </assets>
     </extension>
 </addon>
+<addon id="plugin.video.frndlytv" name="Friendly TV" version="2026.12.13" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.3.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Friendly TV live channels, guide and on-demand for Kodi</summary>
+		<description lang="en_GB">Watch the live channel lineup, the programme guide and the on-demand catalogue from your own Friendly TV subscription, playing back through InputStream Adaptive with Widevine DRM.
+
+Friendly TV runs on Revlet, and this addon speaks the same private endpoints as the web player at watch.frndlytv.com. Sign in with the email address and password you already use.
+
+Features:
+* Live TV: every channel in your lineup, each showing what is on right now
+* Guide: a day of schedule per channel
+* Search across the channel lineup and the next twelve hours of guide
+* Record an episode or a whole series, and stop or delete a recording
+* The service's own Home, Movies, TV and My Stuff pages
+* Widevine playback through InputStream Adaptive, with no licence proxy -- Friendly TV's licence server speaks raw Widevine, so Kodi talks to it directly
+* Concurrent-stream slots are released when playback stops, so the account does not lock itself out
+* Optional IPTV Manager integration, putting the lineup and guide in Kodi's own TV section
+
+Your subscription, your account, your lineup. Nothing is proxied through a third party.</description>
+		<disclaimer lang="en_GB">Not affiliated with or endorsed by Friendly Technologies or Frndly TV. This addon uses private, undocumented endpoints; use it with your own subscription.</disclaimer>
+		<language></language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>2026.12.13
+- Fixes the service following the wrong play: a slot noted by a play that
+  never started is no longer picked up by the next video.
+- Fixes a leaked stream slot when one title starts straight after another
+  ("too many devices" with nothing watching), and recovers one left by a
+  failed play.
+- The next episode plays only when one really ends; a Kodi playlist keeps
+  picking its own.
+- Offers sign-in again when a saved password stops working.
+- Installs on Kodi 20+, which it has always required.
+
+2026.12.8
+- Solid icon (no transparent corners); fanart as JPEG
+- Release notes shortened; ready for Kodi's official repository
+
+2026.11.29
+- Long plays stay alive: the service sends the stream's keepalive on the
+  interval the stream asks for.
+- Autoplay the next episode when an on-demand title really ends (not when
+  you stop it, never for live). Setting: "Play the next episode
+  automatically".
+- The stream slot is released before the next episode starts.
+
+2026.9.1 - First release
+- Live TV with what is on now, a day of guide per channel, and "What's on
+  at..." by half hour.
+- Search across the channel line-up and the next twelve hours of guide.
+- Record an episode, a series or a film (Coming Soon included), and stop or
+  delete a recording.
+- The service's Home, Movies, TV and My Stuff pages.
+- Widevine playback through InputStream Adaptive; stream slots are released
+  when playback stops.
+- Optional IPTV Manager integration for Kodi's TV section.
+        </news>
+	</extension>
+</addon>
 <addon id="plugin.video.frndlytv" name="Friendly TV" version="2026.12.8" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
@@ -3603,29 +3721,6 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.8
-- Solid icon (no transparent corners); fanart as JPEG
-- Release notes shortened; ready for Kodi's official repository
-
-2026.11.29
-- Long plays stay alive: the service sends the stream's keepalive on the
-  interval the stream asks for.
-- Autoplay the next episode when an on-demand title really ends (not when
-  you stop it, never for live). Setting: "Play the next episode
-  automatically".
-- The stream slot is released before the next episode starts.
-
-2026.9.1 - First release
-- Live TV with what is on now, a day of guide per channel, and "What's on
-  at..." by half hour.
-- Search across the channel line-up and the next twelve hours of guide.
-- Record an episode, a series or a film (Coming Soon included), and stop or
-  delete a recording.
-- The service's Home, Movies, TV and My Stuff pages.
-- Widevine playback through InputStream Adaptive; stream slots are released
-  when playback stops.
-- Optional IPTV Manager integration for Kodi's TV section.
-        </news>
 	</extension>
 </addon>
 <addon id="plugin.video.frndlytv" name="Friendly TV" version="2026.11.29" provider-name="Breezyslasher">

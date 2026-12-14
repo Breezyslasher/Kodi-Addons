@@ -164,7 +164,20 @@ def route_root(update=False):
                      "now: trending films, trending shows, and the titles "
                      "people are searching for."),
     }
-    for entry in client.menus():
+    try:
+        menus = client.menus()
+    except (api.ApiError, auth.AuthError) as exc:
+        # A dead stored session -- a password changed on the web is the usual
+        # reason, and the cached config hides it until the copy on disk is a
+        # day old. Offer the way back in: an empty folder and "something went
+        # wrong" on every launch leaves nothing to press.
+        kodiutils.log("root menu: %s" % exc)
+        _root_entry("account", "Sign in to Friendly TV", url(action="signin"),
+                    plot="Friendly TV would not accept the saved sign-in. "
+                         "Enter your email address and password again.")
+        return finish(update=update)
+
+    for entry in menus:
         path = entry["path"]
         if path == "guide":
             # The addon's own guide above is a richer listing of the same
@@ -415,12 +428,28 @@ SLOT_MS = 30 * 60 * 1000
 SLOTS = 24
 
 
+def _utc_offset_ms():
+    """How far local time is ahead of UTC right now, in milliseconds."""
+    try:
+        west = (time.altzone if time.daylight and time.localtime().tm_isdst
+                else time.timezone)
+        return int(-west * 1000)
+    except Exception:
+        return 0
+
+
 def route_guide_times():
     """The half hours, so a time can be picked before a channel."""
     now = int(time.time() * 1000)
     # The half hour currently in progress, not the next one: "what is on now"
     # is the first thing anyone wants from a guide.
-    first = now - (now % SLOT_MS)
+    #
+    # Aligned in local time rather than against the epoch, which is UTC. A
+    # plain modulo gives UTC half hours, and those are local half hours only
+    # where the zone's offset is a whole or half hour: at +05:45 (Nepal) or
+    # +12:45 (Chatham Islands) every slot was labelled :15 or :45.
+    offset = _utc_offset_ms()
+    first = (now + offset) - ((now + offset) % SLOT_MS) - offset
     for index in range(SLOTS):
         when = first + index * SLOT_MS
         label = _clock(when)
@@ -2060,6 +2089,11 @@ def route_iptv(kind, port):
         manager.send_epg()
 
 
+# The routes that answer with a stream rather than a listing. Kodi waits for
+# setResolvedUrl from these, and ending a directory instead leaves it waiting.
+PLAY_ACTIONS = ("play", "play_page", "guide_play")
+
+
 def main():
     """Dispatch, and never leave Kodi with an unexplained directory failure.
 
@@ -2072,11 +2106,23 @@ def main():
         _dispatch()
     except Exception as exc:
         import traceback
+        params = dict(parse_qsl(sys.argv[2][1:])) if len(sys.argv) > 2 else {}
+        action = params.get("action", "")
         kodiutils.log_error("unhandled error in %s: %s\n%s"
                             % (sys.argv[2:3] or "?", exc,
                                traceback.format_exc()))
         kodiutils.notify("Something went wrong; see the log")
-        if HANDLE >= 0:
+        if action in PLAY_ACTIONS:
+            # A play that got far enough to ask for a stream has already had
+            # its slot noted down; the play is not happening, so the note has
+            # to go, or the service follows a stream nobody is watching.
+            kodiutils.delete_file(playback.CONTEXT_FILE)
+            if HANDLE >= 0:
+                # What Kodi is waiting for from a play route. An
+                # endOfDirectory here is answering a different question, and
+                # leaves it to time the play out on its own.
+                xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+        elif HANDLE >= 0:
             # Ended as a success so Kodi shows an empty folder and the
             # message, rather than its own error dialog on top of ours.
             xbmcplugin.endOfDirectory(HANDLE)

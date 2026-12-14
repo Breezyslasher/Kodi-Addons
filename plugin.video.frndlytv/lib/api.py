@@ -190,7 +190,11 @@ class Api(object):
         rebuilt the session and this one has nothing to do.
         """
         with self._signing_in:
-            if stale_id and self.session.session_id != stale_id:
+            current = self.session.session_id
+            # A different, usable id means another thread has already done
+            # it. Compared this way round so that no value of stale_id --
+            # empty included -- can turn the check off.
+            if current and current != stale_id:
                 return
             self.session.refresh()
 
@@ -220,7 +224,11 @@ class Api(object):
             kodiutils.write_json(CONFIG_FILE, {"fetched_at": time.time(),
                                                "body": self._config})
         except ApiError as exc:
-            # A stale copy is better than no menu at all.
+            # A stale copy is better than no menu at all. AuthError is
+            # deliberately not caught: it means the stored session is dead,
+            # and answering with a cached menu would draw a screen of folders
+            # that every one of them fails to open. The routes let it through
+            # to say so -- route_root offers the way back in.
             kodiutils.log("could not refresh the config (%s)" % exc)
             self._config = (cached or {}).get("body") or {}
         return self._config

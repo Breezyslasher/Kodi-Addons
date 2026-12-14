@@ -248,8 +248,18 @@ class Session(object):
         if not email or not password:
             raise AuthError("Not signed in. Add your Friendly TV email and "
                             "password in the addon's settings.")
-        self.session_id = ""
-        return self.sign_in(email, password)
+        # Not blanked before the round trip. A request that goes out while
+        # it is empty carries an empty session id, and the "has another
+        # thread already rebuilt this?" guard in Api._resign is keyed on the
+        # id the failing request used -- an empty one reads as "no id to
+        # compare", skips the guard, and every thread in a fan-out signs in
+        # again. Cleared only if the sign-in fails, so a session known to be
+        # bad is not left behind looking usable.
+        try:
+            return self.sign_in(email, password)
+        except AuthError:
+            self.session_id = ""
+            raise
 
 
 def _json(reply):

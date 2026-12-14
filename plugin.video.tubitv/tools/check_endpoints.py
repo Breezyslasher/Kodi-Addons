@@ -18,8 +18,9 @@ title leaves the catalogue.
 
     python3 plugin.video.tubitv/tools/check_endpoints.py
 
-Then runs tools/test_skipbuttons.py, the service's skip buttons with Kodi
-stubbed (no network).
+Then runs the offline tests with Kodi stubbed (no network):
+tools/test_skipbuttons.py, the service's skip buttons, and
+tools/test_audit_fixes.py, the six fixes from the 2026-11-22 audit.
 
 Exits non-zero if any check fails. Needs `requests`, which the addon needs
 too; nothing else outside the standard library.
@@ -330,12 +331,16 @@ def main():
 
     status = checks.report()
 
-    # The service's skip buttons, offline (Kodi and the dialog stubbed), so a
-    # change to them or to script.module.skipbuttons fails the same check.
-    print('\n===== offline: tools/test_skipbuttons.py', flush=True)
-    skip = subprocess.call([sys.executable, '-I', '-u', os.path.join(ADDON, 'tools', 'test_skipbuttons.py')])
-    print('===== offline: %s' % ('passed' if skip == 0 else 'FAILED (exit %d)' % skip), flush=True)
-    return status or skip
+    # The offline tests (Kodi and the network stubbed), so a change to the
+    # service, the sign-in, search or script.module.skipbuttons fails the
+    # same check: the skip buttons, then the 2026-11-22 audit's six fixes.
+    failed = 0
+    for test in ('test_skipbuttons.py', 'test_audit_fixes.py'):
+        print('\n===== offline: tools/%s' % test, flush=True)
+        code = subprocess.call([sys.executable, '-I', '-u', os.path.join(ADDON, 'tools', test)])
+        print('===== offline: %s' % ('passed' if code == 0 else 'FAILED (exit %d)' % code), flush=True)
+        failed = failed or code
+    return status or failed
 
 
 if __name__ == '__main__':
