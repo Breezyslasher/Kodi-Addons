@@ -132,6 +132,23 @@ class ListItem(object):
     def setInfo(self, type=None, infoLabels=None):
         self.info.update(infoLabels or {})
 
+    def getVideoInfoTag(self):
+        # Kodi 20's InfoTagVideo: each setter records the info label it sets.
+        info = self.info
+        names = {"setTitle": "title", "setPlot": "plot", "setDuration": "duration",
+                 "setPremiered": "premiered", "setGenres": "genre", "setYear": "year",
+                 "setMpaa": "mpaa", "setMediaType": "mediatype", "setSeason": "season",
+                 "setEpisode": "episode", "setTvShowTitle": "tvshowtitle"}
+
+        class Tag(object):
+            def __getattr__(self, name):
+                if name in names:
+                    return lambda value: info.__setitem__(names[name], value)
+                if name == "addVideoStream":
+                    return lambda detail: None
+                raise AttributeError(name)
+        return Tag()
+
     def setProperty(self, key, value):
         self.props[key] = value
 

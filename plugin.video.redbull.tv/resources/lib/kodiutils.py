@@ -160,7 +160,7 @@ def show_listing(title_items, category=None, sort=None, content=None, cache=True
         #  - item is non-actionable item (not playable, no path)
         is_folder = bool(not title_item.is_playable and title_item.path)
         is_playable = bool(title_item.is_playable and title_item.path)
-        list_item = xbmcgui.ListItem(label=title_item.title, path=title_item.path)
+        list_item = xbmcgui.ListItem(label=title_item.title, path=title_item.path, offscreen=True)
 
         if title_item.prop_dict:
             list_item.setProperties(title_item.prop_dict)
@@ -172,12 +172,10 @@ def show_listing(title_items, category=None, sort=None, content=None, cache=True
             list_item.setArt(title_item.art_dict)
 
         if title_item.info_dict:
-            # type is one of: video, music, pictures, game
-            list_item.setInfo(type='video', infoLabels=title_item.info_dict)
+            set_video_info(list_item, title_item.info_dict)
 
         if title_item.stream_dict:
-            # type is one of: video, audio, subtitle
-            list_item.addStreamInfo('video', title_item.stream_dict)
+            add_video_stream(list_item, title_item.stream_dict)
 
         if title_item.context_menu:
             list_item.addContextMenuItems(title_item.context_menu)
@@ -193,24 +191,58 @@ def play(stream, title=None, art_dict=None, info_dict=None, prop_dict=None):
     """Play the given stream"""
     from addon import plugin
 
-    play_item = xbmcgui.ListItem(label=title, path=stream)
+    play_item = xbmcgui.ListItem(label=title, path=stream, offscreen=True)
     if art_dict:
         play_item.setArt(art_dict)
     if info_dict:
-        play_item.setInfo(type='video', infoLabels=info_dict)
+        set_video_info(play_item, info_dict)
     if prop_dict:
         play_item.setProperties(prop_dict)
 
     # Setup Inputstream Adaptive
-    if kodi_version_major() >= 19:
-        play_item.setProperty('inputstream', 'inputstream.adaptive')
-    else:
-        play_item.setProperty('inputstreamaddon', 'inputstream.adaptive')
+    play_item.setProperty('inputstream', 'inputstream.adaptive')
     play_item.setProperty('inputstream.adaptive.manifest_type', 'hls')
     # play_item.setMimeType('application/dash+xml')
     play_item.setContentLookup(False)
 
     xbmcplugin.setResolvedUrl(plugin.handle, True, listitem=play_item)
+
+
+def set_video_info(list_item, info):
+    """The video info labels this add-on uses, through Kodi 20's InfoTagVideo."""
+    tag = list_item.getVideoInfoTag()
+    for key, value in info.items():
+        if value in (None, ''):
+            continue
+        if key == 'title':
+            tag.setTitle(value)
+        elif key == 'plot':
+            tag.setPlot(value)
+        elif key == 'duration':
+            tag.setDuration(int(value))
+        elif key == 'premiered':
+            tag.setPremiered(value)
+        elif key == 'genre':
+            tag.setGenres(value if isinstance(value, list) else [value])
+        elif key == 'year':
+            tag.setYear(int(value))
+        elif key == 'mpaa':
+            tag.setMpaa(value)
+        elif key == 'mediatype':
+            tag.setMediaType(value)
+        elif key == 'season':
+            tag.setSeason(int(value))
+        elif key == 'episode':
+            tag.setEpisode(int(value))
+        elif key == 'tvshowtitle':
+            tag.setTvShowTitle(value)
+
+
+def add_video_stream(list_item, stream):
+    """A video stream's details, through Kodi 20's InfoTagVideo."""
+    list_item.getVideoInfoTag().addVideoStream(xbmc.VideoStreamDetail(
+        width=int(stream.get('width') or 0), height=int(stream.get('height') or 0),
+        codec=stream.get('codec') or '', duration=int(stream.get('duration') or 0)))
 
 
 def get_search_string(heading='', message=''):
@@ -228,10 +260,7 @@ def ok_dialog(heading='', message=''):
     from xbmcgui import Dialog
     if not heading:
         heading = addon_name()
-    if kodi_version_major() < 19:
-        # pylint: disable=unexpected-keyword-arg,no-value-for-parameter
-        return Dialog().ok(heading=heading, line1=message)
-    return Dialog().ok(heading=heading, message=message)
+    return Dialog().ok(heading, message)
 
 
 def localize(string_id, **kwargs):
