@@ -257,47 +257,90 @@ for wanted in ("Movies", "Shows"):
         print("FAIL  no playable title reached in %s" % wanted)
         failures.append("play " + wanted)
 
-# A known show (keys from docs/recon.md). It has one season, so opening it
-# should descend straight to the episodes (no pointless single-season folder).
-show = step("show Love (one season)", run("action=open&" + urllib.parse.urlencode(
-    {"url": "https://rapi.ifood.tv/shows.php?searchType=listoflist&keys=116587"})))
-if any(f for u, _, f in show if "page=" not in u):  # ignore the Next-page item
-    print("FAIL  one-season show should list episodes, not a season folder")
-    failures.append("single-season descend")
-eurl, eli = first(show, folder=False)
-if eurl:
-    check_play("  play %s" % eli.label[:22], eurl)
+# Shows to test with, taken from the Shows section each run: fixed shows leave
+# the catalogue (Love, Best of Looney Tunes did in 2026-12).
+EPISODE = re.compile(r"^S\d+ E\d+")
+
+
+def show_candidates(limit=20):
+    """Shows from the Shows section's rows: an entry is a show when opening
+    it lists episodes ("S01 E01 ...") or season folders; genre lists (lists
+    of shows) are skipped. Returns (name, plugin url, items it lists)."""
+    sec = [u for u, li, f in root if li.label == "Shows"]
+    out, seen = [], set()
+    for url, li, _ in (run(q(sec[0])).get("items") or [])[:8] if sec else []:
+        for u2, l2, f2 in run(q(url)).get("items") or []:
+            src = dict(urllib.parse.parse_qsl(q(u2))).get("url", "")
+            if not f2 or "shows.php" not in src or src in seen:
+                continue
+            seen.add(src)
+            items = [i for i in run(q(u2)).get("items") or [] if "page=" not in i[0]]
+            if any(EPISODE.match(li3.label) for _, li3, f3 in items if not f3) or \
+                    any(re.match(r"Season \d+", li3.label) for _, li3, f3 in items if f3):
+                out.append((l2.label, u2, src, items))
+            if len(out) >= limit:
+                return out
+    return out
+
+
+shows = show_candidates()
+api = default.get_api()
+print("NOTE  %d shows to test with, e.g. %s" % (len(shows), ", ".join(s[0] for s in shows[:4])))
+
+# A one-season show should descend straight to the episodes (no pointless
+# single-season folder).
+single = None
+for name, url, src, _ in shows:
+    try:
+        _, seasons, _ = api.series(src)
+    except Exception:  # noqa: BLE001
+        continue
+    if len(seasons) == 1:
+        single = (name, url)
+        break
+if single:
+    show = step("show %s (one season)" % single[0][:14], run(q(single[1])))
+    if any(f for u, _, f in show if "page=" not in u):  # ignore the Next-page item
+        print("FAIL  one-season show should list episodes, not a season folder")
+        failures.append("single-season descend")
+    eurl, eli = first(show, folder=False)
+    if eurl:
+        check_play("  play %s" % eli.label[:22], eurl)
+else:
+    print("NOTE  no one-season show among %d; single-season check skipped" % len(shows))
 
 # Skip Buttons hand-off: playing an episode tells service.py its markers and
 # the next episode (looked up live, as the web player does).
 import json  # noqa: E402
-looney = [u for u, li, f in step("show Best of Looney Tunes", run("action=search&q=looney"))
-          if f and "page=" not in u and "looney tunes" in li.label.lower()]
-if looney:
-    eps = run(q(looney[0])).get("items") or []
+handed = False
+for name, url, src, _ in shows:
+    eps = run(q(url)).get("items") or []
+    if any(f for u, _, f in eps if "page=" not in u):    # season folders: open the first
+        s1 = [u for u, li, f in eps if f and "page=" not in u][0]
+        eps = run(q(s1)).get("items") or []
     e1 = [u for u, li, f in eps if not f and li.label.startswith("S01 E01")]
     e2 = [u for u, li, f in eps if not f and li.label.startswith("S01 E02")]
-    if e1 and e2:
-        run(q(e1[0]))
-        hand = json.loads(PROPS.get("fawesome.playing") or "{}")
-        hand["next"] = json.loads(PROPS.get("fawesome.next") or "{}").get("next")
-        want = re.search(r"nid=(\d+)", e2[0]).group(1)
-        # looked up after setResolvedUrl, so it never delays the start
-        ok = (str(hand.get("next")) == want and "intro" in (hand.get("marks") or {})
-              and not RESULT.get("next_at_resolve"))
-        print("%s  hand-off S01E01                next=%s (want %s) marks=%s" % (
-            "OK  " if ok else "FAIL", hand.get("next"), want, hand.get("marks")))
-        if not ok:
-            failures.append("hand-off next/markers")
-    else:
-        print("FAIL  Looney Tunes S01E01/E02 not listed")
-        failures.append("hand-off listing")
-else:
-    print("FAIL  Best of Looney Tunes not found by search")
-    failures.append("hand-off search")
+    if not (e1 and e2):
+        continue
+    run(q(e1[0]))
+    hand = json.loads(PROPS.get("fawesome.playing") or "{}")
+    hand["next"] = json.loads(PROPS.get("fawesome.next") or "{}").get("next")
+    want = re.search(r"nid=(\d+)", e2[0]).group(1)
+    # looked up after setResolvedUrl, so it never delays the start; markers
+    # are what Fawesome publishes for the title (a dict, maybe empty)
+    ok = (str(hand.get("next")) == want and isinstance(hand.get("marks"), dict)
+          and not RESULT.get("next_at_resolve"))
+    print("%s  hand-off %s S01E01  next=%s (want %s) marks=%s" % (
+        "OK  " if ok else "FAIL", name[:16], hand.get("next"), want, hand.get("marks")))
+    if not ok:
+        failures.append("hand-off next/markers")
+    handed = True
+    break
+if not handed:
+    print("FAIL  no show among %d with S01 E01 and E02 for the hand-off check" % len(shows))
+    failures.append("hand-off listing")
 
 # Next episode across a season boundary: Tarzan S01's last -> S02's first.
-api = default.get_api()
 tz = [it for it in api.search("tarzan")[0] if "shows.php" in str(it.get("url"))
       and str(it.get("title")).strip().lower() == "tarzan"]
 if tz:
