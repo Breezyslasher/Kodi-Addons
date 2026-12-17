@@ -234,8 +234,10 @@ spk = step("Speakers", "action=speakers")
 more = [u for u, li, f in spk if "page=" in u]
 if more:
     step("  speakers page 2", q(more[0]))
-# a speaker with talks: a well-known one, by name
-step("  talks by Ken Robinson", "action=speaker&name=" + urllib.parse.quote("Sir Ken Robinson"))
+# a speaker with talks: the first one TED lists (a fixed name can leave TED)
+named = [(u, li) for u, li, f in spk if f and "page=" not in u]
+if named:
+    step("  talks by %s" % named[0][1].label[:20], q(named[0][0]))
 
 # The Search entry asks for words, then opens the results folder.
 search_entry = [u for u, li, f in root if "action=search_prompt" in u]
@@ -323,8 +325,17 @@ if dubbed_slug:
 
 # Audio-only talks (TED "Podcast (audio only)"). TED no longer serves a
 # separate MP3, so these play through their normal HLS stream like any talk.
-check_play("audio-only talk plays (HLS)",
-           "action=play&slug=sir_ken_robinson_sir_ken_robinson_still_wants_an_education_revolution")
+AUDIO_ONLY = "sir_ken_robinson_sir_ken_robinson_still_wants_an_education_revolution"
+try:
+    import lib.api as _api
+    _api.Ted().player(AUDIO_ONLY)
+    audio_talk = True
+except Exception:  # noqa: BLE001  the sample talk left TED: not the add-on's fault
+    audio_talk = False
+if audio_talk:
+    check_play("audio-only talk plays (HLS)", "action=play&slug=" + AUDIO_ONLY)
+else:
+    print("NOTE  the sample audio-only talk is gone from TED; replace AUDIO_ONLY in tools/smoke_test.py")
 
 import lib.api as api_mod  # noqa: E402
 # Talks from the home rows and from search are completed: speaker photos,

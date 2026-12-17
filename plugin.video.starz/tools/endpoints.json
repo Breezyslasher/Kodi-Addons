@@ -137,11 +137,33 @@
       }
     },
     {
+      "id": "pick_series",
+      "url": "https://playdata.starz.com/metadata-service/play/partner/Web/v8/content",
+      "params": {
+        "include": "contentId,title,episodeCount",
+        "contentType": "Series with Season",
+        "lang": "en-US",
+        "limit": "20"
+      },
+      "save": {
+        "series_id": "json:playContentArray.playContents[0].contentId"
+      },
+      "print": [
+        "playContentArray.playContents[0].title"
+      ],
+      "expect": {
+        "json_paths": [
+          "playContentArray.playContents[0].contentId"
+        ]
+      },
+      "note": "A series from Starz's own catalogue, so the checks below follow whatever Starz has now (a fixed title can leave the service)."
+    },
+    {
       "id": "series_tree",
       "url": "https://playdata.starz.com/metadata-service/play/partner/Web/v8/content",
       "params": {
         "lang": "en-US",
-        "contentIds": "21220"
+        "contentIds": "{series_id}"
       },
       "expect": {
         "json_paths": [
@@ -153,7 +175,7 @@
         "season_id": "json:playContentArray.playContents[0].childContent[0].contentId",
         "episode_id": "json:playContentArray.playContents[0].childContent[0].childContent[0].contentId"
       },
-      "note": "Series -> seasons -> episodes (Power, 21220)."
+      "note": "Series -> seasons -> episodes (the picked series)."
     },
     {
       "id": "search",
@@ -164,7 +186,7 @@
           "Movie",
           "Series with Season"
         ],
-        "searchString": "power",
+        "searchString": "the",
         "limit": "1000"
       },
       "expect": {
@@ -175,7 +197,7 @@
     },
     {
       "id": "image_series_key",
-      "url": "https://stz1.imgix.net/Web/contentId/21220/type/KEY/dimension/2560x1440/lang/en-US?fit=max&auto=format,compress&w=1280",
+      "url": "https://stz1.imgix.net/Web/contentId/{series_id}/type/KEY/dimension/2560x1440/lang/en-US?fit=max&auto=format,compress&w=1280",
       "headers": {
         "Accept": "image/*,*/*"
       },
@@ -214,7 +236,7 @@
       "url": "https://playdata.starz.com/metadata-service/play/partner/Web/v8/content",
       "params": {
         "lang": "en-US",
-        "contentIds": "21220",
+        "contentIds": "{series_id}",
         "includes": "contentId,contentType,title,actors,directors,credits"
       },
       "expect": {
@@ -222,13 +244,16 @@
           "playContentArray.playContents[0].actors[0].fullName"
         ]
       },
-      "note": "Cast in lists depends on includes=actors,directors. Uses Power (21220, a STARZ original that stays in the catalogue); the movie first used here (45206) left Starz and answered an empty list."
+      "note": "Cast in lists depends on includes=actors,directors. Uses the picked series ( a STARZ original that stays in the catalogue); the movie first used here (45206) left Starz and answered an empty list.",
+      "save": {
+        "artist_id": "json:playContentArray.playContents[0].actors[0].id"
+      }
     },
     {
       "id": "artist",
       "url": "https://playdata.starz.com/metadata-service/play/partner/Web/v8/artists",
       "params": {
-        "artistId": "4401892",
+        "artistId": "{artist_id}",
         "lang": "en-US"
       },
       "expect": {
@@ -237,7 +262,7 @@
           "artists.artist[0].contents[0].id"
         ]
       },
-      "note": "Cast & crew -> a person's titles (Omari Hardwick)."
+      "note": "Cast & crew -> a person's titles (the picked series' first actor)."
     },
     {
       "id": "if_you_like",
@@ -246,7 +271,7 @@
       ],
       "url": "https://recommender.starz.com/api/v3/recommendations/partner/Web",
       "params": {
-        "contentIdsCSV": "21220"
+        "contentIdsCSV": "{series_id}"
       },
       "headers": {
         "AuthTokenAuthorization": "{auth_token}"
@@ -256,7 +281,7 @@
           "ranks[0].contentId"
         ]
       },
-      "note": "If you like X (Power)."
+      "note": "If you like X (the picked series)."
     },
     {
       "id": "tv_schedule",
@@ -281,7 +306,7 @@
       "url": "https://playdata.starz.com/metadata-service/play/partner/Web/v8/content",
       "params": {
         "lang": "en-US",
-        "contentIds": "21226"
+        "contentIds": "{episode_id}"
       },
       "expect": {
         "json_paths": [
@@ -290,7 +315,7 @@
           "playContentArray.playContents[0].topContentId"
         ]
       },
-      "note": "Up Next: an episode's next episode and credits time (Power S1E1)."
+      "note": "Up Next: an episode's next episode and credits time (the picked series' first episode)."
     },
     {
       "id": "badges",
@@ -348,7 +373,7 @@
     },
     {
       "id": "probe_badge_plain",
-      "url": "https://stz1.imgix.net/Web/contentId/21220/type/KEY/dimension/1536x2048/lang/en-US",
+      "url": "https://stz1.imgix.net/Web/contentId/{series_id}/type/KEY/dimension/1536x2048/lang/en-US",
       "params": {
         "fit": "max",
         "auto": "format,compress",
@@ -365,7 +390,7 @@
     },
     {
       "id": "probe_badge_tag_blend",
-      "url": "https://stz1.imgix.net/Web/contentId/21220/type/KEY/dimension/1536x2048/lang/en-US",
+      "url": "https://stz1.imgix.net/Web/contentId/{series_id}/type/KEY/dimension/1536x2048/lang/en-US",
       "params": {
         "fit": "max",
         "auto": "format,compress",
@@ -388,7 +413,7 @@
     },
     {
       "id": "probe_badge_tag_blend_txt",
-      "url": "https://stz1.imgix.net/Web/contentId/21220/type/KEY/dimension/1536x2048/lang/en-US",
+      "url": "https://stz1.imgix.net/Web/contentId/{series_id}/type/KEY/dimension/1536x2048/lang/en-US",
       "params": {
         "fit": "max",
         "auto": "format,compress",
