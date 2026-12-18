@@ -41,7 +41,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like
 KEY_TTL = 24 * 3600
 TOKEN_TTL = 50 * 60          # the token's own lifetime is not stated; refresh well before an hour
 RPP = 25
-DELETED_HIDE_S = 300           # a deleted list stays hidden this long at most
+DELETED_HIDE_S = 1800          # a deleted list stays hidden this long at most
 HOME_QUERY = {"bpp": 10, "rpp": RPP, "displaySectionLinkBuckets": "SHOW", "displayEpgBuckets": "HIDE",
               "displayEmptyBucketShortcuts": "SHOW", "displayContentAvailableOnSignIn": "SHOW",
               "displayGeoblocked": "HIDE"}
@@ -283,7 +283,7 @@ class ShoutTV(object):
     def watchlists(self, hide_deleted=True):
         """[{id, name, owner}] of the account's own lists (all pages). Lists
         deleted in the last few minutes are left out: Shout! TV keeps listing
-        a deleted list for a while (seen: over 20 s), so it would come back
+        a deleted list for a while (seen: over 90 s), so it would come back
         right after "List deleted"."""
         out, last = [], None
         for _page in range(20):
