@@ -41,6 +41,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like
 KEY_TTL = 24 * 3600
 TOKEN_TTL = 50 * 60          # the token's own lifetime is not stated; refresh well before an hour
 RPP = 25
+DELETED_HIDE_S = 300           # a deleted list stays hidden this long at most
 HOME_QUERY = {"bpp": 10, "rpp": RPP, "displaySectionLinkBuckets": "SHOW", "displayEpgBuckets": "HIDE",
               "displayEmptyBucketShortcuts": "SHOW", "displayContentAvailableOnSignIn": "SHOW",
               "displayGeoblocked": "HIDE"}
@@ -279,8 +280,11 @@ class ShoutTV(object):
             return r.json() if r.content and "json" in r.headers.get("content-type", "") else {}
         raise ApiError("not authorised")
 
-    def watchlists(self):
-        """[{id, name, owner}] of the account's own lists (all pages)."""
+    def watchlists(self, hide_deleted=True):
+        """[{id, name, owner}] of the account's own lists (all pages). Lists
+        deleted in the last few minutes are left out: Shout! TV keeps listing
+        a deleted list for a while (seen: over 20 s), so it would come back
+        right after "List deleted"."""
         out, last = [], None
         for _page in range(20):
             path = "/api/v3/user/watchlist?rpp=%d" % RPP
@@ -296,6 +300,15 @@ class ShoutTV(object):
                 break
         if out:
             self.state["wl_owner"] = out[0]["owner"]
+        deleted = self.state.get("wl_deleted") or {}
+        listed = {str(w["id"]) for w in out}
+        now = time.time()
+        # Forget a deletion once the server agrees, or after a few minutes.
+        deleted = {k: t for k, t in deleted.items() if k in listed and now - t < DELETED_HIDE_S}
+        if deleted or "wl_deleted" in self.state:
+            self.state["wl_deleted"] = deleted
+        if hide_deleted:
+            out = [w for w in out if str(w["id"]) not in deleted]
         return out
 
     def create_watchlist(self, name):
@@ -321,6 +334,7 @@ class ShoutTV(object):
         if not owner:
             raise ApiError("list owner id unknown")
         self._settled("DELETE", "/api/v3/user/watchlist/%s/%s" % (urllib.parse.quote(owner, safe=""), lid))
+        self.state.setdefault("wl_deleted", {})[str(lid)] = time.time()
 
     def watchlist(self, lid, last=None):
         """One page of a list: (name, items, more, next lastSeen)."""

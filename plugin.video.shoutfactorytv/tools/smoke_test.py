@@ -429,7 +429,7 @@ if hu and os.environ.get("SHOUT_TEST_HEARTBEAT") == "1":
 
 # Lists: New list -> Rename -> Delete, through the router, on a throwaway list.
 import time as _t
-for _w in default.get_api().watchlists():        # leftovers of an earlier run
+for _w in default.get_api().watchlists(hide_deleted=False):   # leftovers of an earlier run
     if _w["name"].startswith("Kodi smoke"):
         default.get_api().delete_watchlist(_w["id"])
 tname = "Kodi smoke %d" % int(_t.time())
@@ -448,7 +448,7 @@ def _find(name):
 
 
 made = _find(tname)
-renamed = gone = False
+renamed = gone = hidden = False
 if made:
     menu = getattr(made[1], "menu", [])
     INPUTS[:] = [tname + " renamed"]
@@ -456,15 +456,20 @@ if made:
     hit = _find(tname + " renamed")
     renamed = bool(hit)
     if hit:
-        run(q([c for c in getattr(hit[1], "menu", []) if "wl_delete" in c[1]][0][1][len("RunPlugin("):-1]))
-        for _wait in range(8):
-            if all(not w["name"].startswith("Kodi smoke") for w in default.get_api().watchlists()):
+        cmd = [c for c in getattr(hit[1], "menu", []) if "wl_delete" in c[1]][0][1][len("RunPlugin("):-1]
+        lid = dict(urllib.parse.parse_qsl(q(cmd))).get("lid")
+        run(q(cmd))
+        # My List hides it at once, though Shout! TV may list it for a while.
+        hidden = not [li for u, li, f in step("  lists after delete", "action=lists") if li.label.startswith(tname)]
+        # And the server drops it (it has taken over 20 s).
+        for _wait in range(30):
+            if all(str(w["id"]) != str(lid) for w in default.get_api().watchlists(hide_deleted=False)):
                 gone = True
                 break
             _t.sleep(3)
-ok = bool(made) and renamed and gone
-print("%s  %-36s created: %s, renamed: %s, deleted: %s" % ("OK  " if ok else "FAIL", "List create / rename / delete",
-                                                           bool(made), renamed, gone))
+ok = bool(made) and renamed and hidden and gone
+print("%s  %-36s created: %s, renamed: %s, hidden at once: %s, deleted on the server: %s" % (
+    "OK  " if ok else "FAIL", "List create / rename / delete", bool(made), renamed, hidden, gone))
 if not ok:
     failures.append("lists")
 api0 = default.get_api()
