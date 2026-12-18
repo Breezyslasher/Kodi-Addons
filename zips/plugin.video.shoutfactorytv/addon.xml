@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.12.18" provider-name="Breezyslasher">
+<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.12.19" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -25,9 +25,13 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2026.12.18.1
+- A deleted list stays hidden for up to 30 minutes (Shout! TV can take
+  longer than a minute and a half to drop it)
+
 2026.12.18
 - A deleted list no longer comes back in My List right after "List deleted"
-  (Shout! TV keeps listing it for a while)
+  (Shout! TV keeps listing it for minutes)
 
 2026.12.3 - Fixes
 - Progress is reported only for the title that is playing: starting one
