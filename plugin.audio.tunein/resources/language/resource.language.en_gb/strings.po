@@ -1,0 +1,123 @@
+# Kodi Media Center language file
+# Addon id: plugin.audio.tunein
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: en_GB\n"
+
+msgctxt "#30001"
+msgid "My Favourites"
+msgstr ""
+
+msgctxt "#30002"
+msgid "Search"
+msgstr ""
+
+msgctxt "#30011"
+msgid "Add to My Favourites"
+msgstr ""
+
+msgctxt "#30012"
+msgid "Remove from My Favourites"
+msgstr ""
+
+msgctxt "#30013"
+msgid "No favourites yet: add stations and shows from their context menu"
+msgstr ""
+
+msgctxt "#30014"
+msgid "Added %s"
+msgstr ""
+
+msgctxt "#30015"
+msgid "Removed %s"
+msgstr ""
+
+msgctxt "#30020"
+msgid "Nothing here"
+msgstr ""
+
+msgctxt "#30021"
+msgid "TuneIn did not answer, try again later"
+msgstr ""
+
+msgctxt "#30030"
+msgid "Sign in to TuneIn"
+msgstr ""
+
+msgctxt "#30031"
+msgid "Your TuneIn favourites, the same as in the TuneIn app"
+msgstr ""
+
+msgctxt "#30032"
+msgid "TuneIn username or email"
+msgstr ""
+
+msgctxt "#30033"
+msgid "Password"
+msgstr ""
+
+msgctxt "#30034"
+msgid "TuneIn account"
+msgstr ""
+
+msgctxt "#30035"
+msgid "Your TuneIn sign-in has ended. Please sign in again."
+msgstr ""
+
+msgctxt "#30036"
+msgid "Sign in with a code"
+msgstr ""
+
+msgctxt "#30037"
+msgid "Sign in with username and password"
+msgstr ""
+
+msgctxt "#30038"
+msgid "On your phone or computer, go to [B]%s[/B] and enter this code:[CR][CR][B]%s[/B]"
+msgstr ""
+
+msgctxt "#30039"
+msgid "The code has expired. Please try again."
+msgstr ""
+
+msgctxt "#30040"
+msgid "Wrong username or password"
+msgstr ""
+
+msgctxt "#30041"
+msgid "Signed in as %s"
+msgstr ""
+
+msgctxt "#30042"
+msgid "Copy the %d favourites kept on this Kodi to your TuneIn account?"
+msgstr ""
+
+msgctxt "#30043"
+msgid "Signed out"
+msgstr ""
+
+msgctxt "#30050"
+msgid "Account"
+msgstr ""
+
+msgctxt "#30051"
+msgid "Signed in as"
+msgstr ""
+
+msgctxt "#30052"
+msgid "Sign out"
+msgstr ""
+
+msgctxt "#30053"
+msgid "General"
+msgstr ""
+
+msgctxt "#30054"
+msgid "Show the song on air"
+msgstr ""
+
+msgctxt "#30055"
+msgid "Debug logging"
+msgstr ""

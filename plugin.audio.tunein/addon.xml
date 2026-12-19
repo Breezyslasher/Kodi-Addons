@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="plugin.audio.tunein" name="TuneIn Radio" version="2026.12.19" provider-name="Breezyslasher">
+    <requires>
+        <import addon="xbmc.python" version="3.0.1"/>
+        <import addon="script.module.requests" version="2.31.0"/>
+    </requires>
+    <extension point="xbmc.python.pluginsource" library="default.py">
+        <provides>audio</provides>
+    </extension>
+    <extension point="xbmc.service" library="service.py"/>
+    <extension point="xbmc.addon.metadata">
+        <summary lang="en_GB">Live radio and podcasts from around the world with TuneIn</summary>
+        <description lang="en_GB">Listen to over 100,000 live radio stations from around the world, and podcasts, from TuneIn's directory: local radio, music by genre, talk, sports, by country or language, and search. Sign in with your TuneIn account (with a code or with your username and password) for your TuneIn favourites, or keep favourites on this Kodi.[CR][CR]Unofficial: not made or supported by TuneIn.</description>
+        <disclaimer lang="en_GB">Streams include the stations' own ads. Some stations and TuneIn Premium content are not available.</disclaimer>
+        <platform>all</platform>
+        <license>GPL-2.0-or-later</license>
+        <source>https://github.com/Breezyslasher/Kodi-Addons/tree/main/plugin.audio.tunein</source>
+        <website>https://tunein.com</website>
+        <news>2026.12.19 - First release
+- Local radio, music, talk, sports, places, languages and podcasts.
+- Search stations, shows and podcasts.
+- Sign in with a code (tunein.com/auto) or username and password for your
+  TuneIn favourites; add and remove from any list.
+- Favourites kept on this Kodi when signed out.
+- The song on air with cover art while a station plays.
+        </news>
+        <assets>
+            <icon>icon.png</icon>
+            <fanart>fanart.jpg</fanart>
+        </assets>
+    </extension>
+</addon>

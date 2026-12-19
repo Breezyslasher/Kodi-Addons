@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<settings>
+    <category label="30050">
+        <setting id="account" type="text" label="30051" default="" enable="false" />
+        <setting id="sign_in" type="action" label="30030" action="RunPlugin(plugin://plugin.audio.tunein/?action=sign_in)" />
+        <setting id="logout" type="action" label="30052" action="RunPlugin(plugin://plugin.audio.tunein/?action=logout)" />
+        <setting id="username" type="text" default="" visible="false" />
+        <setting id="password" type="text" option="hidden" default="" visible="false" />
+        <setting id="serial" type="text" default="" visible="false" />
+    </category>
+    <category label="30053">
+        <setting id="now_playing" type="bool" label="30054" default="true" />
+        <setting id="debug_log" type="bool" label="30055" default="false" />
+    </category>
+</settings>
