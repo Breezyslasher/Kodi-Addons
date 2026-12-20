@@ -3143,7 +3143,7 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.12.19" provider-name="Breezyslasher">
+<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.12.20" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -3169,6 +3169,10 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2026.12.20
+- A deleted list stays hidden until Shout! TV drops it (once it took
+  over 14 hours), and the delete is sent again meanwhile
+
 2026.12.18.1
 - A deleted list stays hidden for up to 30 minutes (Shout! TV can take
   longer than a minute and a half to drop it)
@@ -3193,6 +3197,33 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
   live channels and IPTV Manager, search, resume and progress sync, My List.
   Needs a free Shout! TV account.
 		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.12.19" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Shout! TV (formerly Shout! Factory TV): cult films, classic TV and live channels (unofficial)</summary>
+		<description lang="en_GB">Browse and play Shout! TV's catalogue -- films and TV shows by row and genre, shows by season, and its live channels, also in Kodi's TV guide through IPTV Manager. Streams are clear HLS through InputStream Adaptive, with subtitles; no DRM module is needed.
+
+Shout! TV's free, ad-supported tier needs a free account: enter its email and password in the add-on settings (sign up at watch.shout-tv.com). A paid account works too.
+
+This add-on uses Shout! TV's undocumented web API and may need updating when the service changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Shout! Studios or Endeavor Streaming.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.12.18" provider-name="Breezyslasher">
