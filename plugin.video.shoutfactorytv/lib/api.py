@@ -41,7 +41,8 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like
 KEY_TTL = 24 * 3600
 TOKEN_TTL = 50 * 60          # the token's own lifetime is not stated; refresh well before an hour
 RPP = 25
-DELETED_HIDE_S = 1800          # a deleted list stays hidden this long at most
+DELETED_HIDE_S = 2 * 86400     # a deleted list stays hidden this long at most
+REDELETE_S = 120               # ask again this often while the server still lists it
 HOME_QUERY = {"bpp": 10, "rpp": RPP, "displaySectionLinkBuckets": "SHOW", "displayEpgBuckets": "HIDE",
               "displayEmptyBucketShortcuts": "SHOW", "displayContentAvailableOnSignIn": "SHOW",
               "displayGeoblocked": "HIDE"}
@@ -282,9 +283,9 @@ class ShoutTV(object):
 
     def watchlists(self, hide_deleted=True):
         """[{id, name, owner}] of the account's own lists (all pages). Lists
-        deleted in the last few minutes are left out: Shout! TV keeps listing
-        a deleted list for a while (seen: over 90 s), so it would come back
-        right after "List deleted"."""
+        deleted here are left out until the server drops them: Shout! TV
+        keeps listing a deleted list for a while (usually minutes, seen: over
+        14 hours), so it would come back after "List deleted"."""
         out, last = [], None
         for _page in range(20):
             path = "/api/v3/user/watchlist?rpp=%d" % RPP
@@ -303,10 +304,25 @@ class ShoutTV(object):
         deleted = self.state.get("wl_deleted") or {}
         listed = {str(w["id"]) for w in out}
         now = time.time()
-        # Forget a deletion once the server agrees, or after a few minutes.
+        # Forget a deletion once the server agrees (or after two days).
+        # Shout! TV usually drops a deleted list within minutes, but has
+        # also kept one for over 14 hours after accepting the delete: while
+        # it still lists it, send the delete again now and then.
         deleted = {k: t for k, t in deleted.items() if k in listed and now - t < DELETED_HIDE_S}
+        asked = self.state.get("wl_redeleted") or {}
+        owner = self.state.get("wl_owner")
+        for lid, t in deleted.items():
+            if owner and now - max(t, asked.get(lid, 0)) > REDELETE_S:
+                asked[lid] = now
+                try:
+                    self._send("DELETE", "/api/v3/user/watchlist/%s/%s" % (urllib.parse.quote(owner, safe=""), lid))
+                except ApiError:
+                    pass
+        asked = {k: v for k, v in asked.items() if k in deleted}
         if deleted or "wl_deleted" in self.state:
             self.state["wl_deleted"] = deleted
+        if asked or "wl_redeleted" in self.state:
+            self.state["wl_redeleted"] = asked
         if hide_deleted:
             out = [w for w in out if str(w["id"]) not in deleted]
         return out
