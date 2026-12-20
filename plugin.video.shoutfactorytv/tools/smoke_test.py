@@ -429,20 +429,27 @@ if hu and os.environ.get("SHOUT_TEST_HEARTBEAT") == "1":
 
 # Lists: New list -> Rename -> Delete, through the router, on a throwaway list.
 import time as _t
-# Lists an earlier run created and deleted. Shout! TV takes minutes to drop
-# a deleted list, so the server side of a delete is checked here, a run
-# later: one deleted more than an hour ago must be gone by now.
-stale = []
+# Lists an earlier run created and deleted. Shout! TV takes a while to drop
+# a deleted list (usually minutes; once over 14 hours, though it accepted
+# the delete), so the server side of a delete is checked a run later: one
+# still listed is deleted again (a warning); one deleted over a day ago,
+# so deleted again by a run since, must be gone (a failure).
+stale, lingering = [], []
 for _w in default.get_api().watchlists(hide_deleted=False):
     if _w["name"].startswith("Kodi smoke"):
         m = re.search(r"Kodi smoke (\d+)", _w["name"])
-        if m and _t.time() - int(m.group(1)) > 3600:
+        age = _t.time() - int(m.group(1)) if m else 0
+        if age > 25 * 3600:
             stale.append(_w["name"])
+        elif age > 3600:
+            lingering.append(_w["name"])
         default.get_api().delete_watchlist(_w["id"])
-print("%s  %-36s %s" % ("FAIL" if stale else "OK  ", "earlier runs' lists deleted on the server",
-                        "still listed: %s" % stale if stale else "none left over"))
+print("%s  %-36s %s" % ("FAIL" if stale else ("WARN" if lingering else "OK  "),
+                        "earlier runs' lists deleted on the server",
+                        "still listed after a day: %s" % stale if stale else
+                        "still listed, deleted again: %s" % lingering if lingering else "none left over"))
 if stale:
-    failures.append("list deleted earlier still listed")
+    failures.append("list deleted over a day ago still listed")
 tname = "Kodi smoke %d" % int(_t.time())
 INPUTS[:] = [tname]
 run("action=wl_new")
