@@ -20,9 +20,7 @@ No Kodi imports, so tools/ can drive it from plain Python.
 """
 
 import json
-import os
 import re
-import tempfile
 
 import requests
 
@@ -39,44 +37,6 @@ VIDEO_FIELDS = ("id slug title description duration presenterDisplayName publish
 
 class ApiError(Exception):
     pass
-
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-EXTRA_ROOTS = os.path.join(HERE, "certs", "sectigo_r46.pem")
-_BUNDLE = []
-
-
-def ca_bundle():
-    """certifi's roots plus the ones it may lack.
-
-    graphql.ted.com (and download.ted.com) chain to Sectigo Public Server
-    Authentication Root R46, which Kodi's script.module.certifi 2023.5.7 does
-    not have: every API call failed with CERTIFICATE_VERIFY_FAILED on such a
-    Kodi. The root ships with the add-on and is added to certifi's, so
-    verification stays on. Built once per run, in the temp folder."""
-    if _BUNDLE:
-        return _BUNDLE[0]
-    try:
-        import certifi
-        base = open(certifi.where(), encoding="utf-8").read()
-    except Exception:  # noqa: BLE001  no certifi: requests' own default
-        base = ""
-    extra = open(EXTRA_ROOTS, encoding="utf-8").read()
-    if not base:
-        _BUNDLE.append(True)
-        return True
-    if "Sectigo Public Server Authentication Root R46" in base:
-        _BUNDLE.append(True)  # a certifi that has it: nothing to add
-        return True
-    path = os.path.join(tempfile.gettempdir(), "plugin.video.ted.talks-cacert.pem")
-    try:
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(base.rstrip("\n") + "\n\n" + extra)
-    except OSError:
-        _BUNDLE.append(True)
-        return True
-    _BUNDLE.append(path)
-    return path
 
 
 def image(talk, ratio="16x9"):
@@ -138,7 +98,6 @@ class Ted(object):
 
     def __init__(self, session=None, log=None, language="en"):
         self.s = session or requests.Session()
-        self.s.verify = ca_bundle()
         self.s.headers.update({"User-Agent": UA, "Origin": SITE, "Referer": SITE + "/"})
         self.log = log or (lambda msg: None)
         self.language = language or "en"

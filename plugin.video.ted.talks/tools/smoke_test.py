@@ -357,41 +357,30 @@ print("      first talk: type=%r recorded=%r views=%r speakers=%s" % (
     (t.get("type") or {}).get("name"), t.get("recordedOn"), t.get("viewedCount"),
     [(n.get("firstname"), bool(n.get("photoUrl"))) for n in (t.get("speakers") or {}).get("nodes") or []]))
 
-# A Kodi with script.module.certifi 2023.5.7 (Android, 2026-12): its roots
-# lack graphql.ted.com's (Sectigo R46). The add-on adds it: the API must
-# answer with that old certifi in place of the current one.
+# The add-on relies on Kodi's script.module.certifi, required at 2026.11.20
+# (the first with graphql.ted.com's root, Sectigo R46; 2023.5.7 lacks it):
+# the API must verify with exactly that certificate list.
 import subprocess  # noqa: E402
-import lib.api as api_mod  # noqa: E402
-old = tempfile.mkdtemp(prefix="certifi-2023-")
-subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--target", old, "certifi==2023.5.7"], check=False)
-old_pem = os.path.join(old, "certifi", "cacert.pem")
-if os.path.exists(old_pem):
-    import certifi  # noqa: E402
-    real_where = certifi.where
-    certifi.where = lambda: old_pem
-    api_mod._BUNDLE[:] = []
+KODI_CERTIFI = re.search(r'script.module.certifi" version="([^"]+)"',
+                         open(os.path.join(ADDON, "addon.xml"), encoding="utf-8").read()).group(1)
+pinned = tempfile.mkdtemp(prefix="certifi-kodi-")
+subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--target", pinned, "certifi==" + KODI_CERTIFI],
+               check=False)
+pinned_pem = os.path.join(pinned, "certifi", "cacert.pem")
+if os.path.exists(pinned_pem):
     try:
-        plain = requests.Session()
-        plain.verify = old_pem
-        try:
-            plain.post(api_mod.GQL, json={"query": "{ videos(first: 1) { edges { node { slug } } } }"}, timeout=20)
-            print("NOTE  certifi 2023.5.7 alone verified graphql.ted.com (TED's chain changed?)")
-        except requests.exceptions.SSLError:
-            print("      certifi 2023.5.7 alone: CERTIFICATE_VERIFY_FAILED (as on the owner's Kodi)")
-        talks_old, _ = api_mod.Ted().newest()
-        print("%s  API with certifi 2023.5.7         %d talks (bundle %s)" % ("OK  " if talks_old else "FAIL", len(talks_old),
-                                                                            os.path.basename(str(api_mod._BUNDLE[0]))))
-        if not talks_old:
-            failures.append("old certifi")
+        s = requests.Session()
+        s.verify = pinned_pem
+        talks_pinned, _ = api_mod.Ted(session=s).newest()
+        print("%s  API with certifi %-17s %d talks" % ("OK  " if talks_pinned else "FAIL", KODI_CERTIFI, len(talks_pinned)))
+        if not talks_pinned:
+            failures.append("certifi " + KODI_CERTIFI)
     except Exception as exc:  # noqa: BLE001
-        print("FAIL  API with certifi 2023.5.7         %r" % (exc,))
-        failures.append("old certifi")
-    finally:
-        certifi.where = real_where
-        api_mod._BUNDLE[:] = []
+        print("FAIL  API with certifi %-17s %r" % (KODI_CERTIFI, exc))
+        failures.append("certifi " + KODI_CERTIFI)
 else:
-    print("FAIL  could not install certifi 2023.5.7 to test with")
-    failures.append("old certifi install")
+    print("FAIL  could not install certifi %s to test with" % KODI_CERTIFI)
+    failures.append("certifi install")
 
 print("      variant playlists: (has ENDLIST, has PLAYLIST-TYPE, type) %s" % ENDLIST)
 
