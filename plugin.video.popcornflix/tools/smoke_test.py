@@ -188,8 +188,11 @@ def step(name, res, need_items=True):
 
 
 def first(items, folder):
+    """The first folder (folder=True) or title to play (False). Titles
+    marked COMING are skipped: they are not out yet, and the add-on says so
+    rather than play them (checked on its own below)."""
     for url, li, is_folder in items:
-        if is_folder == folder and "page=" not in url:
+        if is_folder == folder and "page=" not in url and not (not folder and "COMING" in li.label):
             return url, li
     return None, None
 
