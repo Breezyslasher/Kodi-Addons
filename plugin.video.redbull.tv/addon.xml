@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.12.14" provider-name="piejanssens, Breezyslasher">
+<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.12.22" provider-name="piejanssens, Breezyslasher">
   <requires>
     <import addon="script.module.dateutil" version="2.8.0"/>
     <import addon="script.module.routing" version="0.2.0"/>
@@ -30,6 +30,14 @@
       <screenshot>resources/media/screenshot04.jpg</screenshot>
     </assets>
     <news>
+2026.12.22 - Fixes from Kodi's review
+- A failed Red Bull session request shows an error instead of failing playback
+- Searches are no longer written to the Kodi log
+- Quitting Kodi during a video no longer waits on the network
+- The sign-in is kept if saving it is cut off
+- Stopping a video while it starts, or signing out while it plays, is handled
+- Search no longer shows an empty Athletes folder; "not live yet" notices show their text
+
 2026.12.14
 - Licence file is the GPL-2.0 the add-on is under (it held GPL-3.0)
 - An error notice no longer fails on Kodi 21 (the OK dialog's old arguments)

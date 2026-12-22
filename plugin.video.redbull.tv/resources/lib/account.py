@@ -79,10 +79,10 @@ def claims(jwt):
         return {}
 
 
-def _http_json(url):
+def _http_json(url, timeout=20):
     from urllib.request import Request, urlopen
     request = Request(url, headers={'User-Agent': 'okhttp/4.12.0', 'Accept': 'application/json'})
-    return json.loads(urlopen(request, timeout=20).read().decode('utf-8'))
+    return json.loads(urlopen(request, timeout=timeout).read().decode('utf-8'))
 
 
 def describe(value, depth=0):  # pylint: disable=unused-argument
@@ -187,7 +187,7 @@ class EmailSignIn(object):
 def websocket_send(host, path, text):
     """Open a WebSocket (RFC 6455) to host over TLS, send one text message,
     close. Just enough for the progress updates, with no extra add-on."""
-    raw = socket.create_connection((host, 443), timeout=15)
+    raw = socket.create_connection((host, 443), timeout=5)
     conn = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
     try:
         key = base64.b64encode(os.urandom(16)).decode('ascii')
@@ -249,8 +249,14 @@ class Account(object):
     def save(self):
         if not os.path.isdir(os.path.dirname(self.path)):
             os.makedirs(os.path.dirname(self.path))
-        with open(self.path, 'w') as handle:
+        # A new file moved into place: a failed or cut-off write must not
+        # leave the sign-in file empty (that would sign the person out).
+        tmp = self.path + '.tmp'
+        with open(tmp, 'w') as handle:
             json.dump(self.state, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, self.path)
 
     def signed_in(self):
         # Tokens, not just a claimed activation: the data services need them.
@@ -271,7 +277,7 @@ class Account(object):
     @staticmethod
     def poll(uuid):
         """The poll answer once the activation code is claimed, else None."""
-        answer = _http_json(ACCOUNT + '/api/v1/activation/poll/' + uuid)
+        answer = _http_json(ACCOUNT + '/api/v1/activation/poll/' + uuid, timeout=5)
         return answer if answer.get('claimed') else None
 
     def store(self, answer):

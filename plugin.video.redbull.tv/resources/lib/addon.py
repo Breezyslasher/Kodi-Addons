@@ -420,7 +420,16 @@ def play_uid(uid):
                 xbmcplugin.setResolvedUrl(plugin.handle, False, xbmcgui.ListItem(offscreen=True))
                 return
             start = position if choice == 0 else 0
-    play(redbull.get_play_url(uid))
+    try:
+        url = redbull.get_play_url(uid)          # may need a new session token
+    except IOError as exc:
+        _LOGGER.error('play %s: %s', uid, exc)
+        import xbmcgui
+        import xbmcplugin
+        ok_dialog(localize(30220), localize(30221))
+        xbmcplugin.setResolvedUrl(plugin.handle, False, xbmcgui.ListItem(offscreen=True))
+        return
+    play(url)
     if tracked:
         _track_progress(account, uid, start)
 
@@ -437,14 +446,20 @@ def _track_progress(account, uid, start):
     got to redbull.tv every 30 s and when it stops (Continue watching). """
     player, monitor = xbmc.Player(), xbmc.Monitor()
     for _ in range(60):                          # up to 30 s to start
-        if player.isPlayingVideo() and player.getTime() >= 0 and uid in player.getPlayingFile():
-            break
+        try:
+            if player.isPlayingVideo() and player.getTime() >= 0 and uid in player.getPlayingFile():
+                break
+        except RuntimeError:                     # stopped while it started
+            return
         if monitor.waitForAbort(0.5):
             return
     else:
         return
     if start:
-        player.seekTime(start)
+        try:
+            player.seekTime(start)
+        except RuntimeError:
+            return
     position, duration, last_sent = start, 0, time.time()
     while not monitor.abortRequested():
         try:
@@ -456,12 +471,16 @@ def _track_progress(account, uid, start):
         if duration and time.time() - last_sent >= 30:
             last_sent = time.time()
             _save_progress(account, uid, position, duration)
-        monitor.waitForAbort(1)
-    if duration:
+        if monitor.waitForAbort(1):
+            return                               # Kodi is quitting: don't hold it up on the network
+    if duration and not monitor.abortRequested():
         _save_progress(account, uid, position, duration)
 
 
 def _save_progress(account, uid, position, duration):
+    from account import Account
+    if not Account(addon_profile()).signed_in():  # signed out while it played
+        return
     try:
         account.save_progress(uid, position, duration)
     except Exception as exc:  # pylint: disable=broad-except
@@ -513,7 +532,7 @@ def browse_show(uid):
 def notify():
     """ A message for an item that cannot play yet. Passed as a query
     argument: a path part cannot hold '/', '?' or '#'. """
-    ok_dialog(plugin.args.get('msg', [''])[0])
+    ok_dialog(message=plugin.args.get('msg', [''])[0])
 
 
 @plugin.route('/search')
@@ -539,10 +558,13 @@ def search_results(query, group=None):
     except IOError:
         ok_dialog(localize(30220), localize(30221))
         return
-    groups = [c for c in collections if c.get('items') and (c.get('collection_type') or 'top_results') != 'top_results']
+    groups = [c for c in collections if (c.get('collection_type') or 'top_results') != 'top_results'
+              and [i for i in c.get('items') or [] if (i.get('content_type') or i.get('type')) != 'talent']]
     if group is not None:
         items = groups[int(group)].get('items') if int(group) < len(groups) else []
         for item in items:
+            if (item.get('content_type') or item.get('type')) == 'talent':
+                continue                         # athletes' pages are not served by this API
             list_item = generate_list_item(item, PRODUCT)
             addDirectoryItem(handle=plugin.handle, url=list_item.getPath(), listitem=list_item,
                              isFolder=('/play/' not in list_item.getPath()))
