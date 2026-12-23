@@ -192,7 +192,15 @@ def near(api, offset=0):
     if not market:
         nearby = api.markets(nearby=True)
         if not nearby:
-            raise ApiError("no nearby city")
+            # iHeart could not place this internet address (outside the US,
+            # some VPNs and providers): offer choosing the city instead of
+            # an error and an empty list.
+            li = xbmcgui.ListItem(ku.localize(32009), offscreen=True)
+            li.setArt({"icon": "DefaultCountry.png", "thumb": "DefaultCountry.png", "fanart": FANART})
+            li.getMusicInfoTag().setComment(ku.localize(32149))
+            xbmcplugin.addDirectoryItem(HANDLE, url_for(action="choose_city"), li, False)
+            end("files")
+            return
         market, name = nearby[0]["marketId"], city_label(nearby[0])
         if not offset:
             # Found by internet address, which can be far off (an ISP's or a

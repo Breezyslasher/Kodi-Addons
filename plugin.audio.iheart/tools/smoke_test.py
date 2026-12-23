@@ -227,8 +227,14 @@ labels = [li.label for _u, li, _f in root]
 check(("Sign in to iHeartRadio" in labels) != bool(EMAIL), "root shows Sign in only when signed out", labels[-1])
 
 near = step("Live radio near you", "action=near")
-check(with_art(near) > 0, "  stations have logos", "%d of %d" % (with_art(near), len(near)))
-check(near and "action=choose_city" in near[0][0], "  first offers choosing my city (found by address)", near[0][1].label)
+if len(near) == 1 and "action=choose_city" in near[0][0]:
+    # iHeart could not place the runner's address (it happens on some of
+    # GitHub's machines): the add-on offers choosing a city, which is right.
+    print("WARN  Live radio near you: iHeart could not place this address; it offers %r" % near[0][1].label)
+else:
+    check(with_art(near) > 0, "  stations have logos", "%d of %d" % (with_art(near), len(near)))
+    check(bool(near) and "action=choose_city" in near[0][0], "  first offers choosing my city (found by address)",
+          near[0][1].label if near else "")
 u, li = first(near, folder=False, contains="action=play")
 if u:
     check_station_play("  play %s" % li.label, q(u))

@@ -261,3 +261,7 @@ msgstr ""
 msgctxt "#32148"
 msgid "Oldest first"
 msgstr ""
+
+msgctxt "#32149"
+msgid "iHeartRadio could not tell where you are from your internet address. Choose your city, or enter your ZIP code; it is kept in Settings."
+msgstr ""
