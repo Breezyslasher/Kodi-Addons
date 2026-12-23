@@ -9,6 +9,9 @@ Two jobs that must outlive the short-lived plugin process:
   Apple's own clients.
 """
 
+import base64
+import json
+import os
 import threading
 import time
 
@@ -16,7 +19,8 @@ import xbmc
 
 from lib import kodiutils
 from lib import license_proxy
-from lib.api import AppleTVApi, PLAYBACK_REPORT_CACHE, SEEK_CONTEXT
+from lib.api import (AppleTVApi, PLAYBACK_REPORT_CACHE, SEEK_CONTEXT,
+                     SUBTITLE_FILL, write_vtt)
 from lib.auth import AppleAuth
 from lib.license_proxy import LicenseProxy, release_leases
 
@@ -225,6 +229,181 @@ class KeyPlaySeeker(object):
         self._index = 0
 
 
+class SubtitleFiller(object):
+    """Fills in, during playback, the subtitle tracks the plugin handed Kodi
+    as empty files (all but Kodi's language and English, so playback starts
+    without waiting for 90-odd tracks).
+
+    Kodi reads an external text subtitle only when it is selected
+    (CVideoPlayerSubtitle::OpenStream), and reselecting a track closes and
+    reopens its file (CVideoPlayer, PLAYER_SET_SUBTITLESTREAM), so a filled
+    track shows in full; one picked while still empty is reselected here once
+    it has been filled.
+    """
+
+    TRACKS_AT_ONCE = 4      # beside the video's own downloads
+    SEGMENTS_AT_ONCE = 12
+
+    def __init__(self):
+        self._stop = None
+
+    def start(self, player):
+        self.stop()
+        job = kodiutils.read_json(SUBTITLE_FILL, default=None) or {}
+        kodiutils.write_json(SUBTITLE_FILL, {})     # one play only
+        sub_dir = job.get("dir") or ""
+        root = os.path.join(kodiutils.profile_dir(), AppleTVApi.SUBTITLE_DIR)
+        # Paths come from the plugin's own file; still, only files inside this
+        # play's subtitle folder are ever written.
+        tracks = [(url, path) for url, path in (job.get("tracks") or [])
+                  if os.path.dirname(os.path.abspath(path)) == os.path.abspath(sub_dir)
+                  and os.path.abspath(sub_dir).startswith(os.path.abspath(root) + os.sep)]
+        if not tracks:
+            return
+        self._stop = threading.Event()
+        threading.Thread(target=self._fill, daemon=True,
+                         args=(player, tracks, job.get("headers") or {},
+                               job.get("delay"), self._stop)).start()
+
+    def stop(self):
+        if self._stop is not None:
+            self._stop.set()
+            self._stop = None
+
+    def _fill(self, player, tracks, headers, delay, stop):
+        import concurrent.futures
+        started = time.monotonic()
+        api = AppleTVApi(AppleAuth())
+        seg_pool = concurrent.futures.ThreadPoolExecutor(max_workers=self.SEGMENTS_AT_ONCE)
+        done = 0
+        try:
+            with concurrent.futures.ThreadPoolExecutor(
+                    max_workers=self.TRACKS_AT_ONCE) as pool:
+                futures = {pool.submit(api._subtitle_vtt, url, headers, delay,
+                                       pool=seg_pool, stop=stop): path
+                           for url, path in tracks}
+                for fut in concurrent.futures.as_completed(futures):
+                    if stop.is_set():
+                        break
+                    path = futures[fut]
+                    try:
+                        vtt = fut.result()
+                    except Exception:
+                        vtt = None
+                    if not vtt:
+                        continue
+                    try:
+                        write_vtt(path, vtt)
+                    except Exception:
+                        continue        # folder gone: a newer play replaced it
+                    done += 1
+                    self._reselect_if_showing(player, os.path.basename(path))
+        finally:
+            stop.set()
+            seg_pool.shutdown(wait=False)
+        kodiutils.log("Subtitles: filled %d of %d track(s) during playback in %.0fs"
+                      % (done, len(tracks), time.monotonic() - started))
+
+    @staticmethod
+    def _reselect_if_showing(player, name):
+        """Reopen the selected subtitle if it is this file: it was read while
+        still empty. Matched as Kodi labels a file (the language, and the words
+        left of the language code, then "External")."""
+        try:
+            res = json.loads(xbmc.executeJSONRPC(json.dumps({
+                "jsonrpc": "2.0", "id": 1, "method": "Player.GetProperties",
+                "params": {"playerid": 1,
+                           "properties": ["currentsubtitle", "subtitleenabled"]}})))
+            props = res.get("result") or {}
+            cur = props.get("currentsubtitle") or {}
+            if not props.get("subtitleenabled") or "index" not in cur:
+                return
+            parts = name[:-4].split(".")
+            forced = parts[-1] == "forced"
+            if forced:
+                parts = parts[:-1]
+            code, words = parts[-1], " ".join(parts[:-1]).replace("-", " ")
+            lang = xbmc.convertLanguage(code, xbmc.ISO_639_2) or code
+            label = " ".join(w for w in (words, xbmc.getLocalizedString(21602)) if w)
+            if (cur.get("language") or "").lower() != lang.lower():
+                return
+            if (cur.get("name") or "") != label:
+                return
+            if "isforced" in cur and bool(cur.get("isforced")) != forced:
+                return
+            player.setSubtitleStream(int(cur["index"]))
+            kodiutils.log("Subtitles: reloaded %s, filled after it was picked" % name)
+        except Exception as exc:
+            kodiutils.log("Subtitles: reselect check failed: %s" % exc)
+
+
+UPNEXT_ID = "service.upnext"
+
+
+def use_upnext():
+    """Up Next (service.upnext) installed and enabled, and the setting on."""
+    return (kodiutils.get_setting_bool("use_upnext", True)
+            and xbmc.getCondVisibility("System.AddonIsEnabled(%s)" % UPNEXT_ID))
+
+
+def _upnext_episode(item):
+    """An episode item as Up Next shows it. No episodeid / tvshowid: Up Next
+    uses those for Kodi's own video library, which Apple's episodes aren't in."""
+    art = item.get("art") or {}
+
+    def num(value):
+        try:
+            return int(value or 0)
+        except (TypeError, ValueError):
+            return 0
+    return {
+        "title": item.get("title") or "",
+        "showtitle": item.get("show_title") or "",
+        "season": num(item.get("season")),
+        "episode": num(item.get("episode")),
+        "plot": item.get("plot") or "",
+        "firstaired": item.get("premiered") or "",
+        "runtime": num(item.get("duration")),
+        "playcount": 1 if item.get("watched") else 0,
+        "rating": 0,
+        "art": {
+            "thumb": art.get("thumb") or art.get("fanart") or "",
+            "tvshow.fanart": art.get("fanart") or "",
+            "tvshow.poster": art.get("poster") or "",
+            "tvshow.landscape": art.get("landscape") or art.get("fanart") or "",
+        },
+    }
+
+
+def send_upnext(cur, nxt, play_url, marks):
+    """Hand the next episode to Up Next, the way it reads an add-on's data
+    (service.upnext 1.5.1, resources/lib/monitor.py and utils.py): a
+    JSONRPC.NotifyAll from "<add-on id>.SIGNAL", message "upnext_data", data
+    a one-item list holding the JSON base64-encoded. play_url is played with
+    Player.Open; notification_offset, the credits' start in seconds, times
+    Up Next's pop-up. True if sent."""
+    data = {"current_episode": _upnext_episode(cur or {}),
+            "next_episode": _upnext_episode(nxt),
+            "play_url": play_url}
+    if marks.get("credits"):
+        data["notification_offset"] = int(marks["credits"])
+    encoded = base64.b64encode(json.dumps(data).encode("utf-8")).decode("ascii")
+    try:
+        xbmc.executeJSONRPC(json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": "JSONRPC.NotifyAll",
+            "params": {"sender": "plugin.video.appletv.SIGNAL",
+                       "message": "upnext_data", "data": [encoded]}}))
+    except Exception as exc:
+        kodiutils.log_error("Up Next: could not send the next episode: %s" % exc)
+        return False
+    kodiutils.log("Up Next: next episode S%02dE%02d %s%s" % (
+        data["next_episode"]["season"], data["next_episode"]["episode"],
+        data["next_episode"]["title"],
+        ", pop-up at the credits (%ss)" % data["notification_offset"]
+        if "notification_offset" in data else ""))
+    return True
+
+
 class SkipButtons(object):
     """Drives the Skip recap / Skip intro / Next episode buttons.
 
@@ -239,22 +418,29 @@ class SkipButtons(object):
         self._api = None
         self._next_url = None
         if SkipController is not None:
+            show = lambda: kodiutils.get_setting_bool("autoplay_next", True)
+            countdown = lambda: kodiutils.get_setting_bool("next_countdown", True)
             try:
-                self._ctl = SkipController(
-                    player, play_next=self._play_next,
-                    autoplay=lambda: kodiutils.get_setting_bool(
-                        "autoplay_next", True))
+                try:
+                    self._ctl = SkipController(player, play_next=self._play_next,
+                                               autoplay=show, countdown=countdown)
+                except TypeError:
+                    # An older Skip Buttons, without countdown=: the button
+                    # always counts down.
+                    self._ctl = SkipController(player, play_next=self._play_next,
+                                               autoplay=show)
             except Exception as exc:
                 kodiutils.log_error("Skip buttons unavailable: %s" % exc)
 
     def start(self, player):
-        if not self._ctl:
-            return
         self._next_url = None
         marks = license_proxy.skip_markers()
-        if not marks:
+        if not self._ctl and not use_upnext():
+            return
+        if not marks and not use_upnext():
             self._ctl.reset()
             return
+        marks = marks or {}
         ctx = kodiutils.read_json(PLAYBACK_REPORT_CACHE, default={}) or {}
         # Only an episode has a next episode; asking for a film's 404s.
         content_id = (ctx.get("content_id")
@@ -264,20 +450,29 @@ class SkipButtons(object):
 
     def _prepare(self, marks, content_id):
         has_next = False
+        upnext = False
         if content_id and kodiutils.get_setting_bool("autoplay_next", True):
             try:
-                nxt = self._lazy_api().next_episode_id(content_id)
-                if nxt:
+                cur, nxt = self._lazy_api().next_episode(content_id)
+                if nxt and nxt.get("id"):
                     self._next_url = (
                         "plugin://plugin.video.appletv/"
-                        "?action=play&item_id=%s&item_type=Episode" % nxt)
+                        "?action=play&item_id=%s&item_type=Episode" % nxt["id"])
                     has_next = True
+                    if use_upnext():
+                        upnext = send_upnext(cur, nxt, self._next_url, marks)
             except Exception as exc:
                 kodiutils.log("Skip buttons: next-episode lookup failed: %s" % exc)
+        if not self._ctl:
+            return
         try:
+            # With Up Next handling the end of the episode, the credits are
+            # left to its pop-up (Skip Buttons' credits=False); the Skip recap
+            # and Skip intro buttons stay.
             self._ctl.reset(marks, has_next=has_next,
-                            credits=bool(marks.get("credits")))
-            kodiutils.log("Skip buttons: marks=%s next=%s" % (marks, has_next))
+                            credits=bool(marks.get("credits")) and not upnext)
+            kodiutils.log("Skip buttons: marks=%s next=%s%s"
+                          % (marks, has_next, " (Up Next has the end)" if upnext else ""))
         except Exception as exc:
             kodiutils.log_error("Skip buttons reset failed: %s" % exc)
 
@@ -315,6 +510,7 @@ class Player(xbmc.Player):
         self.history = history
         self.seeker = seeker
         self.skip = SkipButtons(self)
+        self.subs = SubtitleFiller()
 
     def onAVStarted(self):
         # Only ours: every other player in Kodi is none of our business.
@@ -325,18 +521,21 @@ class Player(xbmc.Player):
             return
         self.history.start(self)
         self.seeker.start(self)
+        self.subs.start(self)
         # Resume and the pre-roll ident skip are both seeks Kodi makes as the
         # stream opens (resume point / StartOffset set by the plugin); nothing
         # is seeked from here once playback has begun.
         self.skip.start(self)
 
     def onPlayBackStopped(self):
+        self.subs.stop()
         self.history.stop()
         self.seeker.reset()
         self.skip.reset()
         self._release_leases()
 
     def onPlayBackEnded(self):
+        self.subs.stop()
         self.history.stop()
         self.seeker.reset()
         self.skip.reset()

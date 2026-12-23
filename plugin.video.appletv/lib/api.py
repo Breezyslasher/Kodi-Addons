@@ -185,6 +185,21 @@ ACCOUNT_INFO_URL = "https://buy.tv.apple.com/account/web/infoRefresh"
 PLAYBACK_REPORT_CACHE = "now_playing.json"
 # Where the plugin leaves the key-play seek offsets for the service to act on.
 SEEK_CONTEXT = "seek_context.json"
+# Subtitle tracks the plugin left for the service to fill in during playback.
+SUBTITLE_FILL = "subtitle_fill.json"
+# A subtitle file with no cues yet: Kodi takes it as an empty WebVTT track
+# (CDVDFactorySubtitle::CreateParser checks the first line).
+EMPTY_VTT = "WEBVTT\n"
+
+
+def write_vtt(path, text):
+    """Write a subtitle file whole: to a temporary name, then renamed over the
+    real one, so Kodi never reads it half-written."""
+    import os
+    tmp = path + ".part"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
 
 SUBSCRIPTION_STATUS_URL = \
     "https://speedysub.tv.apple.com/subscription/v1/web/status/tv"
@@ -1100,7 +1115,12 @@ class AppleTVApi(object):
         return self._stamp_resume(self._harvest_streams(episodes))
 
     def next_episode_id(self, content_id):
-        """The content id of the episode after this one in its show, or None.
+        """The content id of the episode after this one in its show, or None."""
+        nxt = self.next_episode(content_id)[1]
+        return nxt.get("id") if nxt else None
+
+    def next_episode(self, content_id):
+        """(this episode, the next one) as episode items, either None.
 
         Reads the playing episode's show, season and number from its detail
         document, lists the show's episodes and returns the next one in
@@ -1110,7 +1130,7 @@ class AppleTVApi(object):
         """
         data, _mut = self._detail_json(content_id, "Episode")
         if not data:
-            return None
+            return None, None
         show_id = (self._deep_find(data, "showId")
                    or self._deep_find(data, "showContentId"))
         cur_season = self._deep_find(data, "seasonNumber")
@@ -1119,24 +1139,25 @@ class AppleTVApi(object):
             kodiutils.log("Next episode: show/season/episode not found "
                           "(show=%s season=%s episode=%s)"
                           % (show_id, cur_season, cur_episode))
-            return None
+            return None, None
         try:
             cur = (int(cur_season), int(cur_episode))
         except (TypeError, ValueError):
-            return None
+            return None, None
         ordered = []
         for e in self.get_show_episodes(show_id):
             try:
-                ordered.append(((int(e["season"]), int(e["episode"])), e["id"]))
+                ordered.append(((int(e["season"]), int(e["episode"])), e))
             except (KeyError, TypeError, ValueError):
                 continue
         ordered.sort(key=lambda pair: pair[0])
-        for idx, (key, _eid) in enumerate(ordered):
-            if key == cur and idx + 1 < len(ordered):
-                nxt = ordered[idx + 1][1]
-                kodiutils.log("Next episode of %s: %s" % (content_id, nxt))
-                return nxt
-        return None
+        for idx, (key, item) in enumerate(ordered):
+            if key == cur:
+                nxt = ordered[idx + 1][1] if idx + 1 < len(ordered) else None
+                if nxt:
+                    kodiutils.log("Next episode of %s: %s" % (content_id, nxt.get("id")))
+                return item, nxt
+        return None, None
 
     # -- playback --------------------------------------------------------
 
@@ -1409,6 +1430,7 @@ class AppleTVApi(object):
         return url + ("&" if "?" in url else "?") + "startOver=true"
 
     SUBTITLE_DIR = "subtitles"
+    SUBTITLE_BUDGET_SECS = 10
 
     def _fetch_subtitles(self, master_url, headers, wanted):
         """Fetch Apple's WebVTT subtitle tracks as local .vtt files.
@@ -1433,7 +1455,11 @@ class AppleTVApi(object):
             kodiutils.log_error("Subtitle master fetch failed: %s" % exc)
             return []
         base = master_url.rsplit("/", 1)[0] + "/"
-        # One rendition per language; the first pathway listed is enough.
+        # One rendition per distinct track: language tag (es-ES and es-419,
+        # zh-Hans and zh-Hant are different subtitles), SDH (the accessibility
+        # characteristics: speakers and sounds, for the deaf and hard of
+        # hearing) and forced (FORCED=YES: only the foreign-language lines).
+        # The first pathway listed is enough.
         renditions = {}
         for ln in lines:
             if not ln.startswith("#EXT-X-MEDIA:") or "TYPE=SUBTITLES" not in ln:
@@ -1442,59 +1468,159 @@ class AppleTVApi(object):
             uri = (re.search(r'URI="([^"]+)"', ln) or (None, ""))[1]
             if not lang or not uri:
                 continue
-            # Keep only the letters of the primary subtag: the code becomes a
-            # "<code>.vtt" filename, and LANGUAGE comes from the (TLS-fetched,
-            # but still external) manifest, so a value like "../../x" must not be
-            # able to steer the write out of the subtitles dir.
-            code = re.sub(r'[^a-z]', '', lang.split("-")[0].lower())
+            # Only letters and digits survive into the "<...>.vtt" filename:
+            # LANGUAGE comes from the (TLS-fetched, but still external)
+            # manifest, so a value like "../../x" must not be able to steer the
+            # write out of the subtitles dir.
+            tags = lang.split("-")
+            code = re.sub(r'[^a-z]', '', tags[0].lower())
             if not code:
                 continue
-            renditions.setdefault(code, urljoin(base, uri))
+            variant = "-".join(t for t in (re.sub(r'[^A-Za-z0-9]', '', x)[:8]
+                                           for x in tags[1:]) if t)
+            # Apple tags Mandarin cmn and Cantonese yue (ISO 639-3), which
+            # Kodi's language table does not know (it has zh/chi/zho), so the
+            # track would show with no language. Both become Chinese; Cantonese
+            # keeps its name as the track's variant.
+            if code == "cmn":
+                code = "zh"
+            elif code == "yue":
+                code, variant = "zh", "-".join(t for t in ("Cantonese", variant) if t)
+            chars = (re.search(r'CHARACTERISTICS="([^"]*)"', ln) or (None, ""))[1]
+            sdh = ("public.accessibility.transcribes-spoken-dialog" in chars
+                   or "public.accessibility.describes-music-and-sound" in chars)
+            forced = bool(re.search(r'(^|[:,])FORCED=YES(,|$)', ln))
+            renditions.setdefault((code, variant, sdh, forced), urljoin(base, uri))
         if not renditions:
             return []
-        # wanted None means every language Apple offers; a list means just those.
-        codes = (list(renditions) if wanted is None
-                 else [c for c in wanted if c in renditions])
-        if not codes:
+        # wanted None means every language Apple offers; a list of language
+        # codes means just those, each with all its versions.
+        keys = (list(renditions) if wanted is None
+                else [k for c in wanted for k in renditions if k[0] == c])
+        if not keys:
             return []
+        # A region or script is only named where a language has more than
+        # one: a lone es-ES stays plain Spanish.
+        variants = {}
+        for code, variant, _sdh, _forced in renditions:
+            variants.setdefault(code, set()).add(variant)
         # Apple's WebVTT cue times are not the picture's: each segment's
         # X-TIMESTAMP-MAP says where its cues sit on the video timeline (usually
         # MPEGTS:900000, 10 s), and Kodi ignores it on an external file. Each
         # segment is shifted by its own map (_merge_vtt); a number in the
         # "Subtitle delay" setting replaces that with a flat delay.
         delay = self._subtitle_delay(lines)
-        sub_dir = os.path.join(kodiutils.profile_dir(), self.SUBTITLE_DIR)
+        # Each play gets its own folder: the service may still be filling the
+        # last play's files, and must never write into this one's.
+        root = os.path.join(kodiutils.profile_dir(), self.SUBTITLE_DIR)
+        import shutil
+        import time as _time
+        try:
+            for old in os.listdir(root):
+                old_path = os.path.join(root, old)
+                if os.path.isdir(old_path):
+                    shutil.rmtree(old_path, ignore_errors=True)
+                else:
+                    os.remove(old_path)
+        except Exception:
+            pass
+        sub_dir = os.path.join(root, "%d" % int(_time.time() * 1000))
         try:
             os.makedirs(sub_dir, exist_ok=True)
         except Exception:
             pass
 
-        def build(code):
-            return code, self._subtitle_vtt(renditions[code], headers, delay)
+        def file_name(key):
+            # Kodi reads the file name right to left
+            # (CUtil::GetExternalStreamDetailsFromFilename): "forced" is the
+            # forced flag (picked by Kodi's "Forced only" subtitle setting),
+            # the first language code it meets is the language, and anything
+            # left of it becomes the track's name. So the region and SDH go
+            # before the code -- "pt.BR" would read BR as Breton -- e.g.
+            # 419.es.vtt (Spanish, "419"), SDH.en.vtt, en.forced.vtt.
+            code, variant, sdh, forced = key
+            parts = []
+            if variant and len(variants.get(code, ())) > 1:
+                parts.append(variant)
+            if sdh:
+                parts.append("SDH")
+            parts.append(code)
+            if forced:
+                parts.append("forced")
+            return ".".join(parts) + ".vtt"
 
-        # Fetch the languages concurrently; each is a couple of small requests,
-        # so a whole catalogue of them stays a second or two rather than dozens.
+        # Kodi's language (then English) first, in the menu and in the fetch.
+        preferred = kodiutils.subtitle_languages()
+        keys.sort(key=lambda k: (preferred.index(k[0]) if k[0] in preferred
+                                 else len(preferred)))
+        tracks, names = [], set()
+        for key in keys:
+            name = file_name(key)
+            if name not in names:
+                names.add(name)
+                tracks.append((key, os.path.join(sub_dir, name)))
+
+        # Only Kodi's language and English (with their forced, SDH and
+        # regional versions) are fetched before playback starts: a title can
+        # have 90+ tracks, a request per segment each, which held the start up
+        # for over a minute. Every other track is handed to Kodi as a file
+        # holding just the WEBVTT header, and the service fills it in while
+        # the video plays. Kodi only reads a text subtitle when it is selected
+        # (CVideoPlayerSubtitle::OpenStream), so a filled file shows in full,
+        # and the service reselects a track that was picked before it was
+        # filled. The "all subtitles" setting off keeps to these languages.
+        now = [t for t in tracks if t[0][0] in preferred]
+        later = [t for t in tracks if t[0][0] not in preferred]
         import concurrent.futures
+        import threading
+        stop = threading.Event()
+        started = _time.monotonic()
+        seg_pool = concurrent.futures.ThreadPoolExecutor(max_workers=32)
+        track_pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
+
+        def build(key):
+            return self._subtitle_vtt(renditions[key], headers, delay,
+                                      pool=seg_pool, stop=stop)
+        fetched = {}
         try:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-                built = list(pool.map(build, codes))
-        except Exception:
-            built = [build(c) for c in codes]
-        out = []
-        for code, vtt in built:
-            if not vtt:
-                continue
-            path = os.path.join(sub_dir, "%s.vtt" % code)
+            futures = {track_pool.submit(build, key): path for key, path in now}
+            done, _late = concurrent.futures.wait(
+                list(futures), timeout=self.SUBTITLE_BUDGET_SECS)
+            for fut in done:
+                if not fut.exception() and fut.result():
+                    fetched[futures[fut]] = fut.result()
+        finally:
+            stop.set()
+            for pool in (track_pool, seg_pool):
+                try:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                except TypeError:   # Python < 3.9
+                    pool.shutdown(wait=False)
+        out, fill = [], []
+        for key, path in tracks:
+            vtt = fetched.get(path)
             try:
-                with open(path, "w", encoding="utf-8") as fh:
-                    fh.write(vtt)
-                out.append(path)
+                write_vtt(path, vtt or EMPTY_VTT)
             except Exception as exc:
-                kodiutils.log_error("Could not write subtitle %s: %s" % (code, exc))
+                kodiutils.log_error("Could not write subtitle %s: %s"
+                                    % (os.path.basename(path), exc))
+                continue
+            out.append(path)
+            if not vtt:
+                fill.append([renditions[key], path])
+        # What the service needs to fill the rest in: written even when empty,
+        # so a fill left from the last play is never resumed for this one.
+        kodiutils.write_json(SUBTITLE_FILL, {
+            "dir": sub_dir, "headers": headers, "delay": delay, "tracks": fill})
         if out:
-            kodiutils.log("Fetched %d subtitle track(s); %s" % (
-                len(out), "delayed %.1fs (setting)" % delay if delay is not None
-                else "timed from X-TIMESTAMP-MAP"))
+            kodiutils.log("Subtitles: %d ready in %.1fs (%s), %d to fill in "
+                          "during playback; %s" % (
+                              len(out) - len(fill), _time.monotonic() - started,
+                              ", ".join(os.path.basename(p)[:-4] for p in out
+                                        if p in fetched) or "none",
+                              len(fill),
+                              "delayed %.1fs (setting)" % delay if delay is not None
+                              else "timed from X-TIMESTAMP-MAP"))
         return out
 
     @staticmethod
@@ -1509,7 +1635,7 @@ class AppleTVApi(object):
                 pass
         return None
 
-    def _subtitle_vtt(self, playlist_url, headers, delay=None):
+    def _subtitle_vtt(self, playlist_url, headers, delay=None, pool=None, stop=None):
         """Build one .vtt from a subtitle playlist's real (non-padding) WebVTT
         segments.
 
@@ -1529,7 +1655,8 @@ class AppleTVApi(object):
         Apple pads stretches it has no cues for with empty-*.webvtt segments.
         Those are skipped, but still count towards the running position.
         delay, when given, replaces each segment's X-TIMESTAMP-MAP offset with
-        a flat shift (see _merge_vtt).
+        a flat shift (see _merge_vtt). pool, when given, fetches the segments
+        in parallel; stop, a threading.Event, abandons the track once set.
         """
         from urllib.parse import urljoin
         try:
@@ -1539,7 +1666,7 @@ class AppleTVApi(object):
         except Exception:
             return None
         base = playlist_url.rsplit("/", 1)[0] + "/"
-        parts = []
+        jobs = []           # (url, byterange, asset position)
         byterange = None
         cum = 0.0           # running position in the playlist
         pending = 0.0       # duration of the segment about to be named
@@ -1563,12 +1690,20 @@ class AppleTVApi(object):
             url = s if s.startswith("http") else urljoin(base, s)
             name = url.split("?", 1)[0].rsplit("/", 1)[-1]
             if "empty-" not in name:
-                seg = self._fetch_vtt_segment(url, headers, byterange)
-                if seg:
-                    parts.append((seg, asset_start))
+                jobs.append((url, byterange, asset_start))
             cum += pending
             pending = 0.0
             byterange = None
+
+        def fetch(job):
+            if stop is not None and stop.is_set():
+                return None
+            return self._fetch_vtt_segment(job[0], headers, job[1])
+        segs = (list(pool.map(fetch, jobs)) if pool is not None and jobs
+                else [fetch(j) for j in jobs])
+        if stop is not None and stop.is_set():
+            return None
+        parts = [(seg, job[2]) for seg, job in zip(segs, jobs) if seg]
         return self._merge_vtt(parts, delay) if parts else None
 
     def _fetch_vtt_segment(self, url, headers, byterange):

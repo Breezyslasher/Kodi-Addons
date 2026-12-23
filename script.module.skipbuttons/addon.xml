@@ -11,6 +11,7 @@
 		<license>GPL-3.0-or-later</license>
 		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
 		<news>v2026.12.8
+- A Next episode button without the countdown (countdown=), for add-ons that offer it as a setting
 - Licence file included
 - Release notes shortened; ready for Kodi's official repository
 
