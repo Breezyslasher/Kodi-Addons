@@ -33,6 +33,19 @@ on:
         required: false
         type: boolean
         default: false
+      attempts:
+        description: >-
+          How many times to run the check before it counts as failed. A
+          service that is briefly down (server errors, timeouts) usually
+          answers again a few minutes later.
+        required: false
+        type: number
+        default: 3
+      retry_wait_minutes:
+        description: Minutes to wait between attempts
+        required: false
+        type: number
+        default: 15
       secret_1_name:
         description: Environment variable the checker reads SECRET_1 from (e.g. SHOUT_EMAIL)
         required: false
@@ -78,21 +91,47 @@ jobs:
           SECRET_2: ${{ secrets.SECRET_2 }}
           SECRET_1_NAME: ${{ inputs.secret_1_name }}
           SECRET_2_NAME: ${{ inputs.secret_2_name }}
+          ATTEMPTS: ${{ inputs.attempts }}
+          RETRY_WAIT: ${{ inputs.retry_wait_minutes }}
         run: |
           set +e
           # An add-on's own secrets, under the names its checker reads.
           [ -n "$SECRET_1_NAME" ] && export "$SECRET_1_NAME=$SECRET_1"
           [ -n "$SECRET_2_NAME" ] && export "$SECRET_2_NAME=$SECRET_2"
           unset SECRET_1 SECRET_2
-          if [ -n "$SCRIPT" ]; then
-            python3 "$SCRIPT" | tee result.txt
-            status=${PIPESTATUS[0]}
-          elif [ -n "$SPEC" ]; then
-            python3 .github/endpoint-check/check_endpoints.py "$SPEC" | tee result.txt
-            status=${PIPESTATUS[0]}
-          else
-            echo 'one of spec or script has to be given' | tee result.txt
-            status=2
+          # A failure counts only if it repeats: the service may just have
+          # been down for a moment. Each attempt runs the whole check again;
+          # result.txt keeps the last attempt's output.
+          attempt=1
+          while :; do
+            echo "::group::Attempt $attempt of $ATTEMPTS"
+            if [ -n "$SCRIPT" ]; then
+              python3 "$SCRIPT" | tee result.txt
+              status=${PIPESTATUS[0]}
+            elif [ -n "$SPEC" ]; then
+              python3 .github/endpoint-check/check_endpoints.py "$SPEC" | tee result.txt
+              status=${PIPESTATUS[0]}
+            else
+              echo 'one of spec or script has to be given' | tee result.txt
+              status=2
+            fi
+            echo "::endgroup::"
+            # Exit 2 is a mistake in the call itself: trying again won't help.
+            if [ "$status" = 0 ] || [ "$status" = 2 ] || [ "$attempt" -ge "$ATTEMPTS" ]; then
+              break
+            fi
+            echo "Attempt $attempt failed (exit $status); trying again in $RETRY_WAIT minutes."
+            cp result.txt "attempt-$attempt.txt"
+            sleep $(( RETRY_WAIT * 60 ))
+            attempt=$((attempt + 1))
+          done
+          if [ "$status" = 0 ] && [ "$attempt" -gt 1 ]; then
+            # Note it in the summary: a check that often needs a second try
+            # is worth a look, even though it is not filed as an issue.
+            { echo; echo "Passed on attempt $attempt of $ATTEMPTS (earlier attempts failed; first failure below)."; \
+              echo; cat attempt-1.txt; } >> result.txt
+          elif [ "$status" != 0 ] && [ "$attempt" -gt 1 ]; then
+            { echo; echo "Failed on all $attempt attempts, $RETRY_WAIT minutes apart."; } >> result.txt
           fi
           # result.txt goes into the step summary and, on a scheduled failure,
           # a public issue. A checker that prints ::add-mask::<secret> to

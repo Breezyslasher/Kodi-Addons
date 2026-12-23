@@ -80,6 +80,11 @@ jobs:
       script: ${{ matrix.script }}
       issue_label: ${{ matrix.issue_label }}
       open_issue: ${{ github.event_name == 'schedule' }}
+      # The daily run files issues, so it gives a service that is down a
+      # while (3 tries, 15 minutes apart) before calling the add-on broken.
+      # A push only tests a branch: one more try after 5 minutes.
+      attempts: ${{ github.event_name == 'schedule' && 3 || 2 }}
+      retry_wait_minutes: ${{ github.event_name == 'schedule' && 15 || 5 }}
       secret_1_name: ${{ matrix.secret_1 }}
       secret_2_name: ${{ matrix.secret_2 }}
     # Only the add-on that names a secret in addons.json gets its value.
