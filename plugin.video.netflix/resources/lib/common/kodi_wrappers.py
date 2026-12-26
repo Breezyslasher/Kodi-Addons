@@ -47,8 +47,13 @@ class ListItemW(xbmcgui.ListItem):
     ('offscreen' will be True by default)
     """
 
-    def __init__(self, label='', label2='', path=''):
-        super().__init__(label, label2, path, True)
+    def __new__(cls, label='', label2='', path='', offscreen=True):
+        # Kodi creates its object here and not in __init__: without passing 'offscreen' here every call
+        # to the base methods waits the lock of the GUI, that is held for long when the screen is off
+        return super().__new__(cls, label, label2, path, offscreen)
+
+    def __init__(self, label='', label2='', path='', offscreen=True):
+        super().__init__()
         self.__dict__.update({
             'properties': {},
             'infolabels': {},

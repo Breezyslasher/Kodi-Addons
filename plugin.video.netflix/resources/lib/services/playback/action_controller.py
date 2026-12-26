@@ -417,8 +417,12 @@ class PlaybackTick(threading.Thread):
     def run(self):
         while not self._stop_event.is_set():
             self._on_playback_tick()
-            if self._stop_event.wait(1):
-                break  # Stop requested by stop_join
+            # Wait 1 second with the Kodi sleep: Kodi delivers the events of a window (e.g. the click of a skip button)
+            # only to the thread that has created it, and only while this thread is inside a Kodi wait method
+            for _ in range(10):
+                if self._stop_event.is_set():
+                    break  # Stop requested by stop_join
+                xbmc.sleep(100)
 
     def stop_join(self):
         self._stop_event.set()
