@@ -19,8 +19,8 @@ import xbmc
 
 from lib import kodiutils
 from lib import license_proxy
-from lib.api import (AppleTVApi, PLAYBACK_REPORT_CACHE, SEEK_CONTEXT,
-                     SUBTITLE_FILL, write_vtt)
+from lib.api import (AppleTVApi, PLAYBACK_REPORT_CACHE, PREROLL_SKIP,
+                     SEEK_CONTEXT, SUBTITLE_FILL, write_vtt)
 from lib.auth import AppleAuth
 from lib.license_proxy import LicenseProxy, release_leases
 
@@ -528,6 +528,7 @@ class Player(xbmc.Player):
                 return
         except Exception:
             return
+        self._preroll_jump()
         self.history.start(self)
         self.seeker.start(self)
         self.subs.start(self)
@@ -535,6 +536,35 @@ class Player(xbmc.Player):
         # stream opens (resume point / StartOffset set by the plugin); nothing
         # is seeked from here once playback has begun.
         self.skip.start(self)
+
+    def _preroll_jump(self):
+        """Jump past Apple's pre-roll ident when Kodi did not open there.
+
+        The plugin sets the item's StartOffset, which Kodi 21 applies as the
+        stream opens; Kodi 22 drops it from a resolved plugin item, so the
+        idents (about 40 s) played in full. One-shot: the plugin writes the
+        point for each play, and it is cleared here."""
+        job = kodiutils.read_json(PREROLL_SKIP, default=None) or {}
+        kodiutils.write_json(PREROLL_SKIP, {})
+        try:
+            start = float(job.get("start") or 0)
+        except (TypeError, ValueError):
+            return
+        if start < 2:
+            return
+        try:
+            now = self.getTime()
+        except Exception:
+            return
+        if now >= start - 2:
+            kodiutils.log("Pre-roll: Kodi opened at %.1fs, no jump needed" % now)
+            return
+        try:
+            self.seekTime(start)
+            kodiutils.log("Pre-roll: Kodi opened at %.1fs, ignoring StartOffset; "
+                          "jumped to %.1fs" % (now, start))
+        except Exception as exc:
+            kodiutils.log_error("Pre-roll jump failed: %s" % exc)
 
     def onPlayBackStopped(self):
         self.subs.stop()

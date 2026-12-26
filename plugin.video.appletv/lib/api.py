@@ -185,6 +185,9 @@ ACCOUNT_INFO_URL = "https://buy.tv.apple.com/account/web/infoRefresh"
 PLAYBACK_REPORT_CACHE = "now_playing.json"
 # Where the plugin leaves the key-play seek offsets for the service to act on.
 SEEK_CONTEXT = "seek_context.json"
+# Where the plugin asked playback to open (past Apple's pre-roll ident), for
+# the service to jump to if Kodi ignored the item's StartOffset.
+PREROLL_SKIP = "preroll_skip.json"
 # Subtitle tracks the plugin left for the service to fill in during playback.
 SUBTITLE_FILL = "subtitle_fill.json"
 # A subtitle file with no cues yet: Kodi takes it as an empty WebVTT track

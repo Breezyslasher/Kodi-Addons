@@ -12,7 +12,7 @@ import xbmcplugin
 from lib import kodiutils
 from lib.auth import AppleAuth, STATUS_OK, STATUS_NEEDS_2FA
 from lib.api import (AppleTVApi, APPLE_TV_PLUS_CHANNEL, F1_CHANNEL,
-                     MLB_ROOM, PLAYBACK_REPORT_CACHE)
+                     MLB_ROOM, PLAYBACK_REPORT_CACHE, PREROLL_SKIP)
 
 HANDLE = int(sys.argv[1])
 BASE_URL = sys.argv[0]
@@ -1024,6 +1024,7 @@ def apply_preroll_skip(play_item, playback):
     own resume does, before anything is buffered. A Resume is left alone: Kodi
     seeks to the resume point itself, which is already past the ident.
     """
+    kodiutils.write_json(PREROLL_SKIP, {})     # this play's, or none
     if not kodiutils.get_setting_bool("apple_skip_preroll", True):
         return
     if kodi_resuming():
@@ -1032,6 +1033,10 @@ def apply_preroll_skip(play_item, playback):
     if pre < 2:
         return
     play_item.setProperty("StartOffset", "%.3f" % pre)
+    # Kodi 22 drops a resolved plugin item's StartOffset (observed on
+    # 22.0 RC2, Linux and Android: the idents played in full), so the
+    # service makes the same jump once playback opens if Kodi has not.
+    kodiutils.write_json(PREROLL_SKIP, {"start": pre})
     kodiutils.log("Start offset: skip pre-roll ident, open at %.1fs" % pre)
 
 
