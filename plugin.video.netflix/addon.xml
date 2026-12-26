@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.netflix" name="Netflix" version="2026.12.26.5" provider-name="libdev, jojo, asciidisco, caphm, castagnait">
+<addon id="plugin.video.netflix" name="Netflix" version="2026.12.26.7" provider-name="libdev, jojo, asciidisco, caphm, castagnait">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
     <import addon="script.module.addon.signals" version="0.0.6+matrix.1"/>
@@ -87,8 +87,11 @@
     <email></email>
     <forum>https://forum.kodi.tv/showthread.php?tid=329767</forum>
     <source>https://github.com/CastagnaIT/plugin.video.netflix</source>
-    <news>v2026.12.26.5 (2026-12-26)
+    <news>v2026.12.26.7 (2026-12-26)
 - Live events can be played: their manifest (segment templates) is converted to a live MPEG-DASH stream in place of the "Live videos are not supported" message. Subtitles of live events are not shown yet
+v2026.12.26.6 (2026-12-26)
+- Fix the long lists (My list...) that ended with "TimeoutError: timed out" when the screen is off: the items of the lists no longer wait for the Kodi window
+- Fix the Skip recap, Skip intro and Next episode buttons, pressing them did nothing
 v2026.12.26.4 (2026-12-26)
 - A subtitle that Netflix lists without its address is skipped, it no longer stops the playback (#1770)
 - When Netflix refuses the saved MSL keys ("signature verification failed", "incorrect key exchange data") new keys are requested and the request is sent once more (#1714, #1721)
