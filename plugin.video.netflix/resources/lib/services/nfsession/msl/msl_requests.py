@@ -171,8 +171,24 @@ class MSLRequests(MSLRequestBuilder):
                     raise MSLError('Cannot get user token id of owner / main profile.')
         return {'use_switch_profile': use_switch_profile, 'user_id_token': user_id_token}
 
-    @measure_exec_time_decorator(is_immediate=True)
     def chunked_request(self, endpoint, request_data, esn, msl_auth_scheme=None):
+        """
+        Do a POST request and process the chunked response,
+        when Netflix refuses the saved MSL keys new ones are requested and the request is sent once more
+        """
+        # Outside of the try: a refused key handshake must not be repeated
+        self._mastertoken_checks()
+        try:
+            return self._chunked_request(endpoint, request_data, esn, msl_auth_scheme)
+        except MSLError as exc:
+            if not _is_msl_keys_refused(exc):
+                raise
+            LOG.warn('Netflix refused the saved MSL keys ({}), a new key handshake will be performed', exc)
+        self.perform_key_handshake()
+        return self._chunked_request(endpoint, request_data, esn, msl_auth_scheme)
+
+    @measure_exec_time_decorator(is_immediate=True)
+    def _chunked_request(self, endpoint, request_data, esn, msl_auth_scheme=None):
         """
         Do a POST request and process the chunked response
 
@@ -182,8 +198,6 @@ class MSLRequests(MSLRequestBuilder):
         :param msl_auth_scheme: Optionals; Force use a type of MSL auth scheme
         :returns: The response data
         """
-        self._mastertoken_checks()
-
         # Define the default auth scheme
         if msl_auth_scheme:
             auth_scheme = msl_auth_scheme
@@ -270,6 +284,12 @@ class MSLRequests(MSLRequestBuilder):
         #     self.request_builder.crypto.parse_key_response(header_data, True)
         decrypted_response = _decrypt_chunks(payloads, self.crypto)
         return _raise_if_error(decrypted_response)
+
+
+def _is_msl_keys_refused(exc):
+    """True when the MSL error says that the saved keys / MasterToken are no longer good"""
+    message = str(exc).lower()
+    return any(text in message for text in ('signature verification failed', 'incorrect key exchange'))
 
 
 def _process_json_response(response):
