@@ -318,7 +318,8 @@ class MSLHandler:
         }
         # 30/10/2022 on linux xid must be specified on the challenge dict
         # otherwise ISA raise error: License update not successful (no keys)
-        if common.get_system_platform() == 'linux':
+        # The PS Vita runs a Linux build of Widevine (32-bit ARM): same as linux
+        if common.get_system_platform() in ('linux', 'vita'):
             params['challenges']['default'][0]['xid'] = kwargs['xid']
         else:
             params['xid'] = kwargs['xid']

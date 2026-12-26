@@ -41,6 +41,15 @@ def select_unused_port():
         return port
 
 
+def _is_vita():
+    """Check for the PS Vita, for which Kodi has no platform condition"""
+    from platform import system
+    try:
+        return system().lower() == 'vita'
+    except Exception:  # pylint: disable=broad-except
+        return False
+
+
 def get_system_platform():
     if not hasattr(get_system_platform, 'cached'):
         platform = "unknown"
@@ -58,6 +67,8 @@ def get_system_platform():
             platform = "ios"
         elif xbmc.getCondVisibility('system.platform.tvos'):
             platform = "tvos"
+        elif _is_vita():
+            platform = "vita"
         get_system_platform.cached = platform
     return get_system_platform.cached
 
