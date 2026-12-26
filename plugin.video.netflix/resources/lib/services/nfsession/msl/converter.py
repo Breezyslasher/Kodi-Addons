@@ -24,6 +24,8 @@ def convert_to_dash(manifest):
     # (should be managed automatically by add more MPD "BaseURL" tags, but is currently is not implemented in ISA)
     cdn_index = int(G.ADDON.getSettingString('cdn_server')[-1]) - 1
     mpd_tag = _create_mpd_tag()
+    if manifest.get('streamingType', 'VOD') != 'VOD' and manifest.get('liveMetadata'):
+        return _convert_live(mpd_tag, manifest, cdn_index)
 
     # Netflix ADS appear to have a complex customization with the browser/player this leads us to several headaches
     # to be able to implement it in the add-on.
@@ -63,6 +65,78 @@ def convert_to_dash(manifest):
     xml = ET.tostring(mpd_tag, encoding='utf-8', method='xml')
     if LOG.is_enabled:
         common.save_file_def('manifest.mpd', xml)
+    return xml.decode('utf-8').replace('\n', '').replace('\r', '').encode('utf-8')
+
+
+def _iso_time(value):
+    """An xs:dateTime from the time Netflix gives (an ISO string, or epoch milliseconds)"""
+    if isinstance(value, (int, float)):
+        import datetime  # pylint: disable=import-outside-toplevel
+        return datetime.datetime.fromtimestamp(value / 1000, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
+    return str(value)
+
+
+def _convert_live(mpd_tag, manifest, cdn_index):
+    """A live event as a live (dynamic) MPEG-DASH manifest, as the website player reads it:
+    each stream has a segment template (liveMetadata), its segments are <stream url>/<template>?<query>,
+    $Number$ counted from the availability start of the stream"""
+    live = manifest['liveMetadata']
+    templates = live.get('segmentTemplateIdToSegmentTemplate') or {}
+    stream_templates = {str(key): str(value) for key, value in (live.get('downloadableIdToSegmentTemplateId') or {}).items()}
+    first = next(iter(templates.values()), {})
+    import datetime  # pylint: disable=import-outside-toplevel
+    mpd_tag.attrib['type'] = 'dynamic'
+    mpd_tag.attrib['profiles'] = 'urn:mpeg:dash:profile:isoff-live:2011'
+    mpd_tag.attrib['availabilityStartTime'] = _iso_time(live.get('availabilityStartTime') or first.get('availabilityStartTime'))
+    mpd_tag.attrib['publishTime'] = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    mpd_tag.attrib['minBufferTime'] = 'PT4S'
+    mpd_tag.attrib['suggestedPresentationDelay'] = 'PT10S'
+    window = live.get('segmentAvailabilityWindowSeconds')
+    if window and window > 0:
+        mpd_tag.attrib['timeShiftBufferDepth'] = _convert_secs_to_time(window)
+    movie_id = str(manifest.get('movieId') or manifest.get('viewableId') or 'live')
+    period_tag = ET.SubElement(mpd_tag, 'Period', id=movie_id, start='PT0S')
+    has_video_drm_streams = manifest['video_tracks'][0].get('hasDrmStreams', False)
+    video_protection_info = _get_protection_info(manifest['video_tracks'][0]) if has_video_drm_streams else None
+    for index, video_track in enumerate(manifest['video_tracks']):
+        _convert_video_track(index, video_track, period_tag, video_protection_info, has_video_drm_streams, cdn_index,
+                             movie_id, 0)
+    common.apply_lang_code_changes(manifest['audio_tracks'])
+    id_default_audio_tracks = _get_id_default_audio_tracks(manifest)
+    has_audio_drm_streams = manifest['audio_tracks'][0].get('hasDrmStreams', False)
+    for index, audio_track in enumerate(manifest['audio_tracks']):
+        _convert_audio_track(index, audio_track, period_tag, audio_track['id'] == id_default_audio_tracks,
+                             has_audio_drm_streams, cdn_index)
+    # The subtitles of a live event are segmented too, they are left out
+    missing = 0
+    for adaptation_set in list(period_tag.findall('AdaptationSet')):
+        for representation in list(adaptation_set.findall('Representation')):
+            template = templates.get(stream_templates.get(representation.get('id'), ''))
+            base_url = representation.find('BaseURL')
+            if not template or base_url is None:
+                adaptation_set.remove(representation)
+                missing += 1
+                continue
+            for segment_base in representation.findall('SegmentBase'):
+                representation.remove(segment_base)
+            base, _sep, query = (base_url.text or '').partition('?')
+            base_url.text = base.rstrip('/') + '/'
+            suffix = '?' + query if query else ''
+            segment_template = ET.SubElement(
+                representation, 'SegmentTemplate',
+                timescale=str(template.get('timescale')),
+                duration=str(template.get('duration')),
+                startNumber=str(template.get('startNumber', 0)),
+                initialization=str(template.get('initialization', '')) + suffix,
+                media=str(template.get('media', '')) + suffix)
+            if template.get('presentationTimeOffset') is not None:
+                segment_template.set('presentationTimeOffset', str(template['presentationTimeOffset']))
+        if not adaptation_set.findall('Representation'):
+            period_tag.remove(adaptation_set)
+    LOG.info('LIVE: availability start {}, window {}s, {} streams without a segment template left out',
+             mpd_tag.attrib['availabilityStartTime'], window, missing)
+    xml = ET.tostring(mpd_tag, encoding='utf-8', method='xml')
+    common.save_file_def('manifest_live.mpd', xml)
     return xml.decode('utf-8').replace('\n', '').replace('\r', '').encode('utf-8')
 
 
@@ -256,9 +330,10 @@ def _convert_video_downloadable(downloadable, adaptation_set, cdn_index):
         bandwidth=str(downloadable['bitrate'] * 1024),
         nflxContentProfile=str(downloadable['content_profile']),
         codecs=_determine_video_codec(downloadable['content_profile']),
-        frameRate='{fps_rate}/{fps_scale}'.format(fps_rate=downloadable['framerate_value'],
-                                                  fps_scale=downloadable['framerate_scale']),
         mimeType='video/mp4')
+    if 'framerate_value' in downloadable:  # The streams of a live event may not tell it
+        representation.set('frameRate', '{fps_rate}/{fps_scale}'.format(fps_rate=downloadable['framerate_value'],
+                                                                         fps_scale=downloadable['framerate_scale']))
     _add_base_url(representation, downloadable['urls'][cdn_index]['url'])
     _add_segment_base(representation, downloadable)
 
