@@ -422,7 +422,8 @@ class NFSessionOperations(SessionPathRequests):
     def graphql_playback_start_data(self, video_id):
         """Resume point, runtime and logical end (the credits) of a video, as the website player asks them"""
         try:
-            response = self.post_graphql('PlaybackStartData', {'entityId': f'Video:{video_id}'},
+            # videoId for the query of 12/2026, entityId for the previous one
+            response = self.post_graphql('PlaybackStartData', {'videoId': str(video_id), 'entityId': f'Video:{video_id}'},
                                          graphql_params.OP_PLAYBACK_START_DATA)
             video = ((response.get('data') or {}).get('playableVideos') or [{}])[0] or {}
             return {'position': (video.get('bookmark') or {}).get('position') or 0,

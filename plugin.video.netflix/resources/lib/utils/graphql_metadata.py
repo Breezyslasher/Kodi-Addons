@@ -13,6 +13,10 @@ EPISODE_LIMIT = 1000
 
 def player_metadata_variables(video_id):
     return {
+        # The query of the website build of 12/2026 asks videoId / altCastLookupId, the previous one
+        # entityId / unifiedEntityId: both are sent, a query ignores the variables it does not declare
+        'videoId': str(video_id),
+        'altCastLookupId': f'Video:{video_id}',
         'entityId': str(video_id),
         'unifiedEntityId': f'Video:{video_id}',
         'imageFormat': 'JPG',
