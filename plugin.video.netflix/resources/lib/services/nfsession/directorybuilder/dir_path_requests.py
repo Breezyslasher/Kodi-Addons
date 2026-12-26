@@ -2209,8 +2209,18 @@ class DirectoryPathRequests:
 
     def _browser_top_picks_list(self):
         """Return the personalized Top Picks carousel from the active home page."""
-        graphql_data, section, connection = self._browser_graphql_carousel_section(
-            self._top_picks_graphql_section)
+        try:
+            graphql_data, section, connection = self._browser_graphql_carousel_section(
+                self._top_picks_graphql_section)
+        except InvalidVideoListTypeError:
+            # The place of the row changes, it can be in the rows that the website loads on scroll
+            graphql_data, sections = self._rows_source(None)
+            section, connection = next(
+                ((item[1], item[2]) for item in sections
+                 if self._home_row_menu_id(graphql_data, item[1], item[2]) == 'chosenForYou'), (None, None))
+            if section is None:
+                raise
+            LOG.debug('GraphQL Top Picks found in the rows loaded on scroll')
         connection = self._row_first_page(section.get('_id') or section.get('id'), connection)
         videos = OrderedDict()
         self._append_standard_graphql_edges(
@@ -2678,7 +2688,8 @@ class DirectoryPathRequests:
         for section in graphql_data.values():
             if not isinstance(section, dict) or section.get('__typename') != 'PinotCarouselSection':
                 continue
-            label = str(section.get('displayString') or '').casefold()
+            # Netflix writes the apostrophe in both ways (you'll / you’ll)
+            label = str(section.get('displayString') or '').casefold().replace('\u2019', "'")
             if not any(candidate and candidate in label for candidate in labels):
                 continue
             connection = _graphql_ref_node(graphql_data, section.get('entities'))
