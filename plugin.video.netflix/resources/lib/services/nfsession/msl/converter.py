@@ -326,9 +326,12 @@ def _convert_audio_downloadable(downloadable, adaptation_set, channels_count, cd
 def _convert_text_track(index, text_track, period, default, cdn_index):
     # Only one subtitle representation per adaptationset
     downloadable = text_track.get('ttDownloadables')
-    if not text_track:
+    content_profile = next(iter(downloadable), None) if downloadable else None
+    base_url = _get_text_url(downloadable[content_profile], cdn_index) if content_profile else None
+    if not base_url:
+        # Netflix can list a subtitle without giving its address, it must not prevent the playback
+        LOG.warn('Subtitle track "{}" skipped, the manifest has no address for it', text_track.get('language'))
         return
-    content_profile = list(downloadable)[0]
     is_ios8 = content_profile == 'webvtt-lssdh-ios8'
     impaired = 'true' if text_track['trackType'] == 'ASSISTIVE' else 'false'
     forced = 'true' if text_track['isForcedNarrative'] else 'false'
@@ -354,11 +357,18 @@ def _convert_text_track(index, text_track, period, default, cdn_index):
         'Representation',  # Tag
         id=str(list(text_track['downloadableIds'].values())[0]),
         nflxProfile=content_profile)
-    if 'urls' in downloadable[content_profile]:
-        # The path change when "useBetterTextUrls" param is enabled on manifest
-        _add_base_url(representation, downloadable[content_profile]['urls'][cdn_index]['url'])
-    else:
-        _add_base_url(representation, list(downloadable[content_profile]['downloadUrls'].values())[cdn_index])
+    _add_base_url(representation, base_url)
+
+
+def _get_text_url(downloadable, cdn_index):
+    """The address of a subtitle on the chosen CDN (or on the first one), None when there is not one"""
+    # The path change when "useBetterTextUrls" param is enabled on manifest
+    urls = [item.get('url') for item in downloadable.get('urls') or []]
+    if not urls:
+        urls = list((downloadable.get('downloadUrls') or {}).values())
+    if not urls:
+        return None
+    return urls[cdn_index] if cdn_index < len(urls) else urls[0]
 
 
 def _get_id_default_audio_tracks(manifest):
