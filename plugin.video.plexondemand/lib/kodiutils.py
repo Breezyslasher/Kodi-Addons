@@ -84,8 +84,17 @@ def input_numeric(heading):
     return result or None
 
 
+_PROFILE = []
+
+
 def profile_dir():
-    path = xbmcvfs.translatePath(addon().getAddonInfo("profile"))
+    """The add-on's profile folder, looked up once per run. The guide is
+    fetched in worker threads, and an Addon handle made there can fail
+    ("Unknown addon id"), which failed every channel's guide; the folder
+    does not change, so the threads reuse the one found first."""
+    if not _PROFILE:
+        _PROFILE.append(xbmcvfs.translatePath(addon().getAddonInfo("profile")))
+    path = _PROFILE[0]
     if not os.path.exists(path):
         os.makedirs(path)
     return path

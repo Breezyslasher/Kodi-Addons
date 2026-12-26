@@ -25,8 +25,11 @@ class RedBullTV():
     def token(self):
         import time
         if not self._token or time.time() - self._token_at > self.SESSION_TTL:
-            self._token = self.get_json(self.REDBULL_API + 'session?category=smart_tv&os_family=android',
-                                        use_token=False)['token']
+            token = self.get_json(self.REDBULL_API + 'session?category=smart_tv&os_family=android',
+                                  use_token=False).get('token')
+            if not token:
+                raise IOError('no session token')
+            self._token = token
             self._token_at = time.time()
         return self._token
 
@@ -124,12 +127,13 @@ class RedBullTV():
                 # Red Bull still lists some retired collections (Discover's
                 # 'Athletes'); treat them as empty, so the menu says 'No
                 # results' instead of 'Error getting data'.
-                xbmc.log('Not found: {url}'.format(url=url), xbmc.LOGINFO)
+                xbmc.log('Not found: {url}'.format(url=url.split('?', 1)[0]), xbmc.LOGDEBUG)
                 return {}
             raise IOError(str(exc.reason))  # pylint: disable=raise-missing-from
 
         from json import loads
-        xbmc.log('Access: {url}'.format(url=url), xbmc.LOGINFO)
+        # The address only, at debug level: a search's query is the listener's own words.
+        xbmc.log('Access: {url}'.format(url=url.split('?', 1)[0]), xbmc.LOGDEBUG)
         # NOTE: With Python 3.5 and older json.loads() does not support bytes or bytearray, so we convert to unicode
         try:
             return loads(to_unicode(response.read()))

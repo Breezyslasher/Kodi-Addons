@@ -156,11 +156,42 @@ def update_from_page(page, user_agent=None):
             LOG.debug('GRAPHQL IDS: not saved ({})', type(exc).__name__)
 
 
+# The ids read from the website that Netflix refused in this run (their query asks other variables)
+_REFUSED_IDS = set()
+# The errors of a query that cannot run with the variables sent, or that Netflix does not know
+_QUERY_REFUSED_MARKERS = ('has an invalid value', 'coerced Null value', 'is not defined', 'PersistedQueryNotFound',
+                          'persisted query', 'Unknown operation')
+
+
+def is_query_refused(decoded):
+    """True when a GraphQL answer has no data because the query refused the variables or the id"""
+    if not isinstance(decoded, dict) or isinstance(decoded.get('data'), dict):
+        return False
+    message = ' '.join(str((error or {}).get('message') or '') for error in decoded.get('errors') or [])
+    return any(marker.lower() in message.lower() for marker in _QUERY_REFUSED_MARKERS)
+
+
+def operation_ids_to_try(operation_name, default_id, resolve=True):
+    """The ids to send in order: the one read from the website, then the built-in one"""
+    first = resolve_operation_id(operation_name, default_id) if resolve else default_id
+    return [first] if first == default_id else [first, default_id]
+
+
+def mark_refused(operation_name, op_id):
+    """Do not send again in this run an id read from the website that Netflix refused"""
+    if op_id not in _REFUSED_IDS:
+        _REFUSED_IDS.add(op_id)
+        LOG.warn('GRAPHQL IDS: {} refused the variables of the add-on with the website id {}, '
+                 'the built-in id is used', operation_name, op_id)
+
+
 def resolve_operation_id(operation_name, default_id):
     """The persisted id the current website uses for an operation, the built-in one when not known"""
     try:
         op_id = (_load_discovered().get('ops') or {}).get(operation_name)
     except Exception:  # pylint: disable=broad-except
+        op_id = None
+    if op_id in _REFUSED_IDS:
         op_id = None
     if op_id and op_id != default_id:
         LOG.debug('GRAPHQL IDS: {} sent with the website id {} (built-in {})', operation_name, op_id, default_id)
@@ -211,6 +242,13 @@ _DEFAULT_ARTWORK_PARAMS = {
         'features': {'graybox': False}},
     'imageParamsForPodcastEpisodicStillHighRes': {
         'artworkType': 'SEGMENT_STILL', 'dimension': {**_SDP_SIZE_HIGHRES, 'scaleStrategy': 'COVER'},
+        'features': {'graybox': False}},
+    # Required by the queries of pages of rows of the website build of 12/2026 (vf16ba85d)
+    'imageParamsForSportClipStill': {
+        'artworkType': 'SPORTS_CLIP_STILL', 'dimension': {**_SDP_SIZE, 'scaleStrategy': 'COVER'},
+        'features': {'graybox': False}},
+    'imageParamsForSportClipStillHighRes': {
+        'artworkType': 'SPORTS_CLIP_STILL', 'dimension': {**_SDP_SIZE_HIGHRES, 'scaleStrategy': 'COVER'},
         'features': {'graybox': False}},
     'imageParamsForPodcastEpisodicLogo': {
         'artworkType': 'LOGO_UNBRANDED_HORIZONTAL',

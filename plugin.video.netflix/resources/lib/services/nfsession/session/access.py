@@ -306,7 +306,7 @@ class SessionAccess(SessionCookie, SessionHTTPRequests):
         decoded = response.json() if response.content else {}
         if decoded.get('errors'):
             raise LoginError(decoded['errors'][0].get('message', 'GraphQL error'))
-        return decoded
+        return _unprefix_clcs_keys(decoded)
 
     def verify_identity_mfa(self, guid, page_response=None):
         """Confirm the identity with the code sent by Netflix, asked before showing the restrictions"""
@@ -515,6 +515,30 @@ def _clcs_screen_name(data):
     return match.group(1) if match else '?'
 
 
+# The CLCS query of the website (12/2026) names the fields of a node after its kind:
+# requestScreenUpdate_serverScreenUpdate, text_plainContent, stringField_initialSensitiveValue...
+_CLCS_PREFIXED_KEY = re.compile(r'^[a-z][A-Za-z0-9]*_([A-Za-z][A-Za-z0-9]*)$')
+# The prefix the page can put in front of a key, in the regexes that read the page
+_CLCS_KEY_PREFIX = r'(?:[a-z][A-Za-z0-9]*_)?'
+
+
+def _unprefix_clcs_keys(node):
+    """Add the plain name next to every prefixed key (requestScreenUpdate_serverScreenUpdate ->
+    serverScreenUpdate), so the screens of the previous and of the current query read the same"""
+    if isinstance(node, dict):
+        for key in list(node):
+            node[key] = _unprefix_clcs_keys(node[key])
+            match = _CLCS_PREFIXED_KEY.match(key)
+            if match and match.group(1) not in node:
+                node[match.group(1)] = node[key]
+        if 'initialStringValue' not in node and isinstance(node.get('initialSensitiveValue'), dict):
+            node['initialStringValue'] = node['initialSensitiveValue'].get('value')
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            node[index] = _unprefix_clcs_keys(value)
+    return node
+
+
 def _extract_mfa_otp_screen_update(content):
     """Return the screen update of the e-mail code, the page offers also other ways to confirm"""
     html = content.decode('utf-8') if isinstance(content, bytes) else content
@@ -522,7 +546,7 @@ def _extract_mfa_otp_screen_update(content):
     if index < 0:
         LOG.warn('The identity check page does not offer the e-mail code')
         return None
-    match = re.search(r'"serverScreenUpdate":\s*"([^"]+)"', html[index:])
+    match = re.search(r'"' + _CLCS_KEY_PREFIX + r'serverScreenUpdate":\s*"([^"]+)"', html[index:])
     return website.decode_javascript_string(match.group(1)) if match else None
 
 
@@ -531,12 +555,16 @@ def _extract_clcs_bootstrap(content):
     html = content.decode('utf-8') if isinstance(content, bytes) else content
     server_state = _find_page_value(html, 'serverState')
     # Get the sign in action, that provides the screen update value and the fields to be sent
-    actions = re.findall(r'"inputFieldRequirements":\[(.*?)\],"preload":[^,]*,"serverScreenUpdate":"([^"]+)"',
+    # The fields of an action come before its screen update: the preload, and in the current page an
+    # onError alert, can be between them, the keys can have the prefix of the node kind
+    actions = re.findall(r'"' + _CLCS_KEY_PREFIX + r'inputFieldRequirements":\[(.*?)\],'
+                         r'(?:(?!"' + _CLCS_KEY_PREFIX + r'inputFieldRequirements").){0,3000}?'
+                         r'"' + _CLCS_KEY_PREFIX + r'serverScreenUpdate":"([^"]+)"',
                          html, re.DOTALL)
     screen_updates = [website.decode_javascript_string(value) for _, value in actions]
     if not screen_updates:
         screen_updates = [website.decode_javascript_string(value)
-                          for value in re.findall(r'"serverScreenUpdate":"([^"]+)"', html)]
+                          for value in re.findall(r'"' + _CLCS_KEY_PREFIX + r'serverScreenUpdate":"([^"]+)"', html)]
     if not server_state or not screen_updates:
         _log_login_page_diagnostics(html)
         raise WebsiteParsingError('CLCS login state not found in the login page')
@@ -793,8 +821,10 @@ def _find_clcs_message(node):
 
 
 def _log_clcs_screen_diagnostics(screen):
-    """Dump the received screen to understand which step the login flow is asking for"""
-    LOG.debug('CLCS screen: title {}', _find_clcs_title(screen))
+    """Dump the received screen to understand which step the login flow is asking for
+
+    Written as warnings: it is called only when the login cannot go on, and the debug log is often off"""
+    LOG.warn('CLCS screen: title {}', _find_clcs_title(screen))
     texts = []
     actions = []
     for node in _iter_clcs_nodes(screen):
@@ -807,7 +837,7 @@ def _log_clcs_screen_diagnostics(screen):
             field_ids = [(req.get('field') or {}).get('id') for req in node['inputFieldRequirements']]
             actions.append(field_ids)
     for text in texts[:25]:
-        LOG.debug('CLCS screen text: {}', text)
+        LOG.warn('CLCS screen text: {}', text)
     # The messages are not always in a text component, get every localized string of the screen
     strings = []
     for node in _iter_clcs_nodes(screen):
@@ -816,13 +846,13 @@ def _log_clcs_screen_diagnostics(screen):
             if value and value not in strings:
                 strings.append(value)
     for value in strings[:30]:
-        LOG.debug('CLCS screen string: {}', value)
+        LOG.warn('CLCS screen string: {}', value)
     for node in _iter_clcs_nodes(screen):
         test_id = node.get('testId') or ''
         if any(key in test_id for key in ('alert', 'error', 'message')):
-            LOG.debug('CLCS screen alert node [{}]: {}', test_id, json.dumps(node)[:1200])
+            LOG.warn('CLCS screen alert node [{}]: {}', test_id, json.dumps(node)[:1200])
     for field_ids in actions:
-        LOG.debug('CLCS screen action fields: {}', field_ids)
+        LOG.warn('CLCS screen action fields: {}', field_ids)
     components = sorted({node.get('__typename') for node in _iter_clcs_nodes(screen)
                          if isinstance(node.get('__typename'), str)})
-    LOG.debug('CLCS screen components: {}', components)
+    LOG.warn('CLCS screen components: {}', components)

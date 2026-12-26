@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.audio.iheart" name="iHeartRadio" version="2026.12.8" provider-name="Breezyslasher">
+<addon id="plugin.audio.iheart" name="iHeartRadio" version="2026.12.23" provider-name="Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.1"/>
         <import addon="script.module.requests" version="2.31.0"/>
@@ -22,7 +22,11 @@
         <license>GPL-2.0-or-later</license>
         <source>https://github.com/Breezyslasher/Kodi-Addons/tree/main/plugin.audio.iheart</source>
         <website>https://www.iheart.com</website>
-        <news>2026.12.8
+        <news>2026.12.23
+- Live radio near you offers choosing your city when iHeart cannot tell
+  where you are (outside the US, some VPNs), instead of an error
+
+2026.12.8
 - Kodi starts the background service the standard way
 - Release notes shortened; ready for Kodi's official repository
 

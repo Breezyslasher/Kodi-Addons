@@ -328,12 +328,9 @@ class ActionController(xbmc.Monitor):
             # Sometimes may happen that when you stop playback the player status is partial,
             # this is because the Kodi player stop immediately but the stop notification (from the Monitor)
             # arrives late, meanwhile in this interval of time a service tick may occur.
-            if ((player_state['audiostreams'] and player_state['elapsed_seconds']) or
+            if not ((player_state['audiostreams'] and player_state['elapsed_seconds']) or
                     (player_state['audiostreams'] and not player_state[
                         'elapsed_seconds'] and not self._last_player_state)):
-                # save player state
-                self._last_player_state = player_state
-            else:
                 # use saved player state
                 player_state = self._last_player_state
 
@@ -367,6 +364,9 @@ class ActionController(xbmc.Monitor):
                 # addon features should never work with ADS chapters then must be excluded from current PTS
                 player_state['current_pts'] = player_state['elapsed_seconds'] - pts_offset
             player_state['nf_pts_offset'] = pts_offset
+            # Save the player state only now that it is complete: it is given to the managers when the playback stops,
+            # without the "nf_" values they fail (e.g. "disabled due to exception: 'nf_is_ads_stream'")
+            self._last_player_state = player_state
             return player_state
         except Exception:  # pylint: disable=broad-except
             # For example may fail when buffering video
@@ -417,8 +417,12 @@ class PlaybackTick(threading.Thread):
     def run(self):
         while not self._stop_event.is_set():
             self._on_playback_tick()
-            if self._stop_event.wait(1):
-                break  # Stop requested by stop_join
+            # Wait 1 second with the Kodi sleep: Kodi delivers the events of a window (e.g. the click of a skip button)
+            # only to the thread that has created it, and only while this thread is inside a Kodi wait method
+            for _ in range(10):
+                if self._stop_event.is_set():
+                    break  # Stop requested by stop_join
+                xbmc.sleep(100)
 
     def stop_join(self):
         self._stop_event.set()

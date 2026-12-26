@@ -1548,19 +1548,25 @@ class DirectoryPathRequests:
         return EpisodeList(videoid, path_response)
 
     def _post_graphql(self, operation_name, variables, operation_id):
-        operation_id = graphql_params.resolve_operation_id(operation_name, operation_id)
-        payload = {
-            'operationName': operation_name,
-            'variables': variables,
-            'extensions': {'persistedQuery': {'id': operation_id, 'version': 102}}
-        }
-        response = self.nfsession.session.post(
-            GRAPHQL_URL,
-            json=payload,
-            headers=_graphql_headers(),
-            timeout=8)
-        response.raise_for_status()
-        decoded = response.json() if response.content else {}
+        candidates = graphql_params.operation_ids_to_try(operation_name, operation_id)
+        for index, candidate in enumerate(candidates):
+            payload = {
+                'operationName': operation_name,
+                'variables': variables,
+                'extensions': {'persistedQuery': {'id': candidate, 'version': 102}}
+            }
+            response = self.nfsession.session.post(
+                GRAPHQL_URL,
+                json=payload,
+                headers=_graphql_headers(),
+                timeout=8)
+            response.raise_for_status()
+            decoded = response.json() if response.content else {}
+            if index + 1 < len(candidates) and graphql_params.is_query_refused(decoded):
+                # The query of the id read from the website asks other variables: the built-in id
+                graphql_params.mark_refused(operation_name, candidate)
+                continue
+            break
         data = decoded.get('data')
         if not isinstance(data, dict):
             # A refused query (unknown id, missing variable) answers errors and no data,
@@ -2414,7 +2420,9 @@ class DirectoryPathRequests:
 
     def req_notifications_video_list(self):
         """The titles of the notifications of the website (the bell: new arrivals, available now)"""
-        data = self._post_graphql('GetHeader', {'profileIconSize': 'SQUARE_64', 'maxNotifications': 40},
+        data = self._post_graphql('GetHeader', {'profileIconSize': 'SQUARE_64', 'maxNotifications': 40,
+                                                # Required by the query of 12/2026
+                                                'canHandleSportEvent': False},
                                   graphql_params.OP_GET_HEADER)
         video_ids = []
         for edge in ((data.get('notifications') or {}).get('edges') or []):
@@ -3198,10 +3206,12 @@ class DirectoryPathRequests:
                     'isKids': G.LOCAL_DB.get_profile_config('isKids', False),
                     'opaqueImageFormat': 'JPG',
                     'provideCanonicalEntityView': True,
-                    'videoIds': video_ids
+                    'videoIds': video_ids,
+                    # The query of 12/2026 asks the ids as 'ids' and answers 'entities'
+                    'ids': [str(video_id) for video_id in video_ids]
                 },
                 GRAPHQL_OP_DETAIL_MODAL_SIMILARS)
-            nodes = [node for node in data.get('videos') or []
+            nodes = [node for node in data.get('entities') or data.get('videos') or []
                      if isinstance(node, dict) and node.get('videoId')]
         except APIError as exc:
             LOG.debug('VIDEOS BY ID: {} ids refused ({})', len(video_ids), exc)
