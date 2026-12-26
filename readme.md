@@ -98,6 +98,15 @@ See the [addon README](plugin.program.steamlink/README.md) for details.
 
 ---
 
+### [Setup Transfer](script.setuptransfer/)
+Move your whole Kodi setup to another device in one zip: add-ons and repositories, their settings and logins, the skin and its menus, sources, favourites, keymaps and the library with watched status. Install it on the new device, restore the zip, and Kodi starts again set up as before. Works across kinds of devices: add-ons built for the old one are installed again from their repositories.
+
+See the [addon README](script.setuptransfer/README.md) for details.
+
+**Requirements:** Kodi 19+
+
+---
+
 ### [scrcpy Launcher](script.scrcpy-launcher/)
 Stream your Android device screen — or the Samsung DeX desktop — to Kodi using scrcpy (USB or Wi-Fi, with LibreELEC/OSMC/Flatpak handling).
 
@@ -281,6 +290,7 @@ Kodi-Addons/
 ├── script.akl.heroic/               # Heroic Games Launcher AKL plugin
 ├── plugin.program.steamlink/        # Steamlink launcher addon
 ├── script.scrcpy-launcher/          # scrcpy launcher addon
+├── script.setuptransfer/            # Backup/restore your whole setup
 ├── script.webhook.runner/           # Webhook runner addon
 ├── service.watchparty/              # Watch Party sync addon
 ├── plugin.video.tubitv/             # TubiTV addon
@@ -305,6 +315,7 @@ Each addon has its own license:
 - **Heroic Games Launcher for AKL**: GPL-2.0
 - **PlexKodiConnect Download**: MIT
 - **scrcpy Launcher**: MIT
+- **Setup Transfer**: MIT
 - **Steamlink**: GPL-3.0-or-later
 - **Watch Party**: MIT
 - **Webhook Runner**: MIT

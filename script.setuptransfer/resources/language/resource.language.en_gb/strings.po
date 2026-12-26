@@ -1,0 +1,160 @@
+# Kodi Media Center language file
+# Addon Name: Setup Transfer
+# Addon id: script.setuptransfer
+# Addon Provider: Breezyslasher
+msgid ""
+msgstr ""
+"Project-Id-Version: script.setuptransfer\n"
+"Report-Msgid-Bugs-To: https://github.com/Breezyslasher/Kodi-Addons\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: en_GB\n"
+
+msgctxt "#30100"
+msgid "Back up this setup"
+msgstr ""
+
+msgctxt "#30101"
+msgid "Restore a backup"
+msgstr ""
+
+msgctxt "#30102"
+msgid "Settings"
+msgstr ""
+
+msgctxt "#30110"
+msgid "Where to save the backup"
+msgstr ""
+
+msgctxt "#30111"
+msgid "The backup needs up to %s and only %s is free there. Try anyway?"
+msgstr ""
+
+msgctxt "#30112"
+msgid "Backing up add-ons, settings and logins..."
+msgstr ""
+
+msgctxt "#30113"
+msgid "Copying the backup to the network folder..."
+msgstr ""
+
+msgctxt "#30114"
+msgid "The backup could not be copied to %s"
+msgstr ""
+
+msgctxt "#30115"
+msgid "The backup failed:"
+msgstr ""
+
+msgctxt "#30116"
+msgid "Backup saved:\n%s\n%s, %d add-ons. It holds your logins: keep it private."
+msgstr ""
+
+msgctxt "#30120"
+msgid "Choose the backup zip"
+msgstr ""
+
+msgctxt "#30121"
+msgid "The backup could not be read from that folder."
+msgstr ""
+
+msgctxt "#30122"
+msgid "That zip cannot be restored:"
+msgstr ""
+
+msgctxt "#30123"
+msgid "Backup of %s from %s\nKodi %s on %s, %d add-ons, %s"
+msgstr ""
+
+msgctxt "#30124"
+msgid "Restoring replaces this device's add-ons, settings, skin and logins with the ones in the backup. Kodi closes when it is done; start it again. Restore now?"
+msgstr ""
+
+msgctxt "#30125"
+msgid "The backup is from Kodi %d and this device runs Kodi %d. Add-ons and settings from a newer Kodi may not work on an older one. Restore anyway?"
+msgstr ""
+
+msgctxt "#30126"
+msgid "The backup is from another kind of device (%s, this is %s). These add-ons were built for that device and will be installed again from their repositories at the next start: %s. Continue?"
+msgstr ""
+
+msgctxt "#30127"
+msgid "Restoring add-ons, settings and logins..."
+msgstr ""
+
+msgctxt "#30128"
+msgid "The restore was stopped partway. Kodi closes now; restore the backup again to finish."
+msgstr ""
+
+msgctxt "#30129"
+msgid "The restore failed:"
+msgstr ""
+
+msgctxt "#30130"
+msgid "Restored %d files."
+msgstr ""
+
+msgctxt "#30131"
+msgid "%d could not be written, first: %s"
+msgstr ""
+
+msgctxt "#30132"
+msgid "Kodi closes now. Start it again to use the restored setup."
+msgstr ""
+
+msgctxt "#30133"
+msgid "This backup is %s, and the PS Vita can't read files over 2 GB. Make a smaller one: on the old device, turn off Include thumbnails, or remove add-ons you won't use on the Vita first."
+msgstr ""
+
+msgctxt "#30134"
+msgid "These add-ons have folders too deep for the PS Vita and are left out: %s. Continue?"
+msgstr ""
+
+msgctxt "#30140"
+msgid "Setup restored"
+msgstr ""
+
+msgctxt "#30141"
+msgid "Setup restored. Could not install: %s"
+msgstr ""
+
+msgctxt "#30142"
+msgid "Setup restored, %d add-ons installed for this device"
+msgstr ""
+
+msgctxt "#30200"
+msgid "General"
+msgstr ""
+
+msgctxt "#30201"
+msgid "Backup"
+msgstr ""
+
+msgctxt "#30202"
+msgid "Backup folder"
+msgstr ""
+
+msgctxt "#30203"
+msgid "Where backups are saved: a local folder, a USB drive or a network share. Asked again each time, starting here."
+msgstr ""
+
+msgctxt "#30204"
+msgid "Include thumbnails"
+msgstr ""
+
+msgctxt "#30205"
+msgid "Also back up the cached artwork. Makes the backup much larger; Kodi downloads the artwork again anyway."
+msgstr ""
+
+msgctxt "#30206"
+msgid "Restore"
+msgstr ""
+
+msgctxt "#30207"
+msgid "Keep this device's audio and display settings"
+msgstr ""
+
+msgctxt "#30208"
+msgid "Keeps this device's audio output, display, resolution, refresh rate, hardware decoding and device name instead of taking them from the backup, which may come from different hardware."
+msgstr ""

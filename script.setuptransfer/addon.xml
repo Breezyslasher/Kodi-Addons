@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="script.setuptransfer" version="2026.12.26" name="Setup Transfer" provider-name="Breezyslasher">
+  <requires>
+    <import addon="xbmc.python" version="3.0.0"/>
+  </requires>
+  <extension point="xbmc.python.script" library="default.py">
+    <provides>executable</provides>
+  </extension>
+  <extension point="xbmc.service" library="service.py"/>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Move your whole Kodi setup to another device in one zip</summary>
+    <description lang="en_GB">Backs up everything that makes up your Kodi setup into one zip file: installed add-ons and repositories, their settings and logins, the skin and its settings, menus, sources, favourites, keymaps, your library and watched status. Install Setup Transfer on a new device, choose Restore and the zip, and Kodi starts again set up exactly as before, signed in everywhere. Works between different kinds of devices too: add-ons built for the old device are installed again from their repositories.</description>
+    <disclaimer lang="en_GB">The backup holds your add-on logins and passwords: keep it private.</disclaimer>
+    <platform>all</platform>
+    <license>MIT</license>
+    <source>https://github.com/Breezyslasher/Kodi-Addons</source>
+    <assets>
+      <icon>resources/icon.png</icon>
+      <fanart>resources/fanart.jpg</fanart>
+    </assets>
+    <news>2026.12.26: first release.</news>
+  </extension>
+</addon>

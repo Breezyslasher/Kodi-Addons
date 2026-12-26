@@ -155,6 +155,7 @@ jobs:
             'plugin.video.netflix',
             'script.akl.heroic',
             'script.webhook.runner',
+            'script.setuptransfer',
             'script.scrcpy-launcher',
             'service.watchparty',
             'plugin.video.tubitv',
