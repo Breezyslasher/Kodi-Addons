@@ -821,8 +821,10 @@ def _find_clcs_message(node):
 
 
 def _log_clcs_screen_diagnostics(screen):
-    """Dump the received screen to understand which step the login flow is asking for"""
-    LOG.debug('CLCS screen: title {}', _find_clcs_title(screen))
+    """Dump the received screen to understand which step the login flow is asking for
+
+    Written as warnings: it is called only when the login cannot go on, and the debug log is often off"""
+    LOG.warn('CLCS screen: title {}', _find_clcs_title(screen))
     texts = []
     actions = []
     for node in _iter_clcs_nodes(screen):
@@ -835,7 +837,7 @@ def _log_clcs_screen_diagnostics(screen):
             field_ids = [(req.get('field') or {}).get('id') for req in node['inputFieldRequirements']]
             actions.append(field_ids)
     for text in texts[:25]:
-        LOG.debug('CLCS screen text: {}', text)
+        LOG.warn('CLCS screen text: {}', text)
     # The messages are not always in a text component, get every localized string of the screen
     strings = []
     for node in _iter_clcs_nodes(screen):
@@ -844,13 +846,13 @@ def _log_clcs_screen_diagnostics(screen):
             if value and value not in strings:
                 strings.append(value)
     for value in strings[:30]:
-        LOG.debug('CLCS screen string: {}', value)
+        LOG.warn('CLCS screen string: {}', value)
     for node in _iter_clcs_nodes(screen):
         test_id = node.get('testId') or ''
         if any(key in test_id for key in ('alert', 'error', 'message')):
-            LOG.debug('CLCS screen alert node [{}]: {}', test_id, json.dumps(node)[:1200])
+            LOG.warn('CLCS screen alert node [{}]: {}', test_id, json.dumps(node)[:1200])
     for field_ids in actions:
-        LOG.debug('CLCS screen action fields: {}', field_ids)
+        LOG.warn('CLCS screen action fields: {}', field_ids)
     components = sorted({node.get('__typename') for node in _iter_clcs_nodes(screen)
                          if isinstance(node.get('__typename'), str)})
-    LOG.debug('CLCS screen components: {}', components)
+    LOG.warn('CLCS screen components: {}', components)
