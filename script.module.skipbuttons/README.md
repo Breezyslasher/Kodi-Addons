@@ -55,11 +55,14 @@ while not monitor.waitForAbort(1):
 
 Options:
 
-- `SkipController(player, play_next=None, labels=None, autoplay=None)`:
+- `SkipController(player, play_next=None, labels=None, autoplay=None, countdown=None)`:
   without `play_next` there is no Next episode button; `labels` overrides
   any of `"recap"`, `"intro"`, `"next"` (with `%d` for the seconds left) and
   `"credits"`; `autoplay` is a callable, e.g. your add-on's setting, that
-  turns the credits countdown off when it returns False.
+  turns the credits button off when it returns False; `countdown` is a
+  callable that, when it returns False, keeps the Next episode button
+  without a countdown: it waits to be pressed instead of playing the next
+  episode by itself.
 - `reset(marks, has_next=False, credits=True)`: `credits=False` leaves the
   credits to someone else, e.g. the Up Next add-on's pop-up.
 
