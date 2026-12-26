@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.netflix" name="Netflix" version="2026.12.26" provider-name="libdev, jojo, asciidisco, caphm, castagnait">
+<addon id="plugin.video.netflix" name="Netflix" version="2026.12.26.1" provider-name="libdev, jojo, asciidisco, caphm, castagnait">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
     <import addon="script.module.addon.signals" version="0.0.6+matrix.1"/>
@@ -87,7 +87,10 @@
     <email></email>
     <forum>https://forum.kodi.tv/showthread.php?tid=329767</forum>
     <source>https://github.com/CastagnaIT/plugin.video.netflix</source>
-    <news>v2026.12.26 (2026-12-26)
+    <news>v2026.12.26.1 (2026-12-26)
+- Fix the GraphQL requests of the new Netflix website build: its queries ask new variables (sport clip images of the pages of rows and search, canHandleSportEvent of the notifications, ids of the lists by id, videoId of the player data), they are sent now; the rows, genres, New &amp; Popular, search, viewing history, rated titles, player metadata and playback data fell back to the previous requests
+- A query id read from the website that Netflix refuses is retried with the built-in id, and not sent again
+v2026.12.26 (2026-12-26)
 - Fix the login with e-mail and password ("CLCS login state not found in the login page"): the new sign in page of Netflix names its fields after their kind (requestScreenUpdate_serverScreenUpdate...), the page and the sign in screens are read in both forms
 v2026.12.5 (2026-12-05)
 - The log is no longer flooded by the notifications of other add-ons (one warning per song added to a playlist): only the player events of a Netflix playback are logged, at debug level
