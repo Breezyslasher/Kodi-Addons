@@ -68,29 +68,34 @@ class SessionHTTPRequests(SessionBase):
         operations are served by the website address instead.
         """
         self.assert_logged_in()
-        if resolve_id:
-            operation_id = graphql_params.resolve_operation_id(operation_name, operation_id)
-        payload = {
-            'operationName': operation_name,
-            'variables': variables,
-            'extensions': {'persistedQuery': {'id': operation_id, 'version': 102}}
-        }
-        LOG.debug('Executing GraphQL request: {}', operation_name)
-        start = time.perf_counter()
+        candidates = graphql_params.operation_ids_to_try(operation_name, operation_id, resolve_id)
         headers = _graphql_headers(referer)
         headers.update(extra_headers or {})
-        response = self.session.post(
-            url=url or GRAPHQL_URL,
-            json=payload,
-            headers=headers,
-            timeout=8)
-        LOG.debug('Request took {}s', time.perf_counter() - start)
-        LOG.debug('Request returned status code {}', response.status_code)
-        response.raise_for_status()
-        decoded_response = response.json() if response.content else {}
-        if decoded_response.get('errors'):
-            raise APIError(decoded_response['errors'][0].get('message'))
-        return decoded_response
+        for index, candidate in enumerate(candidates):
+            payload = {
+                'operationName': operation_name,
+                'variables': variables,
+                'extensions': {'persistedQuery': {'id': candidate, 'version': 102}}
+            }
+            LOG.debug('Executing GraphQL request: {}', operation_name)
+            start = time.perf_counter()
+            response = self.session.post(
+                url=url or GRAPHQL_URL,
+                json=payload,
+                headers=headers,
+                timeout=8)
+            LOG.debug('Request took {}s', time.perf_counter() - start)
+            LOG.debug('Request returned status code {}', response.status_code)
+            response.raise_for_status()
+            decoded_response = response.json() if response.content else {}
+            if index + 1 < len(candidates) and graphql_params.is_query_refused(decoded_response):
+                # The query of the id read from the website asks other variables: the built-in id
+                graphql_params.mark_refused(operation_name, candidate)
+                continue
+            if decoded_response.get('errors'):
+                raise APIError(decoded_response['errors'][0].get('message'))
+            return decoded_response
+        return {}
 
     @measure_exec_time_decorator(is_immediate=True)
     def _request_call(self, method, endpoint, **kwargs):
