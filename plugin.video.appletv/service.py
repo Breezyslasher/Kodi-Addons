@@ -323,11 +323,20 @@ class SubtitleFiller(object):
             if forced:
                 parts = parts[:-1]
             code, words = parts[-1], " ".join(parts[:-1]).replace("-", " ")
-            lang = xbmc.convertLanguage(code, xbmc.ISO_639_2) or code
-            label = " ".join(w for w in (words, xbmc.getLocalizedString(21602)) if w)
-            if (cur.get("language") or "").lower() != lang.lower():
+            # Kodi 21 reports the language as ISO 639-2 ("eng") and names the
+            # track "SDH External"; Kodi 22 reports "en" and "SDH (External)".
+            langs = {code}
+            for fmt in (xbmc.ISO_639_1, xbmc.ISO_639_2):
+                try:
+                    langs.add((xbmc.convertLanguage(code, fmt) or "").lower())
+                except Exception:
+                    pass
+            if (cur.get("language") or "").lower() not in langs:
                 return
-            if (cur.get("name") or "") != label:
+            external = xbmc.getLocalizedString(21602)
+            name = (cur.get("name") or "").replace("(%s)" % external, "")
+            name = " ".join(name.replace(external, "").split())
+            if name != words:
                 return
             if "isforced" in cur and bool(cur.get("isforced")) != forced:
                 return
