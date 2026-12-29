@@ -25,6 +25,14 @@ msgctxt "#32003"
 msgid "Sign out"
 msgstr ""
 
+msgctxt "#32004"
+msgid "Test connection"
+msgstr ""
+
+msgctxt "#32005"
+msgid "Checks that the add-on can reach Shout! TV with your settings, and shows a report you can add to a bug report. It holds no private data; Kodi's log has the details (check it before sharing)."
+msgstr ""
+
 msgctxt "#32010"
 msgid "Playback"
 msgstr ""
