@@ -158,5 +158,5 @@ msgid "Test connection"
 msgstr ""
 
 msgctxt "#30053"
-msgid "Checks that the add-on can reach the service with your settings, and shows a report you can add to a bug report. It holds no private data; Kodi's log has the details (check it before sharing)."
+msgid "Checks that the add-on can reach the service with your settings, and shows a report you can add to a bug report. It plays a channel muted for a couple of seconds to test the Widevine licence, and skips that if something is already playing. It holds no private data; Kodi's log has the details (check it before sharing)."
 msgstr ""
