@@ -128,7 +128,12 @@ class MSLHandler:
             raise ErrorMsgNoReport('On Kodi 19 the Netflix ADS plans are not supported. \n'
                                    'You must use Kodi 20 or higher versions.')
         if manifest.get('streamingType', 'VOD') != 'VOD':
-            raise ErrorMsgNoReport('Live videos are not supported.')
+            # A live event (LIVE / LINEAR): its streams are segment templates (liveMetadata), it is
+            # played as a live MPEG-DASH stream
+            if not manifest.get('liveMetadata'):
+                raise ErrorMsgNoReport('This live event cannot be played: Netflix gave no live stream data.')
+            LOG.info('LIVE: {} stream of {}, {} segment templates', manifest.get('streamingType'),
+                     viewable_id, len((manifest['liveMetadata'].get('segmentTemplateIdToSegmentTemplate') or {})))
         return self._tranform_to_dash(manifest)
 
     @measure_exec_time_decorator(is_immediate=True)

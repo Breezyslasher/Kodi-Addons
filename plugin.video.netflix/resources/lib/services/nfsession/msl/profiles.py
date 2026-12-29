@@ -52,6 +52,10 @@ PROFILES = {
              'playready-h264hpl31-dash', 'playready-h264hpl40-dash'],
     'h264_prk_qc': ['h264mpl30-dash-playready-prk-qc', 'h264mpl31-dash-playready-prk-qc',
                     'h264mpl40-dash-playready-prk-qc'],
+    # The streams of the live events have only these profiles, without them Netflix answers that the title
+    # is not available (PBCS-105)
+    'h264_live': ['h264hpl22-dash-playready-live', 'h264hpl30-dash-playready-live',
+                  'h264hpl31-dash-playready-live', 'h264hpl40-dash-playready-live'],
     'hevc':
         _profile_strings(base=HEVC_M10,
                          tails=[(LEVELS_3 + LEVELS_4 + LEVELS_5, CENC),
@@ -82,6 +86,7 @@ def enabled_profiles():
     """Return a list of all base and enabled additional profiles"""
     return (PROFILES['base'] +
             PROFILES['h264'] +
+            PROFILES['h264_live'] +
             _subtitle_profiles() +
             _additional_profiles('vp9profile0', 'enable_vp9_profiles') +
             _additional_profiles('vp9profile2', ['enable_vp9_profiles', 'enable_vp9.2_profiles']) +
