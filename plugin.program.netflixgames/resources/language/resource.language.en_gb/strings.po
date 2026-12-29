@@ -1,0 +1,227 @@
+# Kodi Media Center language file
+# Addon Name: Netflix Games
+# Addon id: plugin.program.netflixgames
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en_GB\n"
+
+msgctxt "#30000"
+msgid "General"
+msgstr ""
+
+msgctxt "#30010"
+msgid "Reload the list of games"
+msgstr ""
+
+msgctxt "#30011"
+msgid "Netflix shows no cloud games to this profile."
+msgstr ""
+
+msgctxt "#30012"
+msgid "Starting {}..."
+msgstr ""
+
+msgctxt "#30013"
+msgid "The game was closed because nobody was playing"
+msgstr ""
+
+msgctxt "#30020"
+msgid "Install the Netflix add-on (plugin.video.netflix) and sign in first."
+msgstr ""
+
+msgctxt "#30021"
+msgid "The installed Netflix add-on does not fit this version of Netflix Games. Update both add-ons."
+msgstr ""
+
+msgctxt "#30022"
+msgid "Open the Netflix add-on and sign in, then try again."
+msgstr ""
+
+msgctxt "#30023"
+msgid "Open the Netflix add-on and play a video once, then try again."
+msgstr ""
+
+msgctxt "#30024"
+msgid "Netflix does not accept this device for games."
+msgstr ""
+
+msgctxt "#30025"
+msgid "The maturity rating of this profile does not allow this game."
+msgstr ""
+
+msgctxt "#30026"
+msgid "This game is under maintenance. Try again later."
+msgstr ""
+
+msgctxt "#30027"
+msgid "Too many devices are using this Netflix account at the moment."
+msgstr ""
+
+msgctxt "#30028"
+msgid "All game servers of Netflix are busy. Try again later."
+msgstr ""
+
+msgctxt "#30029"
+msgid "Netflix asks to confirm your identity. Start a game once on the Netflix website."
+msgstr ""
+
+msgctxt "#30030"
+msgid "Netflix refused to start the game. The Kodi log has the details."
+msgstr ""
+
+msgctxt "#30033"
+msgid "The connection to the game was lost."
+msgstr ""
+
+msgctxt "#30034"
+msgid "The game player stopped because of an error. The Kodi log has the details."
+msgstr ""
+
+msgctxt "#30035"
+msgid "Netflix could not be reached. Check the internet connection."
+msgstr ""
+
+msgctxt "#30041"
+msgid "Scan with your phone"
+msgstr ""
+
+msgctxt "#30043"
+msgid "Netflix gave no code for the phone"
+msgstr ""
+
+msgctxt "#30044"
+msgid "Are you still playing? Press any button to go on"
+msgstr ""
+
+msgctxt "#30036"
+msgid "This device cannot play the games: a 64 bit Linux on x86_64 or arm64 is needed."
+msgstr ""
+
+msgctxt "#30049"
+msgid "F10: menu, F8: type"
+msgstr ""
+
+msgctxt "#30050"
+msgid "F10: menu, F9: phone code, F8: type"
+msgstr ""
+
+msgctxt "#30051"
+msgid "Type a text for the game"
+msgstr ""
+
+msgctxt "#30052"
+msgid "Connection lost, trying again..."
+msgstr ""
+
+msgctxt "#30053"
+msgid "Connected again"
+msgstr ""
+
+msgctxt "#30060"
+msgid "1 player"
+msgstr ""
+
+msgctxt "#30061"
+msgid "{} players"
+msgstr ""
+
+msgctxt "#30062"
+msgid "About this game"
+msgstr ""
+
+msgctxt "#30063"
+msgid "Players"
+msgstr ""
+
+msgctxt "#30064"
+msgid "Controllers"
+msgstr ""
+
+msgctxt "#30065"
+msgid "Genres"
+msgstr ""
+
+msgctxt "#30066"
+msgid "Rating"
+msgstr ""
+
+msgctxt "#30067"
+msgid "Duration"
+msgstr ""
+
+msgctxt "#30068"
+msgid "Developer"
+msgstr ""
+
+msgctxt "#30069"
+msgid "Year"
+msgstr ""
+
+msgctxt "#30070"
+msgid "Languages"
+msgstr ""
+
+msgctxt "#30071"
+msgid "Achievements"
+msgstr ""
+
+msgctxt "#30072"
+msgid "Trailers"
+msgstr ""
+
+msgctxt "#30073"
+msgid "Trailer"
+msgstr ""
+
+msgctxt "#30074"
+msgid "This game has no trailer"
+msgstr ""
+
+msgctxt "#30037"
+msgid "Netflix changed how its games are started. This add-on needs an update."
+msgstr ""
+
+msgctxt "#30080"
+msgid "Test connection"
+msgstr ""
+
+msgctxt "#30081"
+msgid "Checks the login, the list of games and the player.[CR]Also start a game for a few seconds? It counts as a game played on your account."
+msgstr ""
+
+msgctxt "#30082"
+msgid "With a game"
+msgstr ""
+
+msgctxt "#30083"
+msgid "Without a game"
+msgstr ""
+
+msgctxt "#30084"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "#30085"
+msgid "Checks everything a game needs. The report has no private data and can be used in a bug report"
+msgstr ""
+
+msgctxt "#30038"
+msgid "The Netflix add-on is still starting. Try again in a moment."
+msgstr ""
+
+msgctxt "#30090"
+msgid "Nobody is signed in to Netflix on this device.[CR]Sign in now? The login is saved in the Netflix add-on, and works for both."
+msgstr ""
+
+msgctxt "#30091"
+msgid "Sign in"
+msgstr ""
+
+msgctxt "#30092"
+msgid "Netflix Games needs the Netflix add-on for the login.[CR]It is not installed or it is disabled. Install and enable it now?"
+msgstr ""
+
+msgctxt "#30093"
+msgid "Install"
+msgstr ""
