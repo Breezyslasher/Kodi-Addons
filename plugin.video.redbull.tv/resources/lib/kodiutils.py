@@ -287,6 +287,19 @@ def get_cond_visibility(condition):
     return xbmc.getCondVisibility(condition)
 
 
+# Set on the Home window by Test connection's playback step (selftest.py)
+# while it plays a video muted for a few seconds, cleared when it stops. While
+# it is set, addon.play_uid() asks no "Resume from ...?" (it starts at 0) and
+# saves no progress to the Red Bull account (_track_progress, _save_progress:
+# Continue watching and resume points stay as they were).
+SELFTEST_PLAY = 'plugin.video.redbull.tv.selftest_play'
+
+
+def selftest_playing():
+    """True while Test connection plays a video"""
+    return bool(xbmcgui.Window(10000).getProperty(SELFTEST_PLAY))
+
+
 def has_addon(name):
     """Checks if add-on is installed"""
     return get_cond_visibility('System.HasAddon(%s)' % name) == 1

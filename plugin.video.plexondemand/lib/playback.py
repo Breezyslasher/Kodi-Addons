@@ -157,6 +157,11 @@ def build(api, rating_key):
 
     li.setArt(listing.art(item_meta))
     listing.info(li, item_meta)
+    if kodiutils.selftest_playing():
+        # Test connection's play (kodiutils.SELFTEST_PLAY): no handoff, so the
+        # service neither reports it to Plex nor counts down to a next episode
+        xbmcgui.Window(10000).clearProperty("plexondemand.playing")
+        return li
     nxt = None
     if item_meta.get("type") == "episode":
         try:

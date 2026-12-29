@@ -15,7 +15,7 @@ import xbmc
 
 import kodilogging
 from kodiutils import (addon_fanart, addon_icon, addon_name, addon_path, addon_profile, get_search_string, has_addon, set_video_info,
-                       localize, ok_dialog, play, show_listing, TitleItem)
+                       localize, ok_dialog, play, selftest_playing, show_listing, TitleItem)
 
 from redbull import RedBullTV
 
@@ -368,10 +368,13 @@ def my_list_remove(uid):
 @plugin.route('/test_connection')
 def test_connection():
     """ Settings > Test connection: checks what the add-on needs and shows a
-    report without private data (selftest.py). Not a folder: nothing to end. """
+    report without private data (selftest.py); asks first whether to also play
+    a video for a few seconds. Not a folder: nothing to end. """
     import xbmcgui
     import selftest
     name = localize(30881)
+    # Playing is only done when chosen; a cancelled dialog answers False too
+    with_playback = xbmcgui.Dialog().yesno(name, localize(30883))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
     steps = []
@@ -382,7 +385,7 @@ def test_connection():
         return not progress.iscanceled()
 
     try:
-        failed, report = selftest.run(on_step, redbull, addon_profile())
+        failed, report = selftest.run(on_step, redbull, addon_profile(), with_playback=with_playback)
     finally:
         progress.close()
     xbmc.log('[{id}] test, {n} failed:\n{report}'.format(id=selftest.ADDON_ID, n=failed, report=report), xbmc.LOGINFO)
@@ -427,6 +430,10 @@ def play_uid(uid):
     account = _account()
     kind = uid.split(':')[2] if uid.count(':') >= 3 else ''
     tracked = account and kind not in ('video-channels', 'linear-streams', '')
+    if selftest_playing():
+        # Test connection's play (kodiutils.SELFTEST_PLAY): no resume
+        # question (it starts at 0) and no progress saved to the account
+        tracked = False
     start = 0
     if tracked:
         # Resume where redbull.tv says it was left (as its own player does).
@@ -467,7 +474,10 @@ def _clock(seconds):
 
 def _track_progress(account, uid, start):
     """ While the video plays: seek to the resume point, then save how far it
-    got to redbull.tv every 30 s and when it stops (Continue watching). """
+    got to redbull.tv every 30 s and when it stops (Continue watching).
+    Never for Test connection's play. """
+    if selftest_playing():
+        return
     player, monitor = xbmc.Player(), xbmc.Monitor()
     for _ in range(60):                          # up to 30 s to start
         try:
@@ -502,6 +512,8 @@ def _track_progress(account, uid, start):
 
 
 def _save_progress(account, uid, position, duration):
+    if selftest_playing():                       # Test connection's play is not saved
+        return
     from account import Account
     if not Account(addon_profile()).signed_in():  # signed out while it played
         return

@@ -76,7 +76,10 @@ def kodi_resume(info):
     Kodi ask "Resume from ..." itself and pass the answer as the call's
     fourth argument (resume:true / resume:false) -- then that answer stands
     and the add-on does not ask again. Otherwise (no resume point in the
-    list, or an older Kodi) the add-on asks."""
+    list, or an older Kodi) the add-on asks. Test connection's play starts
+    at 0, unasked."""
+    if ku.selftest_playing():
+        return 0
     said = sys.argv[3] if len(sys.argv) > 3 else ""
     if said == "resume:false":
         return 0
@@ -406,8 +409,12 @@ def sync_progress(api, vid, session_id, url):
     """Stay with the playback and report the position to Shout! TV, so
     Continue Watching and resume match the website and apps. Runs in this
     plugin call after the stream is handed to Kodi; ends when this stream
-    stops (or another one starts)."""
+    stops (or another one starts). Not for Test connection's play
+    (ku.SELFTEST_PLAY): that is never reported."""
     if not (session_id and ku.get_setting_bool("sync_progress", True)):
+        return
+    if ku.selftest_playing():
+        ku.log("progress sync: Test connection's play, nothing reported")
         return
     player, mon = xbmc.Player(), xbmc.Monitor()
     started = int(time.time() * 1000)
@@ -430,6 +437,8 @@ def sync_progress(api, vid, session_id, url):
     pos, sent_at, sent_pos = 0, 0, -1
 
     def send(p):
+        if ku.selftest_playing():
+            return
         try:
             api.heartbeat(vid, session_id, started, p)
             ku.log("progress sync: %s at %ds" % (vid, p))
@@ -454,8 +463,11 @@ def sync_progress(api, vid, session_id, url):
 
 def queue_next(api, season_id, episode_id):
     """Autoplay: put the next episode in Kodi's video playlist, so it plays
-    when this one ends (and queues the one after it in turn)."""
+    when this one ends (and queues the one after it in turn). Never after
+    Test connection's play (ku.SELFTEST_PLAY)."""
     if not (season_id and ku.get_setting_bool("autoplay_next", True)):
+        return
+    if ku.selftest_playing():
         return
     try:
         nxt, nsid = api.next_episode(season_id, episode_id)
@@ -487,9 +499,12 @@ def need_login(exc=None):
 
 def test_connection(api):
     """Settings > Test connection: checks what the add-on needs and shows a
-    report without private data (lib/selftest.py)."""
+    report without private data (lib/selftest.py); asks first whether to also
+    play a title for a few seconds."""
     from lib import selftest
     name = ku.localize(32004)
+    # Playing is only done when chosen; a cancelled dialog answers False too
+    with_playback = xbmcgui.Dialog().yesno(name, ku.localize(32006))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
     steps = []
@@ -500,7 +515,7 @@ def test_connection(api):
         return not progress.iscanceled()
 
     try:
-        failed, report = selftest.run(on_step, api)
+        failed, report = selftest.run(on_step, api, with_playback=with_playback)
     finally:
         progress.close()
         save_state(api)

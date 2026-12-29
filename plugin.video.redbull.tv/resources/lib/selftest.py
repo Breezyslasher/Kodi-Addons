@@ -3,8 +3,11 @@
 """Settings > Test connection: does the add-on work here, with this sign-in?
 
 Uses the add-on's own classes (RedBullTV, Account). It changes nothing: no My
-List change, no progress saved, no new sign-in, and nothing is played (a
-stream's playlist is read once). The report holds counts, HTTP codes and
+List change, no progress saved, no new sign-in (a stream's playlist is read
+once). Only when chosen (asked first, addon.test_connection) it also plays
+the video muted for a few seconds through the add-on's own play route; that
+play is marked as a test (kodiutils.SELFTEST_PLAY), so the route asks no
+resume question and saves no progress to the Red Bull account. The report holds counts, HTTP codes and
 error types only, no titles, names, e-mail, tokens or addresses; the full
 errors go to Kodi's log. No dialogs here.
 """
@@ -16,10 +19,14 @@ import time
 
 import xbmc
 import xbmcaddon
+import xbmcgui
 
 ADDON_ID = 'plugin.video.redbull.tv'
 MAIN_LIST = 'discover'
 LIVE = 'linear-borb'                     # World of Red Bull, the main 24/7 channel
+PLAY_URL = 'plugin://plugin.video.redbull.tv/play/{uid}'   # addon.play_uid's route
+START_WAIT = 30     # seconds for the play route to resolve and the picture to start
+PLAY_SECONDS = 4    # of picture, moving on
 
 
 class Canceled(Exception):
@@ -28,6 +35,10 @@ class Canceled(Exception):
 
 class Problem(RuntimeError):
     """A failure with a short, fixed reason that is safe to show."""
+
+
+class Skipped(Exception):
+    """A step that could not run here (not a failure): its text is shown."""
 
 
 class Report(object):
@@ -47,6 +58,9 @@ class Report(object):
             result, text = function()
         except Canceled:
             raise
+        except Skipped as exc:
+            self.lines.append('--  {name}: {exc}'.format(name=name, exc=exc))
+            return None
         except Exception as exc:  # pylint: disable=broad-except
             # The full error goes to the log only: it can hold private data
             xbmc.log('[{id}] test, {name}: {type} {exc}'.format(id=ADDON_ID, name=name, type=type(exc).__name__,
@@ -69,8 +83,9 @@ def version_of(addon_id):
         return 'not installed'
 
 
-def run(on_step, redbull, profile):
+def run(on_step, redbull, profile, with_playback=False):
     """redbull: the add-on's RedBullTV; profile: its profile folder (the saved sign-in).
+    with_playback: also play the video for a few seconds.
     Returns (number of failures, text). on_step(name) shows the progress, it returns False to stop."""
     report = Report(on_step)
     report.note('Red Bull TV {version}'.format(version=version_of(ADDON_ID)))
@@ -81,6 +96,7 @@ def run(on_step, redbull, profile):
     report.note('IPTV Manager {iptv}'.format(iptv=version_of('service.iptv.manager')))
     report.note('')
     canceled = False
+    uid = stream = None
     try:
         report.step('Login', lambda: check_login(profile))
         if report.step('Red Bull session', lambda: check_session(redbull)):
@@ -89,10 +105,18 @@ def run(on_step, redbull, profile):
                 item = report.step('Titles in a row', lambda: check_row(redbull, rows))
                 if item:
                     if report.step('Details', lambda: check_details(redbull, item)):
-                        report.step('Stream address', lambda: check_stream(redbull, play_uid(item)))
+                        uid = play_uid(item)
+                        stream = report.step('Stream address', lambda: check_stream(redbull, uid))
             report.step('Live TV channels', lambda: check_channels(redbull))
             report.step('Live stream address', lambda: check_stream(redbull, LIVE))
             report.step('TV guide', lambda: check_guide(redbull))
+        # Last: it plays the video whose stream address answered
+        if not with_playback:
+            report.note('--  Playback: not tested (not chosen)')
+        elif stream:
+            report.step('Playback', lambda: check_playback(uid, on_step))
+        else:
+            report.note('--  Playback: not tested (no stream address)')
     except Canceled:
         report.note('Canceled')
         canceled = True
@@ -190,3 +214,70 @@ def check_guide(redbull):
     if not programmes:
         raise Problem('no programmes')
     return True, '{c} channels, {p} programmes'.format(c=len(guide), p=programmes)
+
+
+def _wait(monitor, seconds, done, on_step=None):
+    """Polls done() every half second; returns its first true value, or None.
+    Kodi stopping, or Cancel on the progress dialog, raises Canceled."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        value = done()
+        if value:
+            return value
+        if monitor.waitForAbort(0.5) or (on_step and not on_step('Playback')):
+            raise Canceled
+    return None
+
+
+def _moved_on(player):
+    """A done() for _wait: true once the position is PLAY_SECONDS past the
+    lowest it has been while playing (a position can jump back as it starts)."""
+    lowest = [None]
+
+    def done():
+        if not player.isPlayingVideo():
+            return False
+        try:
+            now = player.getTime()
+        except RuntimeError:
+            return False
+        if lowest[0] is None or now < lowest[0]:
+            lowest[0] = now
+        return now - lowest[0] >= PLAY_SECONDS
+    return done
+
+
+def check_playback(uid, on_step=None):
+    """Plays the video muted for a few seconds through the add-on's own play
+    route (addon.play_uid), then stops it. The play is marked as a test, so the
+    route asks no resume question and saves no progress to the account."""
+    from kodiutils import SELFTEST_PLAY
+    player = xbmc.Player()
+    if player.isPlaying():
+        raise Skipped('skipped, Kodi is playing something')
+    monitor = xbmc.Monitor()
+    home = xbmcgui.Window(10000)
+    muted = xbmc.getCondVisibility('Player.Muted')
+    if not muted:
+        xbmc.executebuiltin('Mute')
+    home.setProperty(SELFTEST_PLAY, '1')
+    try:
+        url = PLAY_URL.format(uid=uid)
+        kind = uid.split(':')[2] if uid.count(':') >= 3 else ''
+        # A typed item: Kodi 22 refuses an untyped one
+        item = xbmcgui.ListItem(path=url, offscreen=True)
+        item.getVideoInfoTag().setMediaType('movie' if kind == 'films' else 'video')
+        item.setProperty('IsPlayable', 'true')
+        player.play(url, item)
+        if not _wait(monitor, START_WAIT, player.isPlayingVideo, on_step):
+            raise Problem('did not start within {s} s'.format(s=START_WAIT))
+        if not _wait(monitor, START_WAIT + PLAY_SECONDS, _moved_on(player), on_step):
+            raise Problem('started, but the position did not move on')
+    finally:
+        if player.isPlaying():
+            player.stop()
+        _wait(monitor, 5, lambda: not player.isPlaying())
+        home.clearProperty(SELFTEST_PLAY)
+        if not muted:
+            xbmc.executebuiltin('Mute')
+    return True, 'played {s} s (HLS, InputStream Adaptive)'.format(s=PLAY_SECONDS)

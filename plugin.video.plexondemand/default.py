@@ -75,6 +75,7 @@ S = {
     "undo_not_interested": 32067,
     "remove_search": 32047,
     "test_connection": 32089,
+    "test_playback": 32091,
 }
 
 
@@ -716,10 +717,14 @@ def sign_out():
 
 def test_connection():
     """Settings > Test connection: checks what the add-on needs and shows a
-    report without private data (lib/selftest.py)."""
+    report without private data (lib/selftest.py); asks first whether to also
+    play a title for a few seconds."""
     from lib import selftest
     _close_settings()
     name = L("test_connection")
+    # Playing is only done when chosen (it takes a while and uses the screen);
+    # a cancelled dialog answers False too, so it counts as No
+    with_playback = xbmcgui.Dialog().yesno(name, L("test_playback"))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
     steps = []
@@ -730,7 +735,7 @@ def test_connection():
         return not progress.iscanceled()
 
     try:
-        failed, report = selftest.run(on_step)
+        failed, report = selftest.run(on_step, with_playback=with_playback)
     finally:
         progress.close()
     xbmc.log("[%s] test, %d failed:\n%s" % (kodiutils.ADDON_ID, failed, report), xbmc.LOGINFO)
