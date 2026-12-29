@@ -49,4 +49,10 @@ point a person has to sign in (provider list, registration code, sign-in
 link, a locked episode refused without a sign-in); the signed-in path was
 tested with YouTube TV on the owner's Kodi.
 
+## Reporting a problem
+
+Run **Settings > Test connection** and add its report to the bug report. It
+checks each step the add-on needs here and holds no private data; Kodi's log
+has the details (read it before you share it).
+
 Not affiliated with or endorsed by Adult Swim or Warner Bros. Discovery.
