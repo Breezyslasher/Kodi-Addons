@@ -423,7 +423,16 @@ def play(api, nid):
         subs = fetch_subtitles(api, item)
         if subs:
             li.setSubtitles(subs)
-    pending = hand_off(nid, item, url)
+    if ku.selftest_playing():
+        # Test connection's test play (lib/selftest.py): nothing for
+        # service.py -- no Skip intro, no countdown, no next episode looked
+        # up, queued or played.
+        home = xbmcgui.Window(10000)
+        home.clearProperty(PLAYING_PROP)
+        home.clearProperty(NEXT_PROP)
+        pending = False
+    else:
+        pending = hand_off(nid, item, url)
     ku.log("play %s (%s) %s" % (nid, how, url))
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
     if pending:
@@ -510,6 +519,9 @@ def fetch_subtitles(api, item):
 def test_connection():
     """Settings > Test connection: check the service and show a report without private data."""
     name = ku.localize(32014)
+    # Asked first: the test play takes over the screen for a few seconds.
+    # Cancelling the question is a No.
+    with_playback = bool(xbmcgui.Dialog().yesno(name, ku.localize(32139)))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
     steps = []
@@ -520,7 +532,7 @@ def test_connection():
         return not progress.iscanceled()
 
     try:
-        failed, report = selftest.run(on_step, get_api)
+        failed, report = selftest.run(on_step, get_api, with_playback, progress.iscanceled)
     finally:
         progress.close()
     ku.log("test, %d failed:\n%s" % (failed, report))

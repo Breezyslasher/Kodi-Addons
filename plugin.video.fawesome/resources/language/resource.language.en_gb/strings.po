@@ -154,3 +154,7 @@ msgstr ""
 msgctxt "#32158"
 msgid "No similar titles found"
 msgstr ""
+
+msgctxt "#32159"
+msgid "Also play a title for a few seconds, muted, to check that it plays on this device? Nothing is saved to your account."
+msgstr ""
