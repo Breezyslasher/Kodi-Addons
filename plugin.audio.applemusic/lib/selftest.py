@@ -34,6 +34,7 @@ from .proxy import TEST_LICENCE
 TEST_PLAYING = "plugin.audio.applemusic.test.playing"
 LICENCE_WAIT = 45   # seconds: resolving the song and its licence
 PLAY_SECONDS = 2    # of sound, to show the licence decrypts
+START_WAIT = 20     # seconds from the licence for the sound to start
 
 ADDON_ID = "plugin.audio.applemusic"
 FLAVOR = "28:ctrp256"   # default.FLAVOR, the AAC 256 asset a play uses
@@ -324,6 +325,21 @@ def _wait(monitor, seconds, done):
     return None
 
 
+def _moved_on(player):
+    """A done() for _wait: true once the position is PLAY_SECONDS past the
+    lowest it has been while playing."""
+    lowest = [None]
+
+    def done():
+        if not player.isPlaying():
+            return False
+        now = player.getTime()
+        if lowest[0] is None or now < lowest[0]:
+            lowest[0] = now
+        return now - lowest[0] >= PLAY_SECONDS
+    return done
+
+
 def check_playback(song):
     """Plays the song's full track muted for a few seconds: its licence (only
     a playing stream's Widevine module can ask for one), then the sound moving
@@ -342,18 +358,21 @@ def check_playback(song):
     address = "plugin://%s/?%s" % (ADDON_ID, urlencode(
         {"action": "play", "id": song["id"], "cid": song["id"], "lib": 0, "selftest": 1}))
     try:
-        player.play(address)
+        # A typed item, as the add-on's own song entries are: Kodi 22 refuses
+        # an untyped one ("ListItem type must be audio or video type")
+        item = xbmcgui.ListItem(song.get("attributes", {}).get("name") or "Test connection", path=address)
+        item.getMusicInfoTag().setMediaType("song")
+        item.setProperty("IsPlayable", "true")
+        player.play(address, item)
         licence = _wait(monitor, LICENCE_WAIT,
                         lambda: (_read_licence() or {}).get("t", 0) >= started and _read_licence())
         if not licence:
             raise Problem("no licence asked within %d s (did the full track start?)" % LICENCE_WAIT)
         if not licence.get("ok"):
             raise Problem("licence refused: %s" % licence.get("detail"))
-        first = _wait(monitor, 10, lambda: player.isPlaying() and player.getTime() + 0.001)
-        if not first:
-            raise Problem("licence OK, but nothing played")
-        if not _wait(monitor, 10 + PLAY_SECONDS,
-                     lambda: player.isPlaying() and player.getTime() >= first - 0.001 + PLAY_SECONDS):
+        # PLAY_SECONDS past the lowest position seen: a first reading can be
+        # ahead of where playback settles (seen in Apple TV's test)
+        if not _wait(monitor, START_WAIT + PLAY_SECONDS, _moved_on(player)):
             raise Problem("licence OK, but the sound did not move on")
     finally:
         if player.isPlaying():
