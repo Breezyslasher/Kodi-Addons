@@ -80,3 +80,7 @@ msgstr ""
 msgctxt "#32130"
 msgid "Your %s account does not include Adult Swim, so this episode cannot play. Sign out and sign in with a TV provider account that has Adult Swim."
 msgstr ""
+
+msgctxt "#32131"
+msgid "This episode is no longer available on Adult Swim"
+msgstr ""

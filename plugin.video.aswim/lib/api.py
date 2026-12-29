@@ -50,6 +50,10 @@ class AuthRequired(ApiError):
     """token_spe wants a TV-provider media token for this episode."""
 
 
+class VideoGone(ApiError):
+    """Adult Swim still lists the episode, but its video is gone (404)."""
+
+
 def _next_data(html):
     m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.+?)</script>', html, re.S)
     if not m:
@@ -107,6 +111,7 @@ class AdultSwim(object):
         key; then try the site's GraphQL endpoint.
         """
         pat = re.compile(r'"media_?[iI][dD]"\s*:\s*"([0-9a-f]{40})"')
+        gone = 0
         for fields in ("media_id", "mediaid", "mediaID", None):
             params = {"fields": fields} if fields else None
             try:
@@ -117,6 +122,7 @@ class AdultSwim(object):
             m = pat.search(r.text)
             if m:
                 return m.group(1)
+            gone += r.status_code == 404 or '"errorCode":404' in r.text
         q = '{video(id:"%s"){id mediaID}}' % video_id
         for ep in ("/api/search", "/api/graphql"):
             try:
@@ -125,6 +131,8 @@ class AdultSwim(object):
                 m = None
             if m:
                 return m.group(1)
+        if gone == 4:   # every lookup: no such video (removed, still listed)
+            raise VideoGone("video %s is gone" % video_id)
         raise ApiError("no media id for video %s" % video_id)
 
     def app_id(self, refresh=False):

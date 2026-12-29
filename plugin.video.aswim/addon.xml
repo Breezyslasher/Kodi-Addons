@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.aswim" name="Adult Swim" version="2026.12.3" provider-name="Breezyslasher">
+<addon id="plugin.video.aswim" name="Adult Swim" version="2026.12.29" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -25,6 +25,10 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2026.12.29
+- An episode Adult Swim still lists but has removed says it is no longer
+  available, instead of a generic error
+
 2026.12.3 - Sign-in fixes
 - A dropped connection while waiting for the TV-provider sign-in no longer
   cancels it; it keeps waiting.

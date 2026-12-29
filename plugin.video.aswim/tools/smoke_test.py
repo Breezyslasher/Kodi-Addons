@@ -190,15 +190,25 @@ try:
     link = requests.get(tve.activation_url(code["code"], (yt or provs[0])[0]), allow_redirects=False, timeout=20)
     polled = tve.poll(code["code"])
     tve.delete_code(code["code"])
-    refused = False
+    from lib.api import VideoGone
+    refused, gone = False, 0
+    # A locked episode refused without a sign-in. Adult Swim sometimes still
+    # lists an episode whose video is gone (2026-12-29: 404): skip those.
     for s0 in api.shows()[:20]:
         locked = [v for v in api.episodes(s0["url"], free_only=False) if v.get("auth") is not False]
-        if locked:
+        for v in locked[:3]:
             try:
-                api.stream(locked[0]["id"])
+                api.stream(v["id"])
             except AuthRequired:
                 refused = True
+            except VideoGone:
+                gone += 1
+                continue
             break
+        if refused or (locked and not gone):
+            break
+    if gone:
+        print("NOTE  %d listed episode(s) gone (404), skipped" % gone)
     ok = bool(provs and yt and code.get("code") and link.status_code in (301, 302) and not polled and refused)
     print("%s  %-28s %d providers (YouTube TV: %s), code issued, link -> %s, polled: %s, locked refused: %s" % (
         "OK  " if ok else "FAIL", "TV provider sign-in", len(provs), bool(yt), link.status_code, polled, refused))
