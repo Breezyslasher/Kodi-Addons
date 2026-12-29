@@ -14,6 +14,7 @@ import xbmcgui
 import xbmcplugin
 
 from lib import kodiutils as ku
+from lib import selftest
 from lib.api import (FtApi, ApiError, LICENSE_URL, cast_names, coming_soon, is_episode, kind,
                      skip_markers, stream_for, subtitle_tracks, trailer)
 
@@ -506,6 +507,26 @@ def fetch_subtitles(api, item):
         return [p for p in pool.map(fetch, first) if p]
 
 
+def test_connection():
+    """Settings > Test connection: check the service and show a report without private data."""
+    name = ku.localize(32014)
+    progress = xbmcgui.DialogProgress()
+    progress.create(name)
+    steps = []
+
+    def on_step(step):
+        steps.append(step)
+        progress.update(min(95, len(steps) * 12), step)
+        return not progress.iscanceled()
+
+    try:
+        failed, report = selftest.run(on_step, get_api)
+    finally:
+        progress.close()
+    ku.log("test, %d failed:\n%s" % (failed, report))
+    xbmcgui.Dialog().textviewer(name, report, usemono=True)
+
+
 def reset_device():
     ku.set_setting("device_id", str(uuid.uuid4()))
     ku.delete_file(STATE_FILE)
@@ -517,6 +538,8 @@ def main():
     action = params.get("action")
     if action == "reset_device":
         return reset_device()
+    if action == "test_connection":
+        return test_connection()  # RunPlugin from the settings: no directory, no saved state
     # queue_add / queue_remove are invoked via RunPlugin (no directory handle),
     # so they must not end a directory; the rest build one under HANDLE.
     directory = action in (None, "section", "open", "search", "mylist", "popular", "similar")
