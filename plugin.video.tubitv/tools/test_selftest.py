@@ -35,8 +35,52 @@ def check(what, got, want):
 xbmc = types.ModuleType('xbmc')
 xbmc.LOGDEBUG, xbmc.LOGINFO, xbmc.LOGWARNING, xbmc.LOGERROR = 0, 1, 2, 3
 xbmc.log = lambda msg='', level=0: None
-xbmc.getCondVisibility = lambda cond: False
 xbmc.getInfoLabel = lambda label: '21.2'
+BUILTINS = []
+xbmc.executebuiltin = lambda cmd, wait=False: BUILTINS.append(cmd)
+# The player everything shares: how the next play() behaves, what was played
+PLAYER = {'mode': 'plays', 'busy': False, 'muted': False, 'played': [], 'stopped': 0,
+          'playing': False, 'time': 0.0, 'watchers': []}
+xbmc.getCondVisibility = lambda cond: PLAYER['muted'] if cond == 'Player.Muted' else False
+
+
+class Player(object):
+    """Kodi's player as the test sees it. mode: plays, error, never."""
+
+    def __init__(self):
+        PLAYER['watchers'].append(self)
+
+    def isPlaying(self):
+        return PLAYER['busy'] or PLAYER['playing']
+
+    def isPlayingVideo(self):
+        return self.isPlaying()
+
+    def getTime(self):
+        PLAYER['time'] += 0.5          # half a second a poll
+        return PLAYER['time']
+
+    def play(self, url, item=None):
+        PLAYER['played'].append((url, item))
+        if PLAYER['mode'] == 'plays':
+            PLAYER['playing'], PLAYER['time'] = True, 4.0
+        elif PLAYER['mode'] == 'error':
+            for watcher in PLAYER['watchers']:
+                if hasattr(watcher, 'onPlayBackError'):
+                    watcher.onPlayBackError()
+
+    def stop(self):
+        PLAYER['stopped'] += 1
+        PLAYER['playing'] = False
+
+
+class Monitor(object):
+    def waitForAbort(self, seconds=0):
+        time.sleep(0.005)
+        return False
+
+
+xbmc.Player, xbmc.Monitor = Player, Monitor
 xbmcvfs = types.ModuleType('xbmcvfs')
 xbmcvfs.translatePath = lambda path: path
 xbmcvfs.exists = os.path.exists
@@ -59,7 +103,54 @@ class Addon(object):
 
 
 xbmcaddon.Addon = Addon
-for name, module in (('xbmc', xbmc), ('xbmcvfs', xbmcvfs), ('xbmcaddon', xbmcaddon)):
+
+xbmcgui = types.ModuleType('xbmcgui')
+WINDOW = {}
+
+
+class Window(object):
+    def __init__(self, wid=0):
+        pass
+
+    def getProperty(self, key):
+        return WINDOW.get(key, '')
+
+    def setProperty(self, key, value):
+        WINDOW[key] = value
+
+    def clearProperty(self, key):
+        WINDOW.pop(key, None)
+
+
+class Tag(object):
+    def __init__(self):
+        self.mediatype = None
+
+    def setMediaType(self, kind):
+        self.mediatype = kind
+
+
+class ListItem(object):
+    def __init__(self, label='', path='', offscreen=False):
+        self.label, self.path, self.props, self.tag = label, path, {}, Tag()
+
+    def getVideoInfoTag(self):
+        return self.tag
+
+    def setProperty(self, key, value):
+        self.props[key] = value
+
+
+xbmcgui.Window, xbmcgui.ListItem = Window, ListItem
+xbmcgui.Dialog = lambda: types.SimpleNamespace(notification=lambda *a, **k: None)
+
+# Only for importing scraper, whose rememberPlaying is checked below
+t1mlib = types.ModuleType('t1mlib')
+t1mlib.t1mAddon = type('t1mAddon', (object,), {})
+xbmcplugin = types.ModuleType('xbmcplugin')
+
+for name, module in (('xbmc', xbmc), ('xbmcvfs', xbmcvfs), ('xbmcaddon', xbmcaddon),
+                     ('xbmcgui', xbmcgui), ('t1mlib', t1mlib), ('xbmcplugin', xbmcplugin)):
     sys.modules[name] = module
 sys.path.insert(0, ADDON)
 
@@ -69,13 +160,13 @@ from resources.lib.tubi_auth import TubiAuth                      # noqa: E402
 
 FIXTURES = [
     ('/api/v1/browse_list', {'containers': [{'id': 'featured', 'title': 'Featured'}]}),
-    ('/api/v7/containers/', {'container': {'children': ['1', '2'], 'cursor': None},
+    ('/api/v7/containers/', {'container': {'children': ['1', '2', '3'], 'cursor': None},
                              'contents': {'1': {'id': '1', 'type': 'v', 'title': 'Some Film'},
-                                          '2': {'id': '2', 'type': 's', 'title': 'Some Show'}}}),
+                                          '2': {'id': '2', 'type': 's', 'title': 'Some Show'},
+                                          '3': {'id': '3', 'type': 'v', 'title': 'Locked Film'}}}),
     ('/api/v8/homescreen', {'containers': [{'id': 'r1', 'title': 'Row', 'children': ['1']}],
                             'group_cursor': None}),
-    ('/api/v3/content', {'id': '1', 'title': 'Some Film', 'video_resources': [
-        {'type': 'hlsv6', 'manifest': {'url': 'https://cdn.test/film.m3u8'}}]}),
+
     ('/api/v2/epg', {'containers': [{'name': 'News', 'contents': ['c1']}],
                      'contents': {'c1': {'id': 'c1', 'title': 'Channel', 'video_resources': [
                          {'type': 'hlsv3', 'manifest': {'url': 'https://cdn.test/live.m3u8'}}]}}}),
@@ -85,6 +176,14 @@ FIXTURES = [
     # What the account thinks of the title: the report must not repeat it.
     ('/user/preferences/rate/title/', {'status': 'liked'}),
 ]
+# One clear film, one only encrypted: what a category holds either way
+CONTENT = {
+    '1': {'id': '1', 'title': 'Some Film', 'video_resources': [
+        {'type': 'hlsv6', 'manifest': {'url': 'https://cdn.test/film.m3u8'}}]},
+    '3': {'id': '3', 'title': 'Locked Film', 'video_resources': [
+        {'type': 'hlsv6_widevine_nonclearlead', 'manifest': {'url': 'https://cdn.test/locked.m3u8'},
+         'license_server': {'url': 'https://licence.test/widevine'}}]},
+}
 REFUSE = {}          # url fragment -> HTTP status to answer with instead
 SEEN = []            # (url, Authorization) of every GET
 POSTS = []
@@ -104,6 +203,9 @@ def route(url, params=None, headers=None, timeout=None, **kwargs):
             return response(status, {'code': 'refused'})
     if url.endswith('.m3u8'):
         return response(text='#EXTM3U\n#EXT-X-VERSION:3\n')
+    if '/api/v3/content' in url:
+        wanted = dict(params or []).get('content_id')
+        return response(body=CONTENT[wanted]) if wanted in CONTENT else response(404, {})
     for fragment, body in FIXTURES:
         if fragment in url:
             return response(body=body)
@@ -140,8 +242,10 @@ def scenario(signedIn, user=None, failure=None):
         cache['failure'] = failure
     with open(os.path.join(PROFILE, 'session.json'), 'w') as fh:
         json.dump(cache, fh)
-    del SEEN[:], POSTS[:]
+    del SEEN[:], POSTS[:], BUILTINS[:]
     REFUSE.clear()
+    PLAYER.update(mode='plays', busy=False, muted=False, played=[], stopped=0,
+                  playing=False, time=0.0, watchers=[])
 
 
 def run():
@@ -232,6 +336,74 @@ check('but the token sent is the device\'s, and the report says so',
 check('and the account steps are not tried with it',
       line(lines, 'My List, Continue Watching, Rating'),
       'SKIP  My List, Continue Watching, Rating: not signed in')
+
+# ------------------------------------------------------------------ playback
+print('\nplayback and licence')
+scenario(False)
+failed, lines, text = run()
+check('the encrypted title plays, and the licence is reported granted',
+      line(lines, 'Playback and licence'),
+      'OK  Playback and licence: encrypted title played 3 s, so the licence was granted')
+url, item = PLAYER['played'][0]
+check('through the addon\'s own resolve, marked a test',
+      url, 'plugin://plugin.video.tubitv/?mode=GV&url=3&selftest=1')
+check('the clear film found first is passed over for it',
+      line(lines, 'Title details'), 'OK  Title details: 1 streams offered')
+check('with a typed item, which Kodi 22 needs', (item.tag.mediatype, item.props.get('IsPlayable')),
+      ('movie', 'true'))
+check('muted for the play, then unmuted', BUILTINS, ['Mute', 'Mute'])
+check('and stopped', PLAYER['stopped'], 1)
+check('Locked Film stays out of the report', 'Locked Film' in text, False)
+
+scenario(False)
+PLAYER['muted'] = True
+run()
+check('already muted: left muted', BUILTINS, [])
+
+scenario(False)
+PLAYER['mode'] = 'error'
+failed, lines, text = run()
+check('a play that fails', line(lines, 'Playback and licence'),
+      'FAIL  Playback and licence: playback failed (encrypted: the licence, '
+      'Widevine or HDCP - the log has the reason)')
+check('still unmutes', BUILTINS, ['Mute', 'Mute'])
+
+scenario(False)
+PLAYER['mode'] = 'never'
+selftest.START_WAIT, waited = 1, selftest.START_WAIT
+failed, lines, text = run()
+selftest.START_WAIT = waited
+check('a play that never starts', line(lines, 'Playback and licence'),
+      'FAIL  Playback and licence: did not start within 1 s (encrypted: the licence, '
+      'Widevine or HDCP - the log has the reason)')
+
+scenario(False)
+PLAYER['busy'] = True
+failed, lines, text = run()
+check('Kodi already playing: skipped, not interrupted',
+      (line(lines, 'Playback and licence'), PLAYER['played'], failed),
+      ('SKIP  Playback and licence: Kodi is playing something, not interrupted', [], 0))
+
+scenario(False)
+encrypted = CONTENT.pop('3')
+failed, lines, text = run()
+CONTENT['3'] = encrypted
+check('no encrypted title in the category: the clear one, and it says so',
+      line(lines, 'Playback and licence'),
+      'OK  Playback and licence: played 3 s; not encrypted, so the licence was not tested')
+check('that one played', PLAYER['played'][0][0], 'plugin://plugin.video.tubitv/?mode=GV&url=1&selftest=1')
+
+print('\nthe test play leaves nothing for the service')
+from resources.lib import scraper                                 # noqa: E402
+me = object.__new__(scraper.myAddon)
+me.addon = Addon()
+WINDOW[scraper.PLAYING] = 'something earlier'
+me.selftest = True
+me.rememberPlaying('3', CONTENT['3'])
+check('a test play: no playing property', WINDOW.get(scraper.PLAYING), None)
+me.selftest = False
+me.rememberPlaying('3', CONTENT['3'])
+check('an ordinary play still leaves one', json.loads(WINDOW[scraper.PLAYING])['content_id'], 3)
 
 # ---------------------------------------------------------------- the reasons
 print('\nwhat a failure reads as')

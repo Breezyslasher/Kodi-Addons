@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.tubitv" name="TubiTV" version="2026.12.29.1" provider-name="Lunatixz, Breezyslasher">
+<addon id="plugin.video.tubitv" name="TubiTV" version="2026.12.29.2" provider-name="Lunatixz, Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
 		<import addon="script.module.t1mlib" version="4.0.9"/>
@@ -29,11 +29,13 @@
 		<website>https://tubitv.com/</website>
 		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
 		<news>
-2026.12.29.1
+2026.12.29.2
 - Test connection also checks My List, Continue Watching and ratings when
   signed in, and Home; failures show their HTTP code.
-- Test connection really tries the sign-in again instead of repeating a
-  recent failure, and says which token it used.
+- It plays a title muted for a few seconds, which tests the Widevine
+  licence and HDCP; nothing is reported to Tubi.
+- It really tries the sign-in again instead of repeating a recent
+  failure, and says which token it used.
 
 2026.12.29
 - Settings: Test connection checks that the add-on works here and shows
