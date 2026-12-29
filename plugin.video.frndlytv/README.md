@@ -162,8 +162,9 @@ plays, with "too many devices" and no device actually watching.
 ## Troubleshooting
 
 **Reporting a problem:** run *Settings → Account → Test connection* and add its
-report to the bug report. It checks the sign-in, Home, a title's page, the live
-channels, the guide and one stream address (the manifest is read once and the
+report to the bug report. It checks the sign-in, the account's add-on
+packages, Home, a title's page, the live channels, the guide and one stream
+address (the manifest is read once and the
 stream slot given straight back; nothing plays and no licence is asked for). It
 holds no titles, names or addresses. The log has the full errors; read it
 before sharing it.

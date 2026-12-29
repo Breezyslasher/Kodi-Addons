@@ -99,6 +99,10 @@ def run(on_step):
         signed_in = report.step("Login", lambda: check_login(session, client))
         ready = signed_in or report.step("Guest session", lambda: check_guest(session))
         if ready:
+            if signed_in:
+                report.step("Add-on packages", lambda: check_packages(client))
+            else:
+                report.note("--  Add-on packages: needs a sign-in")
             rows = report.step("Home", lambda: check_home(client))
             if rows:
                 report.step("Details of a title", lambda: check_details(client, rows))
@@ -126,6 +130,32 @@ def check_login(session, client):
     # Read only: the streams the account has open, the count the service limits
     open_streams = client.active_sessions()
     return True, "signed in, %d streams open on the account" % len(open_streams)
+
+
+def check_packages(client):
+    """What the account holds, and the add-on channels the service offers.
+
+    Api.packages is the one call whose failure is otherwise silent: it catches
+    its own errors and answers ``known: False``, which the add-on reads as
+    "cannot say" rather than as "no add-ons", and uses to decide whether
+    hiding an add-on title is safe at all. A step that only watched for an
+    exception would call that a pass, so the flag is what is checked.
+
+    The answer is cached for a day, so the report says when it came from the
+    cache -- otherwise an OK here could be read as the two calls having been
+    made, when nothing left Kodi.
+    """
+    cached = kodiutils.read_json(api_mod.PACKAGES_FILE, default=None) or {}
+    from_cache = time.time() - cached.get("fetched_at", 0) < api_mod.CONFIG_MAX_AGE
+    packs = client.packages()
+    if not packs.get("known"):
+        raise Problem("could not read the account's packages")
+    active = packs.get("active") or []
+    held = [p for p in active if p.get("is_addon")]
+    # Counts only: which add-ons an account pays for is its own business.
+    return True, "%d package(s), %d add-on(s) held, %d offered%s" % (
+        len(active), len(held), len(packs.get("addons") or {}),
+        ", from the day's cache" if from_cache else "")
 
 
 def check_guest(session):
