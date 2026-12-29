@@ -102,6 +102,14 @@ msgctxt "#30880"
 msgid "Open IPTV Manager's own settings."
 msgstr ""
 
+msgctxt "#30881"
+msgid "Test connection"
+msgstr ""
+
+msgctxt "#30882"
+msgid "Checks that the add-on can reach Red Bull TV with your settings, and shows a report you can add to a bug report. It holds no private data; Kodi's log has the details (check it before sharing)."
+msgstr ""
+
 
 ### MESSAGES
 msgctxt "#30966"

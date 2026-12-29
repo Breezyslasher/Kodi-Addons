@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <settings>
   <category label="30860"> <!--Integration -->
+    <setting label="30881" help="30882" type="action" action="RunPlugin(plugin://plugin.video.redbull.tv/test_connection)" option="close"/> <!-- Test connection -->
     <setting label="30861" type="lsep"/> <!-- Integration with other add-ons -->
     <!-- IPTV Manager -->
     <setting label="30875" help="30876" type="action" action="InstallAddon(service.iptv.manager)" option="close" visible="!System.HasAddon(service.iptv.manager)"/> <!-- Install IPTV Manager add-on -->

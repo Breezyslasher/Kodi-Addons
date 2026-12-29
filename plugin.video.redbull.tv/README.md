@@ -35,6 +35,13 @@ content available on [Red Bull TV](https://www.redbull.com/discover).
 * Integration with TV Guide (via IPTV Manager)
 * On-demand playback from TV Guide (context menu)
 
+## Reporting a problem
+Run **Settings → Integration → Test connection** and add its report to the bug report. It
+checks the sign-in (if any), the Red Bull session, Discover, one title's details and stream,
+the 24/7 channels, the live stream and the guide, without playing anything or changing your
+account. The report holds no titles, names or tokens; Kodi's log has the full errors (check it
+before sharing).
+
 ## Screenshots
 <table>
   <tr>
