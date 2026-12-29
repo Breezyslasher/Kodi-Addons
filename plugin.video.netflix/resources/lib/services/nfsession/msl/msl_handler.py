@@ -129,8 +129,7 @@ class MSLHandler:
                                    'You must use Kodi 20 or higher versions.')
         if manifest.get('streamingType', 'VOD') != 'VOD':
             # A live event (LIVE / LINEAR): its streams are segment templates (liveMetadata), it is
-            # played as a live MPEG-DASH stream. The raw manifest is kept to look into a failure
-            common.save_file_def('manifest_live.json', json.dumps(manifest).encode('utf-8'))
+            # played as a live MPEG-DASH stream
             if not manifest.get('liveMetadata'):
                 raise ErrorMsgNoReport('This live event cannot be played: Netflix gave no live stream data.')
             LOG.info('LIVE: {} stream of {}, {} segment templates', manifest.get('streamingType'),

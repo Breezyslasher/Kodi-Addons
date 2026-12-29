@@ -91,7 +91,7 @@ def _convert_live(mpd_tag, manifest, cdn_index):
     mpd_tag.attrib['publishTime'] = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     mpd_tag.attrib['minBufferTime'] = 'PT4S'
     mpd_tag.attrib['suggestedPresentationDelay'] = 'PT10S'
-    window = live.get('segmentAvailabilityWindowSeconds')
+    window = live.get('segmentAvailabilityWindowSeconds') or live.get('ocLiveWindowDurationSeconds')
     if window and window > 0:
         mpd_tag.attrib['timeShiftBufferDepth'] = _convert_secs_to_time(window)
     movie_id = str(manifest.get('movieId') or manifest.get('viewableId') or 'live')
@@ -107,7 +107,10 @@ def _convert_live(mpd_tag, manifest, cdn_index):
     for index, audio_track in enumerate(manifest['audio_tracks']):
         _convert_audio_track(index, audio_track, period_tag, audio_track['id'] == id_default_audio_tracks,
                              has_audio_drm_streams, cdn_index)
-    # The subtitles of a live event are segmented too, they are left out
+    common.apply_lang_code_changes(manifest['timedtexttracks'])
+    for index, text_track in enumerate(manifest['timedtexttracks']):
+        if not text_track['isNoneTrack']:
+            _convert_text_track(index, text_track, period_tag, _is_default_subtitle(manifest, text_track), cdn_index)
     missing = 0
     for adaptation_set in list(period_tag.findall('AdaptationSet')):
         for representation in list(adaptation_set.findall('Representation')):
@@ -127,8 +130,9 @@ def _convert_live(mpd_tag, manifest, cdn_index):
                 timescale=str(template.get('timescale')),
                 duration=str(template.get('duration')),
                 startNumber=str(template.get('startNumber', 0)),
-                initialization=str(template.get('initialization', '')) + suffix,
                 media=str(template.get('media', '')) + suffix)
+            if template.get('initialization'):  # The subtitles have none, each segment is a WebVTT file
+                segment_template.set('initialization', str(template['initialization']) + suffix)
             if template.get('presentationTimeOffset') is not None:
                 segment_template.set('presentationTimeOffset', str(template['presentationTimeOffset']))
         if not adaptation_set.findall('Representation'):
@@ -136,7 +140,8 @@ def _convert_live(mpd_tag, manifest, cdn_index):
     LOG.info('LIVE: availability start {}, window {}s, {} streams without a segment template left out',
              mpd_tag.attrib['availabilityStartTime'], window, missing)
     xml = ET.tostring(mpd_tag, encoding='utf-8', method='xml')
-    common.save_file_def('manifest_live.mpd', xml)
+    if LOG.is_enabled:
+        common.save_file_def('manifest.mpd', xml)
     return xml.decode('utf-8').replace('\n', '').replace('\r', '').encode('utf-8')
 
 
