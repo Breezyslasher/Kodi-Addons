@@ -108,9 +108,13 @@ checks that the background service is running, that Starz allows your location
 (no VPN), the sign-in and that the chosen profile still exists, the catalogue,
 a title and the TV schedule. Signed in, it also reads your account's access,
 devices (Starz allows 6), Continue Watching, My List, watch history and
-recommendations, and, if you say yes, a stream address (the manifest is read
-once and the play session closed again; nothing is played and no licence is
-asked for). The report holds no titles, names or addresses. Kodi's log has the full errors; read
+recommendations. If you say yes, it also tests playback the way the Apple TV
+add-on does: a movie plays muted for a few seconds to check the Widevine
+licence and that the picture moves, then stops, and the Starz play session is
+closed at 0, so nothing is saved to Continue Watching. It is skipped while
+Kodi is playing something, and a movie above the profile's parental limit is
+not played (it would need the PIN). The report holds no titles, names or
+addresses. Kodi's log has the full errors; read
 it before sharing it.
 
 ## Disclaimer

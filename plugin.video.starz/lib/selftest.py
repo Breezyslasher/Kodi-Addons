@@ -11,21 +11,24 @@ Playing needs a signed-in Starz subscription. Without one the login step
 fails ("not signed in") and only the background service, the location, the
 public catalogue and the TV schedule are tested. Signed in, it also reads the
 account's access, devices, Continue Watching, My List, watch history and
-recommendations, and checks that the chosen profile still exists. The stream
-test (only when chosen) opens a play session and closes it again at once.
+recommendations, and checks that the chosen profile still exists. Only when
+chosen, it plays a movie muted for a few seconds to test the Widevine licence,
+then closes the Starz session at 0 (no resume point, no progress reports).
 """
 
+import json
 import platform
 import time
 
 import requests
 import xbmc
 import xbmcaddon
+import xbmcgui
 
-from lib.api import AUTH_API, PARENTAL_PIN_NEEDED, TIMEOUT
-from lib.auth import StarzAuthError
+from lib import kodiutils
+from lib.api import AUTH_API, PLAYING_FILE, TIMEOUT
 from lib.channels import CHANNELS
-from lib.license_relay import relay_url
+from lib.license_relay import relay_url, TEST_LICENCE, TEST_PLAY, TEST_RELEASE
 
 ADDON_ID = "plugin.video.starz"
 DEVICE_LIMIT = 6        # devices Starz allows on one account
@@ -35,11 +38,15 @@ class Canceled(Exception):
     pass
 
 
+class Skipped(Exception):
+    """A step that could not run here, for a reason that is no failure"""
+
+
 class Problem(Exception):
     """A failure found by the test itself. Its text is short and holds no private data"""
 
 
-def _reason(exc):
+def reason(exc):
     """What the report may say about a failure: the type, a status and Starz's error code"""
     if isinstance(exc, Problem):
         return str(exc)
@@ -74,11 +81,14 @@ class Report(object):
             result, text = function()
         except Canceled:
             raise
+        except Skipped as exc:
+            self.lines.append("--  %s: %s" % (name, exc))
+            return None
         except Exception as exc:
             # The full error goes to the log only: it can hold private data
             xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, exc), xbmc.LOGWARNING)
             self.failed += 1
-            self.lines.append("[COLOR red]FAIL[/COLOR]  %s: %s" % (name, _reason(exc)))
+            self.lines.append("[COLOR red]FAIL[/COLOR]  %s: %s" % (name, reason(exc)))
             return None
         spent = time.monotonic() - start
         self.lines.append("[COLOR limegreen]OK[/COLOR]  %s: %s (%.1f s)" % (name, text, spent))
@@ -121,14 +131,14 @@ def run(on_step, auth, api, with_stream=False):
             report.step("Watch history", lambda: check_history(auth))
             report.step("Recommended For You", lambda: check_recommended(api, auth))
             if movies and with_stream:
-                report.step("Stream address", lambda: check_stream(api, movies[0]))
+                report.step("Playback and licence", lambda: check_playback(api, movies[0]))
             elif movies:
-                # Starz's only way to the manifest opens a play session
-                # (Play/start), which counts as a stream: asked first.
-                report.note("--  Stream address: not tested (not chosen)")
+                # A play opens a Starz play session, which counts as one of
+                # the account's streams while it lasts: asked first.
+                report.note("--  Playback and licence: not tested (not chosen)")
         else:
             report.note("--  Account access, devices, Continue Watching, My List, "
-                        "watch history, Recommended For You, stream address: need a sign-in")
+                        "watch history, Recommended For You, playback: need a sign-in")
         report.step("TV schedule", lambda: check_schedule(api))
     except Canceled:
         report.note("Canceled")
@@ -242,31 +252,134 @@ def check_recommended(api, auth):
     return True, "%d titles" % len(api._recommended_contents())
 
 
-def check_stream(api, content_id):
-    """The addon's own resolver: the entitlement check, then the manifest address.
+PLAY_URL = "plugin://%s/?action=play&content_id=%%s&selftest=1" % ADDON_ID
+PLAY_SECONDS = 2    # of picture, to show the licence decrypts
+START_WAIT = 20     # for the picture to start once the licence is in
+LICENCE_WAIT = 40   # for the play to resolve and the licence to be asked
+RELEASE_WAIT = 15   # for the service to close the session after the stop
 
-    It reads the manifest once for its key id; the licence server is not asked
-    and nothing is played. Play/start opens a play session, so it is closed
-    again at once with Play/stop at 0, as the website stops a live stream,
-    rather than left to hold one of the account's streams until it times out."""
+
+def _read(name):
     try:
-        playback = api.playback(content_id, subtitle_langs=("en",))
-    except StarzAuthError as exc:
-        if exc.code == PARENTAL_PIN_NEEDED:
-            # Working as it should: this profile's limits ask for the PIN
-            return True, "the test title is above this profile's parental limit (Starz asks for the PIN), not read further"
-        raise
-    closed = "session closed"
+        return json.loads(xbmcgui.Window(10000).getProperty(name) or "null")
+    except ValueError:
+        return None
+
+
+def _fresh(name, since):
+    """The test property `name` if it was written after `since`"""
+    value = _read(name) or {}
+    return value if value.get("t", 0) >= since else None
+
+
+def _wait(monitor, seconds, done):
+    """done()'s first truthy answer within `seconds`, else None"""
+    end = time.time() + seconds
+    while time.time() < end:
+        result = done()
+        if result:
+            return result
+        if monitor.waitForAbort(0.5):
+            break
+    return None
+
+
+def _moved_on(player):
+    """A done() for _wait: true once the position is PLAY_SECONDS past the
+    lowest it has been while playing (Kodi can report a position ahead of
+    where playback settles while it starts)"""
+    lowest = [None]
+
+    def done():
+        if not player.isPlayingVideo():
+            return False
+        now = player.getTime()
+        if lowest[0] is None or now < lowest[0]:
+            lowest[0] = now
+        return now - lowest[0] >= PLAY_SECONDS
+    return done
+
+
+def _close_unstarted(api):
+    """A play whose picture never started (e.g. the licence was refused) is
+    never taken over by the service, which only follows a play once Kodi
+    shows it. Its Starz session is then still open: close it here, at 0."""
+    info = kodiutils.read_json(PLAYING_FILE, default=None)
+    if not info or not info.get("selftest"):
+        return
+    kodiutils.delete_file(PLAYING_FILE)
+    if not info.get("session_id"):
+        return
     try:
-        if playback.get("session_id"):
-            api.report_play("stop", playback.get("report_id") or content_id,
-                            playback["session_id"], 0)
+        api.report_play("stop", info.get("report_id") or info["content_id"], info["session_id"], 0)
     except Exception as exc:
         xbmc.log("[%s] test, Play/stop: %s %s" % (ADDON_ID, type(exc).__name__, exc), xbmc.LOGWARNING)
-        closed = "session not closed (%s), it ends by itself" % _reason(exc)
-    if not playback.get("manifest_url") or not playback.get("license_url"):
-        raise Problem("no manifest or licence address")
-    return True, "DASH manifest read (one GET), Widevine key id in it, licence not asked, %s" % closed
+
+
+def check_playback(api, content_id):
+    """Plays the title muted for a few seconds, the way Apple TV's test does:
+    the play itself (Play, Play/start, the manifest), the Widevine licence
+    (only a playing stream's module can ask for one, through the service's
+    relay), the picture moving on, then the Starz session closed again
+    (Play/stop at 0, so no resume point is left). The play carries
+    selftest=1: no dialogs, no title info, no progress, no next episode."""
+    if not relay_url():
+        raise Skipped("the background service is not running, restart Kodi")
+    player = xbmc.Player()
+    if player.isPlaying():
+        raise Skipped("Kodi is playing something, not interrupted")
+    home = xbmcgui.Window(10000)
+    for name in (TEST_PLAY, TEST_LICENCE, TEST_RELEASE):
+        home.clearProperty(name)
+    monitor = xbmc.Monitor()
+    muted = xbmc.getCondVisibility("Player.Muted")
+    if not muted:
+        xbmc.executebuiltin("Mute")
+    started = time.time()
+    licence = None
+    try:
+        # A typed item: Kodi 22 refuses an untyped one
+        item = xbmcgui.ListItem("Test connection", path=PLAY_URL % content_id)
+        item.getVideoInfoTag().setMediaType("movie")
+        item.setProperty("IsPlayable", "true")
+        player.play(PLAY_URL % content_id, item)
+
+        def resolved_or_licence():
+            play = _fresh(TEST_PLAY, started)
+            if play and not play.get("ok"):
+                return {"refused": play}
+            lic = _fresh(TEST_LICENCE, started)
+            return {"licence": lic} if lic else None
+        got = _wait(monitor, LICENCE_WAIT, resolved_or_licence)
+        if not got:
+            raise Problem("no licence asked within %d s (did the play start?)" % LICENCE_WAIT)
+        if "refused" in got:
+            detail = got["refused"].get("detail")
+            if detail == "parental PIN needed":
+                # Working as it should: this profile's limits ask for the PIN
+                raise Skipped("the test title is above this profile's parental limit "
+                              "(Starz asks for the PIN)")
+            raise Problem("Starz refused the play: %s" % detail)
+        licence = got["licence"]
+        if not licence.get("ok"):
+            raise Problem("licence refused: %s" % licence.get("detail"))
+        if not _wait(monitor, START_WAIT + PLAY_SECONDS, _moved_on(player)):
+            raise Problem("licence OK (%s), but the picture did not move on" % licence.get("detail"))
+    finally:
+        stopped = time.time()
+        if player.isPlaying():
+            player.stop()
+        _wait(monitor, 5, lambda: not player.isPlaying())
+        if not muted:
+            xbmc.executebuiltin("Mute")
+        _close_unstarted(api)
+    release = _wait(monitor, RELEASE_WAIT, lambda: _fresh(TEST_RELEASE, stopped))
+    if not release:
+        raise Problem("played, but closing the Starz session was not confirmed")
+    if not release.get("ok"):
+        raise Problem("played, but closing the Starz session failed: %s" % release.get("detail"))
+    return True, "licence OK (%s), played %d s, Starz session closed" % (
+        licence.get("detail"), PLAY_SECONDS)
 
 
 def check_schedule(api):
