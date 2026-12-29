@@ -55,6 +55,7 @@ PLAY_URL = ("plugin://plugin.video.appletv/?action=play&item_id=%s"
 LICENCE_WAIT = 60   # seconds: resolving, the pre-roll jump and the licence
 PLAY_SECONDS = 2    # of picture, to show the licence decrypts
 RELEASE_WAIT = 15
+START_WAIT = 20     # seconds from the licence for the picture to start
 
 
 class Report:
@@ -263,10 +264,13 @@ def check_stream(api, titles):
 def check_continue_watching(api):
     """Apple's account-wide Continue Watching shelf answers for the account
     (the add-on's list reads a refusal as empty, so the request is checked)."""
-    if api._vz_json(CONTINUE_WATCHING_SLUG, {}, quiet=True) is None:  # pylint: disable=protected-access
+    data = api._vz_json("/shelves/%s" % CONTINUE_WATCHING_SLUG, {}, quiet=True)  # pylint: disable=protected-access
+    if data is None:
         raise Problem("Apple refused or did not answer: sign in again")
-    items = api.get_continue_watching(max_pages=1, positions_only=True)
-    return True, "%d items" % len(items)
+    shelf = (data.get("data") or {}).get("shelf")
+    if not isinstance(shelf, dict):
+        raise Problem("Apple sent no Continue Watching shelf")
+    return True, "%d items on the first page" % len(shelf.get("items") or [])
 
 
 def check_library(api):
@@ -334,6 +338,21 @@ def _wait(monitor, seconds, done):
     return None
 
 
+def _moved_on(player):
+    """A done() for _wait: true once the position is PLAY_SECONDS past the
+    lowest it has been while playing."""
+    lowest = [None]
+
+    def done():
+        if not player.isPlayingVideo():
+            return False
+        now = player.getTime()
+        if lowest[0] is None or now < lowest[0]:
+            lowest[0] = now
+        return now - lowest[0] >= PLAY_SECONDS
+    return done
+
+
 def check_playback(stream):
     """Plays the title muted for a few seconds: the licence (only a playing
     stream's Widevine module can ask for one), the picture moving on, then the
@@ -350,7 +369,12 @@ def check_playback(stream):
         xbmc.executebuiltin("Mute")
     started = time.time()
     try:
-        player.play(PLAY_URL % stream["id"])
+        # A typed item: Kodi 22 refuses an untyped one ("ListItem type must
+        # be audio or video type"), as Apple Music's test play found
+        item = xbmcgui.ListItem("Test connection", path=PLAY_URL % stream["id"])
+        item.getVideoInfoTag().setMediaType("movie")
+        item.setProperty("IsPlayable", "true")
+        player.play(PLAY_URL % stream["id"], item)
         licence = _wait(monitor, LICENCE_WAIT,
                         lambda: (_read(TEST_LICENCE) or {}).get("t", 0) >= started
                         and _read(TEST_LICENCE))
@@ -358,12 +382,11 @@ def check_playback(stream):
             raise Problem("no licence asked within %d s (did the play start?)" % LICENCE_WAIT)
         if not licence.get("ok"):
             raise Problem("licence refused: %s" % licence.get("detail"))
-        first = _wait(monitor, 10, lambda: player.isPlayingVideo() and player.getTime() + 0.001)
-        if not first:
-            raise Problem("licence OK (%s), but no picture" % licence.get("detail"))
-        if not _wait(monitor, 10 + PLAY_SECONDS,
-                     lambda: player.isPlayingVideo()
-                     and player.getTime() >= first - 0.001 + PLAY_SECONDS):
+        # Moved on PLAY_SECONDS from the lowest position seen: while the
+        # pre-roll jump settles, Kodi can report a position ahead of where
+        # playback then starts (the picture took 5 s to start after the
+        # licence in a test on Kodi 22, so the wait is generous).
+        if not _wait(monitor, START_WAIT + PLAY_SECONDS, _moved_on(player)):
             raise Problem("licence OK (%s), but the picture did not move on"
                           % licence.get("detail"))
     finally:
