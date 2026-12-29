@@ -317,7 +317,9 @@ def parse_info(videoid, item, raw_data, common_data):
 
     infos = {'MediaType': MEDIA_TYPE_MAPPINGS[videoid.mediatype]}
     if videoid.mediatype in common.VideoId.TV_TYPES:
-        infos['TVShowTitle'] = raw_data['videos'][videoid.tvshowid]['title'].get('value', '')
+        # An episode in a row of titles brings the data of its show
+        show_data = (raw_data.get('videos') or {}).get(videoid.tvshowid) or item.get('tvshow') or {}
+        infos['TVShowTitle'] = (show_data.get('title') or {}).get('value', '')
     if item.get('watched', {}).get('value'):
         infos['PlayCount'] = 1
 
@@ -328,7 +330,7 @@ def parse_info(videoid, item, raw_data, common_data):
     if videoid.mediatype == common.VideoId.EPISODE:
         # 01/12/2022: The 'delivery' info in the episode data are wrong (e.g. wrong resolution)
         # as workaround we get the 'delivery' info from tvshow data
-        delivery_info = raw_data['videos'][videoid.tvshowid]['delivery'].get('value', '')
+        delivery_info = (show_data.get('delivery') or {}).get('value', '')
     else:
         delivery_info = item.get('delivery', {}).get('value')
     return infos, get_quality_infos(delivery_info, common_data.get('video_codec_hint', get_video_codec_hint()))
@@ -474,7 +476,7 @@ def set_watched_status(list_item: ListItemW, video_data, common_data):
     # Check from db if user has manually changed the watched status
     is_watched_user_overrided = G.SHARED_DB.get_watched_status(common_data['active_profile_guid'], video_id, None, bool)
     resume_time = 0
-    video_runtime = video_data.get('runtime', {}).get('value', 0)
+    video_runtime = video_data.get('runtime', {}).get('value') or 0  # None for a title not yet released
     if is_watched_user_overrided is None:
         # Cached bookmarks are written by AMVideoEvents while playback is active. They must
         # override list data, including GraphQL fallback items, which remains stale until the

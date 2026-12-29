@@ -74,6 +74,11 @@ class AMVideoEvents(ActionManager):
 
     def on_playback_started(self, player_state):
         self.event_data['manifest'] = _get_manifest(self.videoid)
+        if (self.event_data['manifest'] or {}).get('streamingType', 'VOD') != 'VOD':
+            # The time of the player is the one inside the live window (few minutes), not the one of the
+            # episode: Netflix would save it as the position where to resume the episode after the event
+            LOG.info('AMVideoEvents: no progress is sent for a live event')
+            self.enabled = False
         # The Continue Watching list is read fresh from the website (GraphQL), only the rows of the home
         # page are kept for a while: forget them so the title shows up there after the playback.
         # No request is needed for this (the previous way asked the old LoCo API at every playback)
