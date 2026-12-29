@@ -1065,7 +1065,7 @@ def test_connection(auth, api):
 
     def on_step(step):
         steps.append(step)
-        progress.update(min(95, len(steps) * 15), step)
+        progress.update(min(95, len(steps) * 7), step)
         return not progress.iscanceled()
 
     try:
