@@ -343,7 +343,7 @@ scenario(False)
 failed, lines, text = run()
 check('the encrypted title plays, and the licence is reported granted',
       line(lines, 'Playback and licence'),
-      'OK  Playback and licence: encrypted title played 3 s, so the licence was granted')
+      'OK  Playback and licence: licence granted, played 3 s')
 url, item = PLAYER['played'][0]
 check('through the addon\'s own resolve, marked a test',
       url, 'plugin://plugin.video.tubitv/?mode=GV&url=3&selftest=1')
@@ -390,7 +390,7 @@ failed, lines, text = run()
 CONTENT['3'] = encrypted
 check('no encrypted title in the category: the clear one, and it says so',
       line(lines, 'Playback and licence'),
-      'OK  Playback and licence: played 3 s; not encrypted, so the licence was not tested')
+      'OK  Playback and licence: played 3 s, not encrypted: licence not tested')
 check('that one played', PLAYER['played'][0][0], 'plugin://plugin.video.tubitv/?mode=GV&url=1&selftest=1')
 
 print('\nthe test play leaves nothing for the service')

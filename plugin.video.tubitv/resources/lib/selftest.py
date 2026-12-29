@@ -446,6 +446,8 @@ def check_playback(api, items, content, allowHdcp):
         _wait(monitor, STOP_WAIT, lambda: not player.isPlaying())
         if not muted:
             xbmc.executebuiltin('Mute')
+    # Short: Kodi's text viewer cuts a long line off rather than wrapping it,
+    # and the first run's line lost its end and its timing that way
     if encrypted:
-        return True, 'encrypted title played %d s, so the licence was granted' % PLAY_SECONDS
-    return True, 'played %d s; not encrypted, so the licence was not tested' % PLAY_SECONDS
+        return True, 'licence granted, played %d s' % PLAY_SECONDS
+    return True, 'played %d s, not encrypted: licence not tested' % PLAY_SECONDS
