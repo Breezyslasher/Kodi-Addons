@@ -143,6 +143,10 @@ def note_for_lyrics(playing, item, live):
         home.clearProperty(LYRICS_NOTE)
 
 
+# Set by Test connection while it plays a song to test the licence.
+TEST_PLAYING = "plugin.audio.applemusic.test.playing"
+
+
 class Reporter(xbmc.Player):
     """Sends a PLAY_START when one of this addon's streams starts and a
     PLAY_END when it finishes, is skipped or is stopped, so the play counts
@@ -154,6 +158,9 @@ class Reporter(xbmc.Player):
         self.cur = None
 
     def _enabled(self):
+        # Test connection's few-second play is not a play to count
+        if xbmcgui.Window(10000).getProperty(TEST_PLAYING):
+            return False
         return media_user_token() and kodiutils.get_setting_bool("report_plays", True)
 
     def _ours(self):

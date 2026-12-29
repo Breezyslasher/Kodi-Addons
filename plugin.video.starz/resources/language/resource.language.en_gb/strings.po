@@ -508,5 +508,5 @@ msgid "Checks that the add-on can reach the service with your settings, and show
 msgstr ""
 
 msgctxt "#32182"
-msgid "Also get a stream address? Starz opens a play session for it, which can count as one of your account's streams for a moment. Nothing is played."
+msgid "Also get a stream address? Starz opens a play session for it, which the test closes again at once. Nothing is played."
 msgstr ""
