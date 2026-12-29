@@ -25,6 +25,7 @@ __settings__ = xbmcaddon.Addon(ADDON_ID)
 def test_connection():
     """Settings -> Test connection: checks the addon here, shows a report without private data"""
     name = __settings__.getLocalizedString(30057)
+    with_playback = bool(xbmcgui.Dialog().yesno(name, __settings__.getLocalizedString(30059)))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
     steps = []
@@ -39,7 +40,7 @@ def test_connection():
     headers.pop('Authorization', None)
     headers.pop('Cookie', None)
     try:
-        failed, report = selftest.run(on_step, __settings__, headers)
+        failed, report = selftest.run(on_step, __settings__, headers, with_playback)
     finally:
         progress.close()
     xbmc.log('[%s] test, %d failed:\n%s' % (ADDON_ID, failed, report), xbmc.LOGINFO)

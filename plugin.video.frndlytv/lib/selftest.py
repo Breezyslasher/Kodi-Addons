@@ -100,7 +100,7 @@ def version_of(addon_id):
         return "not installed"
 
 
-def run(on_step):
+def run(on_step, with_playback=False):
     """Returns (number of failures, text). on_step(name) shows the progress, it returns False to stop"""
     report = Report(on_step)
     report.note("%s %s" % (ADDON_ID, version_of(ADDON_ID)))
@@ -127,8 +127,12 @@ def run(on_step):
             report.step("TV guide", lambda: check_guide(client))
             if signed_in and channels:
                 report.step("Stream address", lambda: check_stream(client, channels[0]))
-                report.step("Playback and licence",
-                            lambda: check_playback(client, channels[0]))
+                if with_playback:
+                    report.step("Playback and licence",
+                                lambda: check_playback(client, channels[0]))
+                else:
+                    # A play takes one of the account's streams: asked first
+                    report.note("--  Playback and licence: not tested (not chosen)")
             elif not signed_in:
                 report.note("--  Stream address: needs a sign-in")
     except Canceled:

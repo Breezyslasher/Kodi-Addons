@@ -100,7 +100,7 @@ def version_of(addon_id):
         return "not installed"
 
 
-def run(on_step):
+def run(on_step, with_playback=False):
     """Returns (number of failures, text). on_step(name) shows the progress, it returns False to stop"""
     report = Report(on_step)
     report.note("Apple Music %s" % version_of(ADDON_ID))
@@ -135,8 +135,11 @@ def run(on_step):
                     if signed_in:
                         full = report.step("Stream address (full track)", lambda: check_full_track(api, song))
                     report.step("Stream address (preview)", lambda: check_preview(api, song))
-                    if full:
+                    if full and with_playback:
                         report.step("Playback and licence", lambda: check_playback(song))
+                    elif full:
+                        # A play takes the account's stream: asked first
+                        report.note("--  Playback and licence: not tested (not chosen)")
             stations = report.step("Live radio", lambda: check_radio(api))
             if stations:
                 report.step("Radio guide", lambda: check_guide(api, stations))

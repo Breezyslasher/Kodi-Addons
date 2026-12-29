@@ -1386,6 +1386,8 @@ def test_connection():
     """Settings > Test connection: checks that Apple TV answers here and
     shows a report without private data (lib/selftest.py)."""
     name = kodiutils.localize(32120)
+    # The play at the end takes one of the account's streams: asked first
+    with_playback = bool(xbmcgui.Dialog().yesno(name, kodiutils.localize(32122)))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
     steps = []
@@ -1396,7 +1398,7 @@ def test_connection():
         return not progress.iscanceled()
 
     try:
-        failed, report = selftest.run(on_step)
+        failed, report = selftest.run(on_step, with_playback)
     finally:
         progress.close()
     kodiutils.log("test, %d failed:\n%s" % (failed, report))

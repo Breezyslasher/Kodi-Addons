@@ -342,6 +342,15 @@ def play(api, sid):
     tag.setArtist(st.get("description") or "")
     li.setMimeType("application/vnd.apple.mpegurl" if ".m3u8" in url else "audio/aac")
     li.setContentLookup(False)
+    if ku.selftest_playing():
+        # Settings > Test connection plays this station for a few seconds
+        # (lib/selftest.py): no listen registered with iHeart (its history
+        # and My Stations' order), and nothing handed to the now-playing
+        # service (iheart.station: it rewrites the player's song and looks
+        # songs up) or to Lyrics View (lyricsview.handler).
+        log("play %s: the test's play, nothing registered" % sid)
+        xbmcplugin.setResolvedUrl(HANDLE, True, li)
+        return
     # The now-playing service reads these (song titles for this station).
     home = xbmcgui.Window(10000)
     home.setProperty("iheart.station", str(sid))
@@ -461,6 +470,8 @@ def test_connection():
     """Settings > Test connection: checks what the add-on needs and shows a
     report without private data."""
     name = ku.localize(32027)
+    # Playing a station is asked first (Cancel is No).
+    with_playback = bool(xbmcgui.Dialog().yesno(name, ku.localize(32150)))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
     steps = []
@@ -471,7 +482,7 @@ def test_connection():
         return not progress.iscanceled()
 
     try:
-        failed, report = selftest.run(on_step)
+        failed, report = selftest.run(on_step, with_playback=with_playback)
     finally:
         progress.close()
     ku.log("test, %d failed:\n%s" % (failed, report))
@@ -558,7 +569,8 @@ def router(paramstring):
         ku.log_error("%s failed: %r" % (action, exc))
         ku.notify(ku.localize(32119), icon=xbmcgui.NOTIFICATION_ERROR)
         fail(action)
-    save(api)
+    if not (action == "play" and ku.selftest_playing()):   # the test saves nothing
+        save(api)
 
 
 NOT_FOLDERS = ("play", "episode", "search_prompt", "follow", "unfollow", "follow_podcast", "unfollow_podcast",
@@ -597,6 +609,8 @@ def show_lyrics(args):
     """The station's song on air in Lyrics View, switching with each song."""
     auto = "auto" in args
     home = xbmcgui.Window(10000)
+    if ku.selftest_playing():   # Test connection's short play: no lyrics
+        return None
     try:
         import lyricsview
     except ImportError:

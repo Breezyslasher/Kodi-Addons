@@ -5,6 +5,17 @@ import time
 import threading
 
 ACTIVE_MONITOR_PROPERTY = 'audiobookshelf.active_monitor'
+# Set on the home window while Settings > Test connection plays an item for a
+# few seconds (selftest.check_playback). While it is set the play routes
+# start at 0 without asking or looking up progress, and nothing is synced to
+# the server or saved as local progress (default.py; and below, as a last
+# guard, no PlaybackMonitor runs: it opens the playback session, syncs it and
+# the progress, and closes it).
+SELFTEST_PLAY = 'plugin.audio.audiobookshelf.selftest_play'
+
+
+def selftest_playing():
+    return bool(xbmcgui.Window(10000).getProperty(SELFTEST_PLAY))
 _kodi_monitor = None
 
 
@@ -103,6 +114,9 @@ class PlaybackMonitor:
     
     def start_monitoring_async(self, start_position=0):
         """Start monitoring in background"""
+        if selftest_playing():
+            xbmc.log("[MONITOR] Test connection's play: not monitored, nothing synced", xbmc.LOGINFO)
+            return
         self.start_position = start_position
         self.is_monitoring = True
         self.superseded = False

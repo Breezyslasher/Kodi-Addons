@@ -2082,6 +2082,8 @@ def route_test_connection():
 
     RunPlugin, not a directory: there is no handle to finish."""
     name = kodiutils.localize(30052)
+    # The play at the end takes one of the account's streams: asked first
+    with_playback = bool(xbmcgui.Dialog().yesno(name, kodiutils.localize(30054)))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
     steps = []
@@ -2092,7 +2094,7 @@ def route_test_connection():
         return not progress.iscanceled()
 
     try:
-        failed, report = selftest.run(on_step)
+        failed, report = selftest.run(on_step, with_playback)
     finally:
         progress.close()
     kodiutils.log("test, %d failed:\n%s" % (failed, report))

@@ -21,6 +21,7 @@ stream and its subtitle tracks.
 
 Run **Settings > Test connection** and add its report to the bug report. It
 checks each step the add-on needs here and holds no private data; Kodi's log
-has the details (read it before you share it).
+has the details (read it before you share it). It asks first whether to
+also play a talk for a few seconds, muted; nothing is saved by that play.
 
 Not affiliated with or endorsed by TED Conferences LLC.

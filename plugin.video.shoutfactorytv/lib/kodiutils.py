@@ -22,6 +22,17 @@ def addon():
 
 
 ADDON_ID = addon().getAddonInfo("id")
+
+# Set on the Home window by Test connection's playback step (lib/selftest.py)
+# while it plays a title muted for a few seconds, cleared when it stops. While
+# it is set, the play route (default.py) sends no progress heartbeat to
+# Shout! TV, queues no next episode (autoplay) and offers no resume: it starts
+# at 0 without asking.
+SELFTEST_PLAY = "plugin.video.shoutfactorytv.selftest_play"
+
+
+def selftest_playing():
+    return bool(xbmcgui.Window(10000).getProperty(SELFTEST_PLAY))
 ADDON_NAME = addon().getAddonInfo("name")
 
 

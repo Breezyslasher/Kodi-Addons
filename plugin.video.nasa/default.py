@@ -157,6 +157,9 @@ def youtube():
 
 
 def resolve(url, title="", live=False, api=None):
+    # Nothing here is reported or saved (no account, no watch history, no
+    # service), so Test connection's play (lib/selftest.py, PLAY_PROPERTY)
+    # needs no gate.
     # Kodi's own player by default: NASA+'s master playlists mislabel their
     # audio (docs/recon.md), which makes InputStream Adaptive offer a silent
     # first track; Kodi's player reads the real stream and gets it right.
@@ -180,6 +183,8 @@ def test_connection():
     """Settings > Test connection: checks what the add-on needs and shows a
     report without private data."""
     name = ku.localize(32008)
+    # Cancelling the question is a No as well (yesno returns False)
+    with_playback = xbmcgui.Dialog().yesno(name, ku.localize(32010))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
     steps = []
@@ -190,7 +195,7 @@ def test_connection():
         return not progress.iscanceled()
 
     try:
-        failed, report = selftest.run(on_step)
+        failed, report = selftest.run(on_step, with_playback, progress.iscanceled)
     finally:
         progress.close()
     ku.log("test, %d failed:\n%s" % (failed, report))

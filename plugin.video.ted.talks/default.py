@@ -258,7 +258,16 @@ def play(api, slug, lang=None):
     Kodi's language."""
     player = api.player(slug)
     hls, mp4 = pick_streams(player)
-    dubs = dubbed_streams(player)
+    # Settings > Test connection's play (lib/selftest.py sets the Home-window
+    # property around it): the original language, never the question which
+    # dubbed version (a dialog nobody is there to answer), and never a hand-
+    # off to the YouTube add-on (the test plays a talk TED streams itself).
+    # Nothing else needs gating: no account, no service, nothing reported to
+    # TED, and a few seconds leave no Kodi resume point or watched mark.
+    test = bool(xbmcgui.Window(10000).getProperty(selftest.PLAY_PROPERTY))
+    dubs = {} if test else dubbed_streams(player)
+    if test:
+        lang = None
     prefer = ku.get_setting_bool("prefer_dubbed")
     if not lang and dubs and prefer:
         # Kodi's language when TED dubbed the talk into it, else the
@@ -286,6 +295,9 @@ def play(api, slug, lang=None):
         # A talk TED has only on YouTube so far (new talks, until TED's own
         # copy is ready): through the YouTube add-on when it is installed.
         ext = player.get("external") or {}
+        if test:
+            xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
+            return
         if (ext.get("service") or "").lower() != "youtube" or not ext.get("code"):
             raise ApiError("no stream for %s" % slug)
         if not xbmc.getCondVisibility("System.HasAddon(plugin.video.youtube)"):
@@ -318,6 +330,8 @@ def test_connection():
     """Settings > Test connection: checks what the add-on needs and shows a
     report without private data."""
     name = ku.localize(32007)
+    # Cancelling the question is a No as well (yesno returns False)
+    with_playback = xbmcgui.Dialog().yesno(name, ku.localize(32009))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
     steps = []
@@ -328,7 +342,7 @@ def test_connection():
         return not progress.iscanceled()
 
     try:
-        failed, report = selftest.run(on_step)
+        failed, report = selftest.run(on_step, with_playback, progress.iscanceled)
     finally:
         progress.close()
     ku.log("test, %d failed:\n%s" % (failed, report))

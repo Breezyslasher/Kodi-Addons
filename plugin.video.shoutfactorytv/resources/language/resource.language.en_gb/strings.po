@@ -33,6 +33,10 @@ msgctxt "#32005"
 msgid "Checks that the add-on can reach Shout! TV with your settings, and shows a report you can add to a bug report. It holds no private data; Kodi's log has the details (check it before sharing)."
 msgstr ""
 
+msgctxt "#32006"
+msgid "Also play a title for a few seconds, muted, to check that it plays on this device? Nothing is reported to Shout! TV (no watch position, no next episode)."
+msgstr ""
+
 msgctxt "#32010"
 msgid "Playback"
 msgstr ""

@@ -338,3 +338,7 @@ msgstr ""
 msgctxt "#32090"
 msgid "Checks that the add-on can reach Plex with your settings, and shows a report you can add to a bug report. It holds no private data; Kodi's log has the details (check it before sharing)."
 msgstr ""
+
+msgctxt "#32091"
+msgid "Also play a title for a few seconds, muted, to check that it plays on this device? Nothing is reported to Plex (no progress, nothing marked watched)."
+msgstr ""

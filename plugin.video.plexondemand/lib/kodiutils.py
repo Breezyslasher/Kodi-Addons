@@ -24,6 +24,18 @@ def addon():
 ADDON_ID = addon().getAddonInfo("id")
 ADDON_NAME = addon().getAddonInfo("name")
 
+# Set on the Home window by Test connection's playback step (lib/selftest.py)
+# while it plays a title muted for a few seconds, cleared when it stops. While
+# it is set nothing about that play may reach Plex: service.py sends no
+# /timeline report and no scrobble, and starts no Next episode countdown,
+# Skip intro button or autoplay; playback.build() hands no title to the
+# service and looks up no next episode.
+SELFTEST_PLAY = "plugin.video.plexondemand.selftest_play"
+
+
+def selftest_playing():
+    return bool(xbmcgui.Window(10000).getProperty(SELFTEST_PLAY))
+
 
 def log(message, level=xbmc.LOGINFO):
     xbmc.log("[%s] %s" % (ADDON_ID, message), level)

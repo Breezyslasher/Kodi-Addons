@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.tubitv" name="TubiTV" version="2026.12.29.1" provider-name="Lunatixz, Breezyslasher">
+<addon id="plugin.video.tubitv" name="TubiTV" version="2026.12.29.2" provider-name="Lunatixz, Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
 		<import addon="script.module.t1mlib" version="4.0.9"/>
@@ -28,7 +28,9 @@
 		<license>GPL-2.0-or-later</license>
 		<website>https://tubitv.com/</website>
 		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
-		<news>
+		<news>2026.12.29.2
+- Test connection asks before it plays a title for the licence test
+
 2026.12.29.1
 - Test connection also checks My List, Continue Watching and ratings when
   signed in, and Home; failures show their HTTP code.
@@ -58,18 +60,6 @@
 - Skip recap / Skip intro buttons and a Next episode countdown at the
   credits, from the times Tubi publishes (titles without times get none).
 - "Play the next episode when the credits start", on by default.
-
-2026.11.15 - An episode opened by its own id is reported to Tubi as an
-  episode, so it lands in the right place in Continue Watching.
-
-2026.9.1 - Current Tubi icon and fanart; a quieter log.
-
-2026.8 - Rebuilt on Tubi's current API
-- Sign-in repaired, search, DRM playback, Live TV with a guide and IPTV
-  Manager.
-- Home, My List and Continue Watching from your account, both ways;
-  progress reported to Tubi; ratings and language.
-- Library export as .strm files.
 		</news>
 		<assets>
 			<icon>resources/images/icon.png</icon>

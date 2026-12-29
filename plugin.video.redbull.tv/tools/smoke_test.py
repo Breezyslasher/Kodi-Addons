@@ -192,8 +192,25 @@ class Dialog(object):
         return "snowboard"
 
 
+class Window(object):
+    """The Home window's properties (Test connection's selftest_play mark)."""
+    props = {}
+
+    def __init__(self, wid=10000):
+        pass
+
+    def getProperty(self, k):
+        return self.props.get(k, "")
+
+    def setProperty(self, k, v):
+        self.props[k] = v
+
+    def clearProperty(self, k):
+        self.props.pop(k, None)
+
+
 g = _mod("xbmcgui")
-g.ListItem, g.Dialog = ListItem, Dialog
+g.ListItem, g.Dialog, g.Window = ListItem, Dialog, Window
 g.NOTIFICATION_INFO, g.NOTIFICATION_ERROR, g.INPUT_ALPHANUM, g.INPUT_NUMERIC = "info", "error", 0, 1
 
 

@@ -9,7 +9,8 @@ import xbmcvfs
 from urllib.parse import urlencode, parse_qsl, quote, unquote
 from library_service import AudioBookShelfLibraryService, redact
 from playback_monitor import (PlaybackMonitor, get_best_resume_position, chapter_title,
-                              sync_all_to_server, get_local_progress, save_local_progress)
+                              sync_all_to_server, get_local_progress, save_local_progress,
+                              selftest_playing)
 from sync_manager import (get_sync_manager, startup_sync, on_network_reconnect,
                           mark_offline, reached_finish)
 from download_manager import DownloadManager, Progress, is_network_available, is_local_path
@@ -240,7 +241,8 @@ def get_library_service():
         lib_service = AudioBookShelfLibraryService(url, access_token)
         
         # Perform startup sync - uploads pending local progress, downloads newer server progress
-        if get_setting_bool('offline_sync_on_connect', True):
+        # (not for Test connection's play: it changes no progress)
+        if get_setting_bool('offline_sync_on_connect', True) and not selftest_playing():
             try:
                 uploaded, downloaded = startup_sync(lib_service)
                 total = uploaded + downloaded
@@ -2257,7 +2259,14 @@ def play_audio(play_url, title, duration, library_service, item_id, episode_id=N
                           'fanart': art_source, 'icon': art_source})
 
     xbmcplugin.setResolvedUrl(ADDON_HANDLE, True, list_item)
-    
+    if selftest_playing():
+        # Test connection's play: no PlaybackMonitor (it opens a playback
+        # session on the server, syncs it and the progress, saves local
+        # progress and closes the session), so the server's progress stays
+        # as it was.
+        xbmc.log("[PLAY] Test connection's play: no progress sync", xbmc.LOGINFO)
+        return
+
     sync_enabled = get_setting_bool('sync_podcast_progress' if is_podcast else 'sync_audiobook_progress', True)
     sync_on_stop = get_setting_bool('podcast_sync_on_stop' if is_podcast else 'audiobook_sync_on_stop', True)
     sync_interval = get_sync_interval(is_podcast)
@@ -2452,8 +2461,12 @@ def play_at_position(item_id, file_ino, seek_time, overall_time=None):
 
 def play_item(item_id):
     library_service, url, token, offline = get_library_service()
-    
-    if download_manager.is_downloaded(item_id):
+    # Test connection's play (selftest.check_playback): the server's file, the
+    # one its stream step checked, from 0 -- no resume lookup (it syncs the
+    # item's progress both ways) and no "Resume from" dialog.
+    test_play = selftest_playing()
+
+    if download_manager.is_downloaded(item_id) and not test_play:
         play_offline_item(item_id)
         return
     
@@ -2480,7 +2493,8 @@ def play_item(item_id):
         xbmc.log(f"[PLAY] play_item: item={item_id}, duration={duration}", xbmc.LOGINFO)
         
         # Use unified progress
-        current_time, is_finished, server_duration = get_best_resume_position(library_service, item_id)
+        current_time, is_finished, server_duration = (
+            (0, False, 0) if test_play else get_best_resume_position(library_service, item_id))
         
         # Use server duration if we don't have one
         if duration == 0 and server_duration > 0:
@@ -2631,10 +2645,12 @@ def _play_offline_podcast_queue(item_id, start_episode_id):
 
 def play_episode(item_id, episode_id, queued=False):
     library_service, url, token, offline = get_library_service()
+    # Test connection's play: as in play_item (the server's file, from 0)
+    test_play = selftest_playing()
 
     # Prefer the local copy when the episode is downloaded (works both as a
     # standalone play and as an entry in an auto-play-next queue).
-    if download_manager.is_downloaded(item_id, episode_id):
+    if download_manager.is_downloaded(item_id, episode_id) and not test_play:
         play_offline_item(item_id, episode_id, queued=queued)
         return
 
@@ -2661,7 +2677,8 @@ def play_episode(item_id, episode_id, queued=False):
         creator = podcast_metadata.get('author') or podcast_metadata.get('title', '')
 
         # Use unified progress
-        current_time, is_finished, _ = get_best_resume_position(library_service, item_id, episode_id)
+        current_time, is_finished, _ = (
+            (0, False, 0) if test_play else get_best_resume_position(library_service, item_id, episode_id))
 
         if queued:
             # Part of an auto-advance queue: never pop a modal resume dialog
@@ -3070,6 +3087,8 @@ def test_connection():
     and shows a report without private data."""
     import selftest
     name = ADDON.getLocalizedString(30035)
+    # Playing an item is asked first (Cancel is No).
+    with_playback = bool(xbmcgui.Dialog().yesno(name, ADDON.getLocalizedString(30037)))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
     steps = []
@@ -3081,7 +3100,8 @@ def test_connection():
 
     try:
         failed, report = selftest.run(on_step, build_server_url(get_setting('ipaddress'), get_setting('port', '13378')),
-                                      get_setting, load_token_cache(), save_token_cache, TOKEN_CACHE_DURATION)
+                                      get_setting, load_token_cache(), save_token_cache, TOKEN_CACHE_DURATION,
+                                      with_playback=with_playback)
     finally:
         progress.close()
     xbmc.log(f'[plugin.audio.audiobookshelf] test, {failed} failed:\n{report}', xbmc.LOGINFO)

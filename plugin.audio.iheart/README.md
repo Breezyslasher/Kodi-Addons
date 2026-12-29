@@ -108,9 +108,10 @@ with tracking fields, which the service cleans up) or its HLS stream.
 ## Reporting a problem
 
 Run Settings → Account → Test connection and add its report to the bug
-report. It checks the session, your city, a station's stream (without
-playing it), the guide and podcasts, and holds no private data: counts and
-codes only. Kodi's log has the full errors; read it before sharing it.
+report. It checks the session, your city, a station's stream, the guide and
+podcasts, and holds no private data: counts and codes only. It asks first
+whether to also play that station for a few seconds, muted; that play
+registers no listen with iHeart. Kodi's log has the full errors; read it before sharing it.
 
 ## Tests
 

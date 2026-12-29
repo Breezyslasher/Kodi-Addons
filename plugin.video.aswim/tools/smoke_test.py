@@ -95,6 +95,21 @@ class Dialog(object):
 
 
 g.Dialog = Dialog
+
+
+class Window(object):
+    """The Home window's properties (the play route reads Test connection's
+    selftest_play there: unset here, so a normal play)."""
+    props = {}
+
+    def __init__(self, *a):
+        pass
+
+    def getProperty(self, key):
+        return self.props.get(key, "")
+
+
+g.Window = Window
 p = _mod("xbmcplugin")
 p.SORT_METHOD_LABEL = 1
 p.addSortMethod = lambda *a: None
