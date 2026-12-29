@@ -98,6 +98,14 @@ Make sure the episode exists in Audiobookshelf's database first. Use "[Refresh P
 - Verify your credentials are correct
 - For podcasts, ensure the episode has audio downloaded on the server
 
+## Reporting a problem
+
+Run Settings → Server → Test connection and add its report to the bug report.
+It checks your server, your login, the libraries, one item and its audio
+address (without playing it), and holds no private data: no server address,
+library names or titles, only counts and codes. Kodi's log has the full
+errors; read it before sharing it.
+
 ## License
 
 GPL-3.0-or-later
