@@ -164,8 +164,10 @@ plays, with "too many devices" and no device actually watching.
 **Reporting a problem:** run *Settings → Account → Test connection* and add its
 report to the bug report. It checks the sign-in, the account's add-on
 packages, the Widevine setup, Home, a title's page, the live channels, the
-guide and one stream address (the manifest is read once and the
-stream slot given straight back; nothing plays and no licence is asked for). It
+guide, one stream address, and playback itself -- a channel played muted for
+a couple of seconds, which is the only way to ask for a Widevine licence, and
+is skipped if Kodi is already playing. Stream slots are given straight back
+and the release is checked. It
 holds no titles, names or addresses. The log has the full errors; read it
 before sharing it.
 

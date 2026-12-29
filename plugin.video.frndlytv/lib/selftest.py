@@ -2,9 +2,14 @@
 
 Settings -> Test connection runs it. It drives the add-on's own lib/ code
 (auth, api, parse, playback), the calls the menus and playback make, and
-changes nothing: no favourites, no recordings, no progress. The one stream it
-asks for is given straight back, as the smoke test does, so it does not hold
-one of the account's stream slots. The report holds counts, HTTP codes and
+changes nothing: no favourites, no recordings, no progress. The streams it
+asks for are given straight back, as the smoke test does, so it does not leave
+one of the account's stream slots held.
+
+One step does play, briefly and on purpose: a licence can only be asked for by
+a playing stream, so the last step plays a channel muted for a couple of
+seconds and stops it. It is skipped rather than interrupting anything Kodi is
+already playing. The report holds counts, HTTP codes and
 the names of exception types only - no titles, channel or account names and
 no addresses - so it can be pasted into a bug report. The full errors go to
 the Kodi log. No dialogs in here.
@@ -26,12 +31,19 @@ from . import api as api_mod
 from . import auth, kodiutils, parse, playback
 
 ADDON_ID = "plugin.video.frndlytv"
+PLAY_SECONDS = 2    # of picture, to show the licence really decrypted it
+START_WAIT = 30     # resolving, Widevine, the manifest and the first picture
+RELEASE_WAIT = 20   # the service's own tick, then stream/session/end
 GUIDE_CHANNELS = 12
 GUIDE_HOURS = 3
 
 
 class Canceled(Exception):
     pass
+
+
+class Skipped(Exception):
+    """A step that could not run here (not a failure): its text is shown."""
 
 
 class Problem(Exception):
@@ -67,6 +79,9 @@ class Report(object):
             result, text = function()
         except Canceled:
             raise
+        except Skipped as exc:
+            self.lines.append("--  %s: %s" % (name, exc))
+            return None
         except Exception as exc:
             # The full error goes to the log only: it can hold private data
             xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, exc), xbmc.LOGWARNING)
@@ -112,6 +127,8 @@ def run(on_step):
             report.step("TV guide", lambda: check_guide(client))
             if signed_in and channels:
                 report.step("Stream address", lambda: check_stream(client, channels[0]))
+                report.step("Playback and licence",
+                            lambda: check_playback(client, channels[0]))
             elif not signed_in:
                 report.note("--  Stream address: needs a sign-in")
     except Canceled:
@@ -213,6 +230,90 @@ def check_widevine():
     return True, "%s, for ISA %s" % (
         "JSON drm object" if wants_json else "license_type and license_key",
         kodiutils.isa_version() or "unknown")
+
+
+def _wait(monitor, seconds, done):
+    """Polls done() every half second; returns its first true value, or None."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        value = done()
+        if value:
+            return value
+        if monitor.waitForAbort(0.5):
+            raise Canceled
+    return None
+
+
+def _moved_on(player):
+    """True once the position is PLAY_SECONDS past the lowest seen playing.
+
+    Measured from the lowest rather than the first: a live channel opens
+    inside its timeshift window and Kodi can report a position ahead of
+    where playback then settles.
+    """
+    lowest = [None]
+
+    def done():
+        if not player.isPlayingVideo():
+            return False
+        now = player.getTime()
+        if lowest[0] is None or now < lowest[0]:
+            lowest[0] = now
+        return now - lowest[0] >= PLAY_SECONDS
+    return done
+
+
+def check_playback(client, channel):
+    """Plays a channel muted for a couple of seconds.
+
+    The only way to test the Widevine licence. The challenge is minted by the
+    CDM inside ISA and only a playing stream asks for one, so nothing short of
+    playing shows the licence server answers -- and a picture that moves on is
+    that proof, because Friendly TV encrypts every channel: undecrypted, there
+    is no picture to move.
+
+    It plays through the add-on's own plugin url, so what is covered is the
+    whole path a viewer takes -- the stream request, the DRM properties, ISA,
+    the licence, and the background service taking the stream slot and giving
+    it back, which is checked through the account's own open-stream count
+    rather than taken on trust.
+
+    Muted, stopped after a couple of seconds, and skipped rather than
+    interrupting anything Kodi is already playing.
+    """
+    player = xbmc.Player()
+    if player.isPlaying():
+        raise Skipped("Kodi is playing something, not interrupted")
+    monitor = xbmc.Monitor()
+    before = len(client.active_sessions())
+    muted = xbmc.getCondVisibility("Player.Muted")
+    if not muted:
+        xbmc.executebuiltin("Mute")
+    url = kodiutils.play_url(channel["path"], "Test connection")
+    try:
+        # A typed item: Kodi 22 refuses an untyped one ("ListItem type must
+        # be audio or video type").
+        item = xbmcgui.ListItem("Test connection", path=url)
+        item.getVideoInfoTag().setMediaType("video")
+        item.setProperty("IsPlayable", "true")
+        player.play(url, item)
+        if not _wait(monitor, START_WAIT + PLAY_SECONDS, _moved_on(player)):
+            raise Problem("no moving picture within %d s; the stream or its "
+                          "licence did not come through"
+                          % (START_WAIT + PLAY_SECONDS))
+    finally:
+        if player.isPlaying():
+            player.stop()
+        _wait(monitor, 5, lambda: not player.isPlaying())
+        if not muted:
+            xbmc.executebuiltin("Mute")
+
+    # The service releases on its own tick, not the moment playback stops.
+    if not _wait(monitor, RELEASE_WAIT,
+                 lambda: len(client.active_sessions()) <= before):
+        raise Problem("played, but the stream slot was still open %d s after "
+                      "stopping" % RELEASE_WAIT)
+    return True, "%d s of decrypted picture, stream slot released" % PLAY_SECONDS
 
 
 def check_home(client):
