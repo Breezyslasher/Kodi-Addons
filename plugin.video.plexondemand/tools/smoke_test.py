@@ -212,9 +212,17 @@ for wait in (1, 1, 2, 2, 3, 3, 4, 4):
     _time.sleep(wait)
 check("watchlist remove", not any(m.get("ratingKey") == rk for m in api.watchlist()[0]))
 sim = api.related(rk)
-cast = api.related(rk, "more-from-credits")
 check("related: similar titles", len(sim) > 0, len(sim))
-check("related: more from cast & crew", len(cast) > 0, len(cast))
+# "More from cast & crew" is empty for some titles (no one in it has other
+# free titles: 2026-12-29 run): judge it on the first of a few titles that
+# has any, rather than on one fixed pick.
+cast, cast_from = api.related(rk, "more-from-credits"), clear.get("title")
+for _m in ([m for h in hubs[:6] for m in api.hub_items(h["key"])[0][:2]] if not cast else []):
+    if _m.get("type") in ("movie", "show") and _m.get("ratingKey") != rk:
+        cast, cast_from = api.related(_m["ratingKey"], "more-from-credits"), _m.get("title")
+        if cast:
+            break
+check("related: more from cast & crew", len(cast) > 0, "%d (from %s)" % (len(cast), cast_from))
 thumb = next((m.get("thumb") for m in sim if m.get("thumb")), None)
 import requests as _rq
 r = _rq.get(image(thumb, 400, 600), timeout=20) if thumb else None
