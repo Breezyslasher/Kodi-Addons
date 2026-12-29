@@ -3044,6 +3044,59 @@ Streaming addons (YouTube, Disney+ and friends) follow by plugin path, so every 
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.starz" name="Starz" version="2026.12.29.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="script.module.skipbuttons" version="1.0.1"/>
+		<import addon="inputstream.adaptive" version="21.0.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+		<import addon="service.upnext" version="1.1.0" optional="true"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<!-- Licence relay (localhost) and play progress/stop reporting. -->
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Starz client for Kodi (experimental)</summary>
+		<description lang="en_GB">Sign in with your Starz account, browse the full catalogue and play movies and series through InputStream Adaptive with Widevine DRM.
+
+EXPERIMENTAL: Starz provides no public API; this add-on uses the same calls as the Starz website and may need updating when Starz changes them. Movies and series play up to 1080p, also with the software Widevine L3 CDM on desktop (InputStream Adaptive caps the stream at the screen's size); live STARZ is up to 576p.
+
+Features:
+* Movies, series, episodes, trailers and extras; English and Spanish audio and subtitles
+* Continue Watching, My List, resume points and watched marks shared with Starz's apps
+* Genres, categories, filters and sort; search; cast and crew; recommendations
+* TV Schedule for the STARZ, Encore and Plex channels, and Kodi's TV guide through IPTV Manager
+* Up Next support and next-episode autoplay
+* Profiles with parental-control limits; manage devices</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Starz. Use only with your own subscription; third-party clients may be against the service's terms.</disclaimer>
+		<platform>all</platform>
+		<license>GPL-3.0-only</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+			<clearlogo>resources/clearlogo.png</clearlogo>
+			<banner>resources/banner.png</banner>
+		</assets>
+		<news>v2026.12.29.1
+- Test connection also checks the background service, your location (VPN), that the chosen profile still exists, account access, devices, My List, watch history and recommendations; the stream test skips Coming Soon titles, treats a parental-PIN title as working, and closes the play session it opens
+
+v2026.12.29
+- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
+
+v2026.11.19
+- First release: sign in with email and password or an activation code
+- Movies and series in Widevine DRM with English and Spanish audio and subtitles, trailers and extras
+- Home, Series, Movies, Browse, Genres and Categories with sort and filters, search, cast &amp; crew, "If you like"
+- Continue Watching, My List, watched marks and resume points shared with Starz's apps
+- Skip recap, Skip intro and Next episode buttons; Up Next support
+- TV Schedule with live STARZ, and Kodi's TV guide through IPTV Manager
+- Profiles, parental controls with the PIN asked at play time, and device management</news>
+	</extension>
+</addon>
 <addon id="plugin.video.starz" name="Starz" version="2026.12.29" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -3081,17 +3134,6 @@ Features:
 			<clearlogo>resources/clearlogo.png</clearlogo>
 			<banner>resources/banner.png</banner>
 		</assets>
-		<news>v2026.12.29
-- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
-
-v2026.11.19
-- First release: sign in with email and password or an activation code
-- Movies and series in Widevine DRM with English and Spanish audio and subtitles, trailers and extras
-- Home, Series, Movies, Browse, Genres and Categories with sort and filters, search, cast &amp; crew, "If you like"
-- Continue Watching, My List, watched marks and resume points shared with Starz's apps
-- Skip recap, Skip intro and Next episode buttons; Up Next support
-- TV Schedule with live STARZ, and Kodi's TV guide through IPTV Manager
-- Profiles, parental controls with the PIN asked at play time, and device management</news>
 	</extension>
 </addon>
 <addon id="plugin.video.starz" name="Starz" version="2026.11.19" provider-name="Breezyslasher">
@@ -4017,6 +4059,65 @@ This add-on uses Fawesome's undocumented website API and may need updating when 
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.12.29.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="script.module.skipbuttons" version="1.0.2"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free recipe and cooking videos from iFood.tv (unofficial)</summary>
+		<description lang="en_GB">Browse and play iFood.tv's free cooking catalogue: Home, Top Youtubers, Movies &amp; Shows, Dish, Fun With Food, Ingredients, Cuisine, Healthy, Method, Speciality and Taste, with search and My List. Videos are plain MP4 or HLS; no DRM module is needed.
+
+No account or sign-up -- the service has none. iFood.tv runs on Future Today's platform (the same one as Fawesome); this add-on uses its undocumented website API and may need updating when the site changes.
+
+Known gaps: the service is ad-supported and its web player requests ads separately from the video (client-side VMAP). This add-on plays the programme stream only and does not insert those ads. It is US-centric; the catalogue may differ or be unavailable elsewhere.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Future Today Inc. iFood.tv is a trademark of Future Today Inc.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>2026.12.29.1
+- Home no longer shows 'My Videos': its rows were Fawesome's, which iFood.tv
+  cannot play
+
+2026.12.29
+- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
+
+2026.12.8
+- Release notes shortened; ready for Kodi's official repository
+
+2026.12.3 - Popular, More like this, trailers
+- Popular in the main menu: the most watched titles.
+- More like this in a title's context menu (the website's "You may also
+  like" row).
+- Play trailer in the context menu, and as Kodi's trailer, where a title
+  has one.
+- The website's overlays in the label: COMING with the date, LEAVING SOON,
+  NEW. A title that is coming soon says when, instead of failing.
+- Portrait posters, genre, mood tags and cast.
+- A title with only a Widevine stream plays the way the website plays it.
+- Subtitles with accents show correctly (they were decoded as Latin-1).
+- Subtitles in several languages download together, so titles start
+  sooner.
+- Needs Skip Buttons 1.0.2 (the paused countdown fix).
+
+2026.11.22 (.1) - Faster start for episodes
+- Next episode no longer delays the start of an episode: it is looked up
+  after playback has begun, and only from the episode's own season on (long
+  shows used to page through every season first).
+		</news>
+	</extension>
+</addon>
 <addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.12.29" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -4044,32 +4145,6 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.29
-- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
-
-2026.12.8
-- Release notes shortened; ready for Kodi's official repository
-
-2026.12.3 - Popular, More like this, trailers
-- Popular in the main menu: the most watched titles.
-- More like this in a title's context menu (the website's "You may also
-  like" row).
-- Play trailer in the context menu, and as Kodi's trailer, where a title
-  has one.
-- The website's overlays in the label: COMING with the date, LEAVING SOON,
-  NEW. A title that is coming soon says when, instead of failing.
-- Portrait posters, genre, mood tags and cast.
-- A title with only a Widevine stream plays the way the website plays it.
-- Subtitles with accents show correctly (they were decoded as Latin-1).
-- Subtitles in several languages download together, so titles start
-  sooner.
-- Needs Skip Buttons 1.0.2 (the paused countdown fix).
-
-2026.11.22 (.1) - Faster start for episodes
-- Next episode no longer delays the start of an episode: it is looked up
-  after playback has begun, and only from the episode's own season on (long
-  shows used to page through every season first).
-		</news>
 	</extension>
 </addon>
 <addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.12.8" provider-name="Breezyslasher">
@@ -5772,5 +5847,45 @@ Browse them all, the films with sound or the silent ones, by genre, by character
 			<fanart>fanart.jpg</fanart>
 		</assets>
 	</extension>
+</addon>
+<addon id="plugin.program.netflixgames" name="Netflix Games" version="2026.12.29" provider-name="Breezyslasher">
+    <requires>
+        <import addon="xbmc.python" version="3.0.1"/>
+        <import addon="game.libretro" version="1.0.0"/>
+        <import addon="game.controller.default" version="1.0.0"/>
+        <import addon="game.controller.keyboard" version="1.0.0"/>
+        <import addon="game.controller.mouse" version="1.0.0"/>
+        <import addon="plugin.video.netflix" version="2026.12.28.1"/>
+        <!-- The Netflix add-on runs inside of this one, Kodi gives it only the modules named here -->
+        <import addon="script.module.addon.signals" version="0.0.6+matrix.1"/>
+        <import addon="script.module.inputstreamhelper" version="0.5.0+matrix.1"/>
+        <import addon="script.module.pycryptodome" version="3.4.3"/>
+        <import addon="script.module.requests"/>
+        <import addon="script.module.myconnpy" version="8.0.18+matrix.1"/>
+    </requires>
+    <extension point="xbmc.python.pluginsource" library="default.py">
+        <provides>game executable</provides>
+    </extension>
+    <extension point="kodi.gameclient" library_linux="netflixgames_libretro.so">
+        <platforms>Netflix</platforms>
+        <extensions>nfgame</extensions>
+        <supports_vfs>false</supports_vfs>
+        <supports_standalone>false</supports_standalone>
+    </extension>
+    <extension point="xbmc.addon.metadata">
+        <summary lang="en_GB">Play the cloud games of Netflix (unofficial, Linux)</summary>
+        <description lang="en_GB">Lists the cloud games of your Netflix profile and plays them inside of Kodi, without a web browser. It uses the login of the Netflix add-on. A keyboard, a gamepad or the remote control the games that accept them, the party games ask for a phone.[CR][CR]For Linux on x86_64 and arm64. It does not work on Android, Windows or macOS.</description>
+        <disclaimer lang="en_GB">Unofficial, not connected to Netflix. Netflix supports its games only on its own apps and some browsers: they can stop working here at any time, and using them this way is at your own risk.</disclaimer>
+        <platform>linux</platform>
+        <license>MIT AND LGPL-2.1-or-later</license>
+        <website>https://github.com/Breezyslasher/Kodi-Addons</website>
+        <source>https://github.com/Breezyslasher/Kodi-Addons</source>
+        <news>v2026.12.29
+- First version: the cloud games of Netflix inside of Kodi, with keyboard, mouse, gamepad, remote or a phone</news>
+        <assets>
+            <icon>resources/media/icon.png</icon>
+            <fanart>resources/media/fanart.jpg</fanart>
+        </assets>
+    </extension>
 </addon>
 </addons>

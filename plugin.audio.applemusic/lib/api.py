@@ -1054,5 +1054,5 @@ class Api:
         if data.get("status") != 0 or not data.get("license"):
             kodiutils.log_error("Licence refused: HTTP %s %s" % (
                 resp.status_code, json.dumps({k: v for k, v in data.items() if k != "license"})[:300]))
-            raise AppleMusicError("licence refused")
+            raise AppleMusicError("licence refused, status %s" % data.get("status"))
         return data["license"]

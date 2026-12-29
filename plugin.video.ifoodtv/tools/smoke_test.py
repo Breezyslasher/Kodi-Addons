@@ -234,6 +234,17 @@ def check_play(name, url):
 
 root = step("root menu", run(""))
 names = [li.label for _, li, _ in root]
+# Every section in the menu holds iFood.tv rows only: 'My Videos' (a
+# promotion of Fawesome, whose titles do not play here) is left out.
+import urllib.parse as _up  # noqa: E402
+from lib.api import SITE_ID  # noqa: E402
+foreign = [(sec["name"], r["name"]) for sec in api_check.sections() for r in api_check.rows(url=sec["url"])
+           if dict(_up.parse_qsl(_up.urlsplit(r["url"]).query)).get("siteId", SITE_ID) != SITE_ID] \
+    if (api_check := default.get_api()) else []
+print("%s  %-28s %s" % ("FAIL" if foreign or "My Videos" in names else "OK  ", "only iFood.tv rows",
+                        foreign[:3] or ("My Videos listed" if "My Videos" in names else "")))
+if foreign or "My Videos" in names:
+    failures.append("only iFood.tv rows")
 for wanted in SECTIONS:
     sec = [u for u, li, f in root if li.label == wanted]
     if not sec:
