@@ -8,6 +8,7 @@ import xbmcgui
 import xbmcplugin
 
 from lib import kodiutils as ku
+from lib import selftest
 from lib.api import (ApiError, Ted, dubbed_streams, image, kind, pick_streams, speaker_names,
                      speaker_people)
 
@@ -313,9 +314,38 @@ def play(api, slug, lang=None):
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
 
+def test_connection():
+    """Settings > Test connection: checks what the add-on needs and shows a
+    report without private data."""
+    name = ku.localize(32007)
+    progress = xbmcgui.DialogProgress()
+    progress.create(name)
+    steps = []
+
+    def on_step(step):
+        steps.append(step)
+        progress.update(min(95, len(steps) * 20), step)
+        return not progress.iscanceled()
+
+    try:
+        failed, report = selftest.run(on_step)
+    finally:
+        progress.close()
+    ku.log("test, %d failed:\n%s" % (failed, report))
+    xbmcgui.Dialog().textviewer(name, report, usemono=True)
+
+
 def router(paramstring):
     params = dict(urllib.parse.parse_qsl(paramstring))
     action = params.get("action")
+    if action == "test_connection":
+        # A dialog, not a folder or a play: none of the directory or
+        # resolve calls below.
+        try:
+            test_connection()
+        except Exception as exc:  # noqa: BLE001
+            ku.log_error("test_connection failed: %r" % (exc,))
+        return
     api = get_api()
     try:
         page = int(params.get("page") or 1)

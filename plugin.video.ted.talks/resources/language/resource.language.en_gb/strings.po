@@ -110,6 +110,14 @@ msgctxt "#32006"
 msgid "Ask which language to play when TED has a talk dubbed"
 msgstr ""
 
+msgctxt "#32007"
+msgid "Test connection"
+msgstr ""
+
+msgctxt "#32008"
+msgid "Checks that the add-on can reach the service with your settings, and shows a report you can add to a bug report. It holds no private data; Kodi's log has the details (check it before sharing)."
+msgstr ""
+
 msgctxt "#32131"
 msgid "Original (%s)"
 msgstr ""
