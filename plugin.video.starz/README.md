@@ -101,6 +101,14 @@ After installing or updating, **restart Kodi** once so the add-on's
 background service starts: it relays licence requests, reports playback to
 Starz, and handles tune-in and the next episode.
 
+## Reporting a problem
+
+Run **Settings → Test connection** and add its report to the bug report. It
+checks the sign-in, the catalogue, a title, its stream address (the manifest is
+read once; nothing is played and no licence is asked for) and the TV schedule,
+and holds no titles, names or addresses. Kodi's log has the full errors; read
+it before sharing it.
+
 ## Disclaimer
 
 This add-on is not affiliated with or endorsed by Starz; the Starz names and

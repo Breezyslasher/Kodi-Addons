@@ -498,3 +498,15 @@ msgstr ""
 msgctxt "#32179"
 msgid "Starz allows up to %d profiles per account. Delete one to add another."
 msgstr ""
+
+msgctxt "#32180"
+msgid "Test connection"
+msgstr ""
+
+msgctxt "#32181"
+msgid "Checks that the add-on can reach the service with your settings, and shows a report you can add to a bug report. It holds no private data; Kodi's log has the details (check it before sharing)."
+msgstr ""
+
+msgctxt "#32182"
+msgid "Also get a stream address? Starz opens a play session for it, which can count as one of your account's streams for a moment. Nothing is played."
+msgstr ""
