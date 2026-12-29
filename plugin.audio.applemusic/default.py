@@ -12,7 +12,7 @@ import xbmcaddon
 import xbmcgui
 import xbmcplugin
 
-from lib import kodiutils, lyrics, proxy
+from lib import kodiutils, lyrics, proxy, selftest
 from lib.api import Api, AppleMusicError, media_user_token
 
 # As a plugin Kodi passes (plugin://..., handle, ?query). Run as a script
@@ -867,7 +867,7 @@ def queue_autoplay(api, catalog_id):
 # is therefore answered with nothing to import or open: nothing is crawled.
 # Songs now go straight into Kodi's database (lib/kodilibrary.py).
 SCAN_SAFE = ("play", "station", "live", "video", "iptv_channels", "iptv_epg", "noop",
-             "kodisync", "kodiunsync")
+             "kodisync", "kodiunsync", "test_connection")
 
 
 def _library_artist_art(api):
@@ -1820,6 +1820,27 @@ def iptv_epg(api, port):
     _iptv_send(port, build)
 
 
+def test_connection():
+    """Settings > Test connection: checks that Apple Music answers here and
+    shows a report without private data (lib/selftest.py)."""
+    name = kodiutils.localize(30028)
+    progress = xbmcgui.DialogProgress()
+    progress.create(name)
+    steps = []
+
+    def on_step(step):
+        steps.append(step)
+        progress.update(min(95, len(steps) * 9), step)
+        return not progress.iscanceled()
+
+    try:
+        failed, report = selftest.run(on_step)
+    finally:
+        progress.close()
+    kodiutils.log("test, %d failed:\n%s" % (failed, report))
+    xbmcgui.Dialog().textviewer(name, report, usemono=True)
+
+
 def router(paramstring):
     p = dict(parse_qsl(paramstring))
     action = p.get("action")
@@ -1870,6 +1891,8 @@ def router(paramstring):
             go_to_artist(api, p)
         elif action == "lyrics":
             show_lyrics(api, p.get("cid", ""), p.get("name", ""))
+        elif action == "test_connection":
+            test_connection()
         elif action == "signin":
             sign_in(api)
         elif action == "signout":
@@ -2001,6 +2024,7 @@ def router(paramstring):
         kodiutils.log_error("%s failed: %r" % (action, exc))
         kodiutils.notify("Error: %s" % exc, icon=xbmcgui.NOTIFICATION_ERROR)
         if action in ("libadd", "libremove", "pladd", "plremove", "rate", "pledit", "plmove", "pickup", "signin", "signout", "lyrics",
+                      "test_connection",
                       "follow", "answer", "share", "credits", "schedule", "songartist",
                       "fav", "pin", "pinmove", "pladdto", "block", "cancelreq", "dismissfriend"):
             pass
