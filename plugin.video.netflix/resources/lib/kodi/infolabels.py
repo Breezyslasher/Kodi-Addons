@@ -317,7 +317,9 @@ def parse_info(videoid, item, raw_data, common_data):
 
     infos = {'MediaType': MEDIA_TYPE_MAPPINGS[videoid.mediatype]}
     if videoid.mediatype in common.VideoId.TV_TYPES:
-        infos['TVShowTitle'] = raw_data['videos'][videoid.tvshowid]['title'].get('value', '')
+        # A live episode in a row of titles brings the data of its show
+        show_data = (raw_data.get('videos') or {}).get(videoid.tvshowid) or item.get('tvshow') or {}
+        infos['TVShowTitle'] = (show_data.get('title') or {}).get('value', '')
     if item.get('watched', {}).get('value'):
         infos['PlayCount'] = 1
 
@@ -328,7 +330,7 @@ def parse_info(videoid, item, raw_data, common_data):
     if videoid.mediatype == common.VideoId.EPISODE:
         # 01/12/2022: The 'delivery' info in the episode data are wrong (e.g. wrong resolution)
         # as workaround we get the 'delivery' info from tvshow data
-        delivery_info = raw_data['videos'][videoid.tvshowid]['delivery'].get('value', '')
+        delivery_info = (show_data.get('delivery') or {}).get('value', '')
     else:
         delivery_info = item.get('delivery', {}).get('value')
     return infos, get_quality_infos(delivery_info, common_data.get('video_codec_hint', get_video_codec_hint()))

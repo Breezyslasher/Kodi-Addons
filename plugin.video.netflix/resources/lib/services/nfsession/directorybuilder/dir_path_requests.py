@@ -778,6 +778,25 @@ def _search_graphql_node_to_item(node):
     return video_id, item
 
 
+def _live_episode_node_to_item(node):
+    """An episode with a live event in a row (e.g. "WWE: Live & Upcoming"), None for the other kinds"""
+    entity = node.get('unifiedEntity') or {}
+    show_id = (entity.get('parentShow') or {}).get('videoId')
+    if entity.get('__typename') != 'Episode' or not entity.get('eventWindow') or not show_id:
+        return None
+    # The rest of the entity is the same of a movie
+    item_data = _search_graphql_node_to_item({**node, 'unifiedEntity': {**entity, '__typename': 'Movie'}})
+    if not item_data:
+        return None
+    video_id, item = item_data
+    item['summary']['value']['type'] = 'episode'
+    item['tvshow'] = {'id': str(show_id)}
+    tagline = (entity.get('taglineMessage') or {}).get('tagline')
+    if tagline:  # e.g. "Started at 7 PM ET" / "Live Event • January 4 at 8 PM ET"
+        item['dpSupplementalMessage'] = _value(tagline)
+    return video_id, item
+
+
 NOT_POSTER_ARTWORK_KINDS = ('sdp', 'still', 'merch_still', 'story_art', 'storyart', 'billboard', 'interesting_moment',
                             'eclipse_billboard', 'eclipse_billboard_redux', 'logo')
 
@@ -2746,13 +2765,61 @@ class DirectoryPathRequests:
             videos[video_id] = item
 
     def _append_standard_graphql_edges(self, videos, graphql_data, edges):
+        live_episodes = {}
         for edge in edges:
             node = self._continue_watching_graphql_node(graphql_data, edge)
             item_data = _search_graphql_node_to_item(node or {})
             if not item_data:
-                continue
+                item_data = _live_episode_node_to_item(node or {})
+                if not item_data:
+                    continue
+                live_episodes[item_data[0]] = item_data[1]
             video_id, item = item_data
             videos.setdefault(video_id, item)
+        if live_episodes:
+            for video_id in self._complete_live_episodes(live_episodes):
+                videos.pop(video_id, None)
+
+    def _complete_live_episodes(self, items):
+        """Add to the live episodes of a row (e.g. WWE Raw) what the row does not give: plot, rating, if it
+        can be played now, and its show and season, needed to play it. Returns the ids of the ones to leave out"""
+        nodes = {}
+        try:
+            self._videos_by_id_nodes([int(video_id) for video_id in items], nodes)
+        except (KeyError, TypeError, ValueError, req_exceptions.RequestException) as exc:
+            LOG.warn('LIVE EPISODES: the details are not available ({})', type(exc).__name__)
+        shows = {}
+        incomplete = []
+        for video_id, item in items.items():
+            show_id = item['tvshow']['id']
+            if show_id not in shows:
+                shows[show_id] = (self.nfsession.graphql_player_metadata(show_id) or [{}])[0] or {}
+            seasons = shows[show_id].get('seasons') or []
+            season_id = next((season['id'] for season in seasons for episode in season.get('episodes') or []
+                              if str(episode.get('id')) == video_id), None)
+            if season_id is None:
+                current = common.get_path_safe(['parentShow', 'currentEpisode', 'parentSeason', 'videoId'],
+                                               nodes.get(video_id) or {})
+                # An episode not yet on air can be missing from the seasons, the current season is enough
+                # because it cannot be played
+                season_id = current or (seasons[-1]['id'] if seasons else None)
+            if season_id is None:
+                LOG.warn('LIVE EPISODES: no season for the episode {} of the show {}', video_id, show_id)
+                incomplete.append(video_id)
+                continue
+            item['tvshow'].update({'season_id': str(season_id), 'title': _value(shows[show_id].get('title') or '')})
+            if shows[show_id].get('title'):
+                title = f"{shows[show_id]['title']}: {item['title']['value']}"
+                item['title'] = _value(title)
+                item['summary']['value']['name'] = title
+            node = nodes.get(video_id)
+            if node:
+                synopsis = (node.get('contextualSynopsis') or {}).get('text') or ''
+                item['synopsis'] = _value(synopsis)
+                item['regularSynopsis'] = _value(synopsis)
+                item['maturity'] = _value(graphql_advisory_maturity(node.get('contentAdvisory')))
+                item['availability']['value']['isPlayable'] = node.get('isPlayable') is not False
+        return incomplete
 
     def _browser_continue_watching_loco_list(self):
         try:
