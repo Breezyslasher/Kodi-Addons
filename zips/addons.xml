@@ -3391,6 +3391,67 @@ EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses t
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.12.29" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="21.0.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+		<import addon="script.module.skipbuttons" version="1.0.2"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Plex's free, ad-supported Movies &amp; Shows and Live TV (unofficial)</summary>
+		<description lang="en_GB">Browse and play the free on-demand movies and TV shows Plex streams from its own cloud. No Plex Media Server and no account needed; signing in with plex.tv/link is optional and only syncs watch progress to your Plex account.
+
+Live TV: Plex's free live channels (about 700 in the US) by genre, with what's on now and next, and in Kodi's TV guide through IPTV Manager (optional).
+
+Clear titles play as HLS; Widevine-protected titles play as DASH through InputStream Adaptive (SD on most L3 devices).
+
+The catalogue is region-limited (mainly the US). Plex refuses some titles from VPN or datacenter addresses. This add-on does not play Plex's ads. Rentals and purchases made on Plex's own apps or site play here once you sign in; renting is not possible from Kodi.
+
+Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
+		<disclaimer lang="en_GB">Unofficial client. Plex is a trademark of Plex, Inc. Content availability is decided by Plex and its licensors.</disclaimer>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>v2026.12.29
+- More from cast &amp; crew says when there are none, instead of opening an empty list
+
+v2026.12.23
+- The TV guide no longer fails for every channel with "Unknown addon id"
+  (it is fetched in background threads, which now reuse the profile folder)
+
+v2026.12.8
+- Release notes shortened; ready for Kodi's official repository
+
+v2026.11.24
+- A title whose playback never started is no longer reported to Plex (or counted down) when the next, unrelated video plays
+- Pausing at the credits pauses the Next episode countdown (Skip Buttons 1.0.2)
+- Paused playback is reported to Plex as paused
+- No connection: an error message instead of a broken menu
+- A revoked Plex sign-in falls back to anonymous with a notice instead of failing every call
+- Android on Kodi 21: Widevine titles ask for the secure decoder the way InputStream Adaptive 21 expects
+- Live TV: a channel without an id no longer breaks IPTV Manager
+
+v2026.11.20.12
+- Live TV channels are never marked as watched (no resume prompt either)
+- What's on later: a channel's context menu lists the next 24 hours
+
+v2026.11.20.11
+- Live TV: Plex's free live channels (Featured, All channels and genres) with what's on now and next
+- IPTV Manager support: Live TV channels and a day of guide in Kodi's TV section (Settings &gt; Live TV)
+
+</news>
+	</extension>
+</addon>
 <addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.12.23" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -3422,31 +3483,6 @@ Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>v2026.12.23
-- The TV guide no longer fails for every channel with "Unknown addon id"
-  (it is fetched in background threads, which now reuse the profile folder)
-
-v2026.12.8
-- Release notes shortened; ready for Kodi's official repository
-
-v2026.11.24
-- A title whose playback never started is no longer reported to Plex (or counted down) when the next, unrelated video plays
-- Pausing at the credits pauses the Next episode countdown (Skip Buttons 1.0.2)
-- Paused playback is reported to Plex as paused
-- No connection: an error message instead of a broken menu
-- A revoked Plex sign-in falls back to anonymous with a notice instead of failing every call
-- Android on Kodi 21: Widevine titles ask for the secure decoder the way InputStream Adaptive 21 expects
-- Live TV: a channel without an id no longer breaks IPTV Manager
-
-v2026.11.20.12
-- Live TV channels are never marked as watched (no resume prompt either)
-- What's on later: a channel's context menu lists the next 24 hours
-
-v2026.11.20.11
-- Live TV: Plex's free live channels (Featured, All channels and genres) with what's on now and next
-- IPTV Manager support: Live TV channels and a day of guide in Kodi's TV section (Settings &gt; Live TV)
-
-</news>
 	</extension>
 </addon>
 <addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.12.8" provider-name="Breezyslasher">
@@ -3954,7 +3990,7 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.video.aswim" name="Adult Swim" version="2026.12.3" provider-name="Breezyslasher">
+<addon id="plugin.video.aswim" name="Adult Swim" version="2026.12.29" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -3980,6 +4016,10 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2026.12.29
+- An episode Adult Swim still lists but has removed says it is no longer
+  available, instead of a generic error
+
 2026.12.3 - Sign-in fixes
 - A dropped connection while waiting for the TV-provider sign-in no longer
   cancels it; it keeps waiting.
@@ -4004,6 +4044,33 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 - New: the 24/7 live streams.
 - No t1mlib dependency.
 		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.aswim" name="Adult Swim" version="2026.12.3" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free Adult Swim episodes and the 24/7 live streams (unofficial)</summary>
+		<description lang="en_GB">Browse Adult Swim's shows and play the episodes it offers free on adultswim.com, plus its 24/7 live marathon streams (Rick and Morty, Aqua Teen Hunger Force, The Venture Bros., Robot Chicken, Samurai Jack and more). Streams are AES-128 HLS through InputStream Adaptive; no DRM module is needed.
+
+Without an account the free episodes are listed. Sign in with your TV provider (YouTube TV, DIRECTV, Xfinity, Spectrum and about 400 more) from the main menu to unlock the rest: Kodi shows a QR code, you scan it with your phone and sign in there, so no password is typed into Kodi. Adult Swim's site is US-only.
+
+This add-on uses Adult Swim's undocumented website API and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Adult Swim or Warner Bros. Discovery.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.aswim" name="Adult Swim" version="2026.11.30" provider-name="Breezyslasher">
