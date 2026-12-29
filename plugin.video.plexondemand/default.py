@@ -60,6 +60,7 @@ S = {
     "region_notice": 32053,
     "related": 32054,
     "more_cast": 32062,
+    "no_more_cast": 32088,
     "rate": 32063,
     "rentals": 32068,
     "my_rentals": 32069,
@@ -419,6 +420,12 @@ def related(rk, kind="similarTitles"):
     if kind == "similarTitles":
         folder("[B]%s[/B]" % L("more_cast"), {"action": "related", "rk": rk, "kind": "more-from-credits"})
     items = api.related(rk, kind)
+    if not items and kind == "more-from-credits":
+        # No one in it has other free titles: say so and stay where we
+        # were, rather than open an empty list.
+        kodiutils.notify(L("no_more_cast"))
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+        return
     content = add_items(items, api)
     end(content)
 

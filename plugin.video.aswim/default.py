@@ -11,7 +11,7 @@ import xbmcgui
 import xbmcplugin
 
 from lib import kodiutils as ku
-from lib.api import AdultSwim, ApiError, AuthRequired
+from lib.api import AdultSwim, ApiError, AuthRequired, VideoGone
 from lib.qr import png as qr_png, solid
 from lib.tve import NotAuthorized, NotSignedIn, Tve, TveError
 
@@ -278,6 +278,10 @@ def router(paramstring):
             logout(api)
         elif action == "play_live":
             resolve(api.live_url(params["id"]), live=True)
+    except VideoGone as exc:
+        ku.log("%s: %s" % (action, exc))
+        ku.notify(ku.localize(32131))
+        xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
     except (ApiError, Exception) as exc:  # noqa: BLE001  surface, don't crash Kodi
         ku.log_error("%s failed: %r" % (action, exc))
         ku.notify(ku.localize(32111), icon=xbmcgui.NOTIFICATION_ERROR)
