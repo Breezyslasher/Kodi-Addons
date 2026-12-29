@@ -39,4 +39,10 @@ router with Kodi stubbed, plays the NASA+ channel, a video and a series
 episode (checking the playlist and its segments), and checks topics, search,
 and the YouTube folder.
 
+## Reporting a problem
+
+Run **Settings > Test connection** and add its report to the bug report. It
+checks each step the add-on needs here and holds no private data; Kodi's log
+has the details (read it before you share it).
+
 Not affiliated with or endorsed by NASA.

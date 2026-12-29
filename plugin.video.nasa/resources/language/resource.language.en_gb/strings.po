@@ -41,6 +41,14 @@ msgctxt "#32007"
 msgid "480p"
 msgstr ""
 
+msgctxt "#32008"
+msgid "Test connection"
+msgstr ""
+
+msgctxt "#32009"
+msgid "Checks that the add-on can reach the service with your settings, and shows a report you can add to a bug report. It holds no private data; Kodi's log has the details (check it before sharing)."
+msgstr ""
+
 msgctxt "#32100"
 msgid "Live"
 msgstr ""
