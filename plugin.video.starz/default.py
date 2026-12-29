@@ -14,7 +14,7 @@ from lib import kodiutils
 from lib.auth import StarzAuth, StarzAuthError, NotReadyError
 from lib.api import (StarzApi, PLAYING_FILE, LIVE_ID, LIVE_CHANNEL,
                      PARENTAL_PIN_NEEDED, PARENTAL_PIN_WRONG)
-from lib.license_relay import relay_url, LICENSE_FILE
+from lib.license_relay import relay_url, LICENSE_FILE, note_for_test, TEST_PLAY
 from lib import iptv
 from lib.channels import CHANNELS, NAMES, logo
 from lib import programme as programme_info
@@ -766,6 +766,40 @@ def do_play(api, content_id, auth=None, seek_to=None, programme=None, channel=No
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
 
+def do_test_play(api, content_id):
+    """Settings -> Test connection's play: the same stream as do_play, but
+    with no dialogs (no device-limit or PIN prompt: the PIN is only used if
+    already given this session), no title info, and a session the service
+    closes at 0 without reporting progress. Failures go to the test through
+    a home-window property (codes only), not to the screen."""
+    try:
+        if not ensure_widevine():
+            raise NotReadyError("Widevine is not installed")
+        pin = xbmcgui.Window(10000).getProperty(PIN_PROPERTY) or None
+        playback = api.playback(content_id, kodiutils.subtitle_languages(), pin=pin)
+    except Exception as exc:
+        code = getattr(exc, "code", None)
+        if code == PARENTAL_PIN_NEEDED:
+            detail = "parental PIN needed"
+        elif code == DEVICE_LIMIT:
+            detail = "device limit reached (code %d)" % DEVICE_LIMIT
+        else:
+            detail = selftest.reason(exc)
+        kodiutils.log_error("Test play of %s: %s" % (content_id, exc))
+        note_for_test(TEST_PLAY, False, detail)
+        xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+        return
+    kodiutils.write_json(PLAYING_FILE, {
+        "content_id": str(content_id), "session_id": playback.get("session_id"),
+        "keep_alive": playback.get("keep_alive"),
+        "manifest_url": playback["manifest_url"], "seek_to": None,
+        "live": False, "report_id": playback.get("report_id"), "selftest": True})
+    li = build_isa_listitem(playback)
+    li.getVideoInfoTag().setMediaType("movie")   # Kodi 22 refuses an untyped item
+    note_for_test(TEST_PLAY, True, "stream resolved")
+    xbmcplugin.setResolvedUrl(HANDLE, True, li)
+
+
 # -- profiles ------------------------------------------------------------------
 
 def show_profiles(api, auth):
@@ -1196,6 +1230,8 @@ def router(paramstring):
             do_list_change(api, params.get("content_id"), True)
         elif action == "list_remove":
             do_list_change(api, params.get("content_id"), False)
+        elif action == "play" and params.get("selftest") == "1":
+            do_test_play(api, params.get("content_id"))
         elif action == "play":
             do_play(api, params.get("content_id"), auth)
         elif action == "test_connection":
