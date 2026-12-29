@@ -76,6 +76,19 @@ NASA+ in Kodi: NASA's free 24/7 channel, its live events and its on-demand libra
 
 ---
 
+### [Netflix Games](plugin.program.netflixgames/) *(unofficial, experimental)*
+Plays the cloud games of Netflix in Kodi on Linux, without a web browser.
+
+- Lists the cloud games of your Netflix profile and plays them inside of Kodi, in its own game player
+- Keyboard, gamepad and remote for the games that accept them, a phone as controller (QR code) for the others
+- Uses the login of the Netflix add-on and changes nothing in it
+
+**Known limits:** Netflix supports its games only in its own apps and some browsers, so this can stop working at any time and is at your own risk. Not for Android, Windows or macOS. See the [addon README](plugin.program.netflixgames/README.md).
+
+**Requirements:** Linux on x86_64 or arm64, the Netflix add-on of this repository, Kodi's Libretro Compatibility add-on
+
+---
+
 ### [PlexKodiConnect Download](context.plexkodiconnect.download/)
 Context-menu addon for downloading Plex media (movies, shows, music) for offline viewing, including bulk and smart-unwatched downloads.
 

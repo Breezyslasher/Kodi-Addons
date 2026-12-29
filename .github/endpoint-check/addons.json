@@ -34,5 +34,7 @@
   {"name": "Tubi", "spec": "", "script": "plugin.video.tubitv/tools/check_endpoints.py", "issue_label": "tubi-endpoint",
    "paths": ["plugin.video.tubitv/", "script.module.skipbuttons/lib/"]},
   {"name": "Plex On Demand", "spec": "", "script": "plugin.video.plexondemand/tools/check_endpoints.py", "issue_label": "plexondemand-endpoint",
-   "paths": ["plugin.video.plexondemand/", "script.module.skipbuttons/lib/"]}
+   "paths": ["plugin.video.plexondemand/", "script.module.skipbuttons/lib/"]},
+  {"name": "Netflix Games", "spec": "", "script": "plugin.program.netflixgames/tools/check_endpoints.py", "issue_label": "netflixgames-endpoint",
+   "paths": ["plugin.program.netflixgames/", "plugin.video.netflix/resources/lib/utils/graphql_params.py"]}
 ]

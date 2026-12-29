@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="plugin.program.netflixgames" name="Netflix Games" version="2026.12.29" provider-name="Breezyslasher">
+    <requires>
+        <import addon="xbmc.python" version="3.0.1"/>
+        <import addon="game.libretro" version="1.0.0"/>
+        <import addon="game.controller.default" version="1.0.0"/>
+        <import addon="game.controller.keyboard" version="1.0.0"/>
+        <import addon="game.controller.mouse" version="1.0.0"/>
+        <import addon="plugin.video.netflix" version="2026.12.28.1"/>
+        <!-- The Netflix add-on runs inside of this one, Kodi gives it only the modules named here -->
+        <import addon="script.module.addon.signals" version="0.0.6+matrix.1"/>
+        <import addon="script.module.inputstreamhelper" version="0.5.0+matrix.1"/>
+        <import addon="script.module.pycryptodome" version="3.4.3"/>
+        <import addon="script.module.requests"/>
+        <import addon="script.module.myconnpy" version="8.0.18+matrix.1"/>
+    </requires>
+    <extension point="xbmc.python.pluginsource" library="default.py">
+        <provides>game executable</provides>
+    </extension>
+    <extension point="kodi.gameclient" library_linux="netflixgames_libretro.so">
+        <platforms>Netflix</platforms>
+        <extensions>nfgame</extensions>
+        <supports_vfs>false</supports_vfs>
+        <supports_standalone>false</supports_standalone>
+    </extension>
+    <extension point="xbmc.addon.metadata">
+        <summary lang="en_GB">Play the cloud games of Netflix (unofficial, Linux)</summary>
+        <description lang="en_GB">Lists the cloud games of your Netflix profile and plays them inside of Kodi, without a web browser. It uses the login of the Netflix add-on. A keyboard, a gamepad or the remote control the games that accept them, the party games ask for a phone.[CR][CR]For Linux on x86_64 and arm64. It does not work on Android, Windows or macOS.</description>
+        <disclaimer lang="en_GB">Unofficial, not connected to Netflix. Netflix supports its games only on its own apps and some browsers: they can stop working here at any time, and using them this way is at your own risk.</disclaimer>
+        <platform>linux</platform>
+        <license>MIT AND LGPL-2.1-or-later</license>
+        <website>https://github.com/Breezyslasher/Kodi-Addons</website>
+        <source>https://github.com/Breezyslasher/Kodi-Addons</source>
+        <news>v2026.12.29
+- First version: the cloud games of Netflix inside of Kodi, with keyboard, mouse, gamepad, remote or a phone</news>
+        <assets>
+            <icon>resources/media/icon.png</icon>
+            <fanart>resources/media/fanart.jpg</fanart>
+        </assets>
+    </extension>
+</addon>
