@@ -1,0 +1,213 @@
+"""The test of the connection: does the add-on work here, with this account?
+
+Settings -> Test connection runs it. It drives the add-on's own lib/ code
+(auth, api, parse, playback), the calls the menus and playback make, and
+changes nothing: no favourites, no recordings, no progress. The one stream it
+asks for is given straight back, as the smoke test does, so it does not hold
+one of the account's stream slots. The report holds counts, HTTP codes and
+the names of exception types only - no titles, channel or account names and
+no addresses - so it can be pasted into a bug report. The full errors go to
+the Kodi log. No dialogs in here.
+
+Playing needs a signed-in Friendly TV account. Without one the login step
+fails ("not signed in") and only what the service shows a guest is tested:
+Home, the live channel line-up and the guide.
+"""
+
+import platform
+import time
+
+import requests
+import xbmc
+import xbmcaddon
+
+from . import api as api_mod
+from . import auth, kodiutils, parse, playback
+
+ADDON_ID = "plugin.video.frndlytv"
+GUIDE_CHANNELS = 12
+GUIDE_HOURS = 3
+
+
+class Canceled(Exception):
+    pass
+
+
+class Problem(Exception):
+    """A failure found by the test itself. Its text is short and holds no private data"""
+
+
+def _reason(exc):
+    """What the report may say about a failure: the type, and a code when there is one"""
+    if isinstance(exc, Problem):
+        return str(exc)
+    code = getattr(exc, "code", None)
+    response = getattr(exc, "response", None)
+    if isinstance(response, requests.Response):
+        code = response.status_code
+    return "%s, code %d" % (type(exc).__name__, code) if isinstance(code, int) and code else type(exc).__name__
+
+
+class Report(object):
+    """The lines of the result"""
+
+    def __init__(self, on_step):
+        self.lines, self.failed, self.on_step = [], 0, on_step
+
+    def note(self, text):
+        self.lines.append(text)
+
+    def step(self, name, function):
+        """function returns (result, short text). Returns the result, or None when it failed"""
+        if not self.on_step(name):
+            raise Canceled
+        start = time.monotonic()
+        try:
+            result, text = function()
+        except Canceled:
+            raise
+        except Exception as exc:
+            # The full error goes to the log only: it can hold private data
+            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, exc), xbmc.LOGWARNING)
+            self.failed += 1
+            self.lines.append("[COLOR red]FAIL[/COLOR]  %s: %s" % (name, _reason(exc)))
+            return None
+        spent = time.monotonic() - start
+        self.lines.append("[COLOR limegreen]OK[/COLOR]  %s: %s (%.1f s)" % (name, text, spent))
+        return result
+
+
+def version_of(addon_id):
+    try:
+        return xbmcaddon.Addon(addon_id).getAddonInfo("version")
+    except RuntimeError:
+        return "not installed"
+
+
+def run(on_step):
+    """Returns (number of failures, text). on_step(name) shows the progress, it returns False to stop"""
+    report = Report(on_step)
+    report.note("%s %s" % (ADDON_ID, version_of(ADDON_ID)))
+    report.note("Kodi %s, %s %s" % (xbmc.getInfoLabel("System.BuildVersion"), platform.system(), platform.machine()))
+    report.note("InputStream Adaptive %s, InputStream Helper %s" % (
+        version_of("inputstream.adaptive"), version_of("script.module.inputstreamhelper")))
+    report.note("Widevine: needed, every channel is encrypted")
+    report.note("")
+    try:
+        session = auth.Session()
+        client = api_mod.Api(session)
+        signed_in = report.step("Login", lambda: check_login(session, client))
+        ready = signed_in or report.step("Guest session", lambda: check_guest(session))
+        if ready:
+            rows = report.step("Home", lambda: check_home(client))
+            if rows:
+                report.step("Details of a title", lambda: check_details(client, rows))
+            channels = report.step("Live channels", lambda: check_channels(client))
+            report.step("TV guide", lambda: check_guide(client))
+            if signed_in and channels:
+                report.step("Stream address", lambda: check_stream(client, channels[0]))
+            elif not signed_in:
+                report.note("--  Stream address: needs a sign-in")
+    except Canceled:
+        report.note("Canceled")
+    report.note("")
+    report.note("%d failed, the log of Kodi has the details" % report.failed if report.failed else "No problem found")
+    return report.failed, "\n".join(report.lines)
+
+
+def check_login(session, client):
+    """The saved session, still accepted; with only the saved details, the sign-in every menu makes"""
+    if not session.signed_in:
+        email = kodiutils.get_setting("username")
+        password = kodiutils.get_setting("password")
+        if not email or not password:
+            raise Problem("not signed in, playback needs a Friendly TV account")
+        session.sign_in(email, password)
+    # Read only: the streams the account has open, the count the service limits
+    open_streams = client.active_sessions()
+    return True, "signed in, %d streams open on the account" % len(open_streams)
+
+
+def check_guest(session):
+    """The session the service gives a device before it signs in"""
+    if not session.anonymous_token():
+        raise Problem("no guest session")
+    return True, "guest session id"
+
+
+def check_home(client):
+    rows = client.home_rows()
+    if not rows:
+        raise Problem("no rows on Home")
+    cards = sum(len(row.get("cards") or []) for row in rows)
+    return rows, "%d rows, %d titles" % (len(rows), cards)
+
+
+def check_details(client, rows):
+    """The page of the first title on Home that is not a live channel"""
+    cards = [card for row in rows for card in row.get("cards") or [] if card.get("path")]
+    if not cards:
+        raise Problem("no title with a page")
+    card = next((c for c in cards if not c.get("is_live")), cards[0])
+    if not client.details([card["path"]]):
+        raise Problem("no details in the answer")
+    return True, "details arrive"
+
+
+def check_channels(client):
+    raw = client.live_channels()
+    playable = [card for card in (parse.card(c, client) for c in raw) if card and card.get("path")]
+    if not playable:
+        raise Problem("no channel with a stream path, of %d" % len(raw))
+    return playable, "%d channels, %d playable" % (len(raw), len(playable))
+
+
+def check_guide(client):
+    channels = client.guide_channels()
+    ids = [c.get("id") for c in channels if c.get("id")][:GUIDE_CHANNELS]
+    if not ids:
+        raise Problem("no guide channels")
+    now = int(time.time() * 1000)
+    rows = client.guide(ids, now, now + GUIDE_HOURS * 3600 * 1000)
+    programmes = sum(len((row or {}).get("programs") or []) for row in rows)
+    if not programmes:
+        raise Problem("no programmes for %d channels" % len(ids))
+    return True, "%d channels, %d programmes in the next %d h for %d" % (
+        len(channels), programmes, GUIDE_HOURS, len(ids))
+
+
+def check_stream(client, channel):
+    """The add-on's own stream request and pick, then one GET of the manifest.
+
+    The licence server is not asked, nothing is played, and the stream slot is
+    given straight back."""
+    response = client.stream(channel["path"])
+    poll_key = (response.get("sessionInfo") or {}).get("streamPollKey") or ""
+    try:
+        status = response.get("streamStatus") or {}
+        if status.get("hasAccess") is False:
+            raise Problem("the subscription does not include the first channel")
+        picked = playback._pick(response.get("streams"))  # pylint: disable=protected-access
+        if not picked:
+            raise Problem("no playable stream")
+        manifest = requests.get(picked["url"], timeout=api_mod.TIMEOUT,
+                                headers={"User-Agent": auth.USER_AGENT, "Origin": auth.ORIGIN,
+                                         "Referer": auth.ORIGIN + "/"})
+        manifest.raise_for_status()
+        head = manifest.text.lstrip()[:200]
+        if "<MPD" in head or head.startswith("<?xml"):
+            kind = "DASH"
+        elif head.startswith("#EXTM3U"):
+            kind = "HLS"
+        else:
+            raise Problem("not a manifest, HTTP %d" % manifest.status_code)
+        licence = (picked.get("keys") or {}).get("licenseKey")
+        return True, "%s manifest, %d, %s" % (
+            kind, manifest.status_code, "Widevine licence address, not asked" if licence else "no licence")
+    finally:
+        if poll_key:
+            try:
+                client.end_session(poll_key)
+            except Exception as exc:  # The slot times out by itself; the log says why
+                xbmc.log("[%s] test, giving the stream slot back: %s %s"
+                         % (ADDON_ID, type(exc).__name__, exc), xbmc.LOGWARNING)
