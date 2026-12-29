@@ -31,7 +31,7 @@ Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>v2026.12.29
-- More from cast & crew says when there are none, instead of opening an empty list
+- More from cast &amp; crew says when there are none, instead of opening an empty list
 
 v2026.12.23
 - The TV guide no longer fails for every channel with "Unknown addon id"
