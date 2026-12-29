@@ -92,10 +92,10 @@ class VideoId:
         if mediatype == VideoId.SUPPLEMENTAL:
             return cls(supplementalid=video_id)
         if mediatype == VideoId.EPISODE and video.get('tvshow'):
-            # A live episode in a row of titles, see _complete_live_episodes
+            # An episode in a row of titles, see _complete_episodes
             return cls(tvshowid=video['tvshow']['id'], seasonid=video['tvshow']['season_id'], episodeid=video_id)
         raise InvalidVideoId(
-            'Can only construct a VideoId from a show/movie/supplemental/live episode item')
+            'Can only construct a VideoId from a show/movie/supplemental item or an episode with its show')
 
     @property
     def value(self):

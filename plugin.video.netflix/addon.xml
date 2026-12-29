@@ -88,7 +88,10 @@
     <forum>https://forum.kodi.tv/showthread.php?tid=329767</forum>
     <source>https://github.com/CastagnaIT/plugin.video.netflix</source>
     <news>v2026.12.28.1 (2026-12-28)
-- The live episodes of the home rows are listed ("WWE: Live &amp; Upcoming" was empty): the one on air can be played, the next ones show their date
+- The rows of the home page with episodes are listed ("WWE: Live &amp; Upcoming", "Hooked from the First Episode" were empty): a live event not yet on air shows its date
+- Fix the rows with a title not yet released ("Worth the Wait" could not be opened)
+- After a live event Netflix no longer keeps a wrong position to resume the episode
+- The row of the Netflix games is not shown, they cannot be played in Kodi
 v2026.12.28 (2026-12-28)
 - Live events can be played (e.g. WWE Raw), with their captions: open the episode of the day of the show
 v2026.12.26.8 (2026-12-26)

@@ -751,8 +751,9 @@ def _search_graphql_node_to_item(node):
         'creditsOffset': _value(0),
         'watchedToEndOffset': _value(0),
         'watched': _value(False),
-        'runtime': _value(entity.get('runtimeSec', 0)),
-        'releaseYear': _value(entity.get('releaseYear', 0)),
+        # A title not yet released has them empty
+        'runtime': _value(entity.get('runtimeSec') or 0),
+        'releaseYear': _value(entity.get('releaseYear') or 0),
         'maturity': _value(entity.get('contentAdvisory') or {}),
         'trackIds': _value({}),
         'requestId': _value('')
@@ -778,11 +779,11 @@ def _search_graphql_node_to_item(node):
     return video_id, item
 
 
-def _live_episode_node_to_item(node):
-    """An episode with a live event in a row (e.g. "WWE: Live & Upcoming"), None for the other kinds"""
+def _row_episode_node_to_item(node):
+    """An episode in a row of titles (e.g. "WWE: Live & Upcoming"), None for the other kinds"""
     entity = node.get('unifiedEntity') or {}
     show_id = (entity.get('parentShow') or {}).get('videoId')
-    if entity.get('__typename') != 'Episode' or not entity.get('eventWindow') or not show_id:
+    if entity.get('__typename') != 'Episode' or not show_id:
         return None
     # The rest of the entity is the same of a movie
     item_data = _search_graphql_node_to_item({**node, 'unifiedEntity': {**entity, '__typename': 'Movie'}})
@@ -790,14 +791,29 @@ def _live_episode_node_to_item(node):
         return None
     video_id, item = item_data
     item['summary']['value']['type'] = 'episode'
+    item['bookmarkPosition'] = _value((entity.get('bookmark') or {}).get('position') or 0)
     item['tvshow'] = {'id': str(show_id)}
     tagline = (entity.get('taglineMessage') or {}).get('tagline')
-    if tagline:  # e.g. "Started at 7 PM ET" / "Live Event • January 4 at 8 PM ET"
+    if tagline and entity.get('eventWindow'):  # e.g. "Started at 7 PM ET" of a live event
         item['dpSupplementalMessage'] = _value(tagline)
+        item['bookmarkPosition'] = _value(0)
     return video_id, item
 
 
-NOT_POSTER_ARTWORK_KINDS = ('sdp', 'still', 'merch_still', 'story_art', 'storyart', 'billboard', 'interesting_moment',
+def _season_id_of_episode(show, episode_id, node):
+    """The id of the season of an episode, from the metadata of its show"""
+    seasons = show.get('seasons') or []
+    for season in seasons:
+        if any(str(episode.get('id')) == episode_id for episode in season.get('episodes') or []):
+            return season['id']
+    if node.get('isPlayable') is False:
+        # An episode not yet on air can be missing from the seasons: the current one is enough, it cannot be played
+        return (common.get_path_safe(['parentShow', 'currentEpisode', 'parentSeason', 'videoId'], node) or
+                (seasons[-1]['id'] if seasons else None))
+    return None
+
+
+NOT_POSTER_ARTWORK_KINDS = ('sdp', 'still', 'segment_still', 'merch_still', 'story_art', 'storyart', 'billboard', 'interesting_moment',
                             'eclipse_billboard', 'eclipse_billboard_redux', 'logo')
 
 
@@ -2569,6 +2585,8 @@ class DirectoryPathRequests:
         graphql_data, sections = self._rows_source(category_id)
         rows = []
         for index, (section_id, section, connection) in enumerate(sections):
+            if self._is_games_row(graphql_data, connection):
+                continue  # The games of Netflix cannot be played in Kodi
             rows.append({
                 'index': index,
                 'id': _home_section_key(section_id),
@@ -2581,6 +2599,11 @@ class DirectoryPathRequests:
             raise InvalidVideoListTypeError('No Netflix home rows available')
         LOG.info('HOME ROWS: the Netflix page {} exposes {} rows', category_id or 'home', len(rows))
         return rows
+
+    def _is_games_row(self, graphql_data, connection):
+        first_edge = next(iter(_iter_graphql_edges(connection)), None)
+        node = self._continue_watching_graphql_node(graphql_data, first_edge) if first_edge else None
+        return ((node or {}).get('unifiedEntity') or {}).get('__typename') == 'Game'
 
     def _home_row_menu_id(self, graphql_data, section, connection):
         """The main menu item that already shows this row, if any"""
@@ -2765,51 +2788,46 @@ class DirectoryPathRequests:
             videos[video_id] = item
 
     def _append_standard_graphql_edges(self, videos, graphql_data, edges):
-        live_episodes = {}
+        episodes = {}
         for edge in edges:
             node = self._continue_watching_graphql_node(graphql_data, edge)
             item_data = _search_graphql_node_to_item(node or {})
             if not item_data:
-                item_data = _live_episode_node_to_item(node or {})
+                item_data = _row_episode_node_to_item(node or {})
                 if not item_data:
                     continue
-                live_episodes[item_data[0]] = item_data[1]
+                episodes[item_data[0]] = item_data[1]
             video_id, item = item_data
             videos.setdefault(video_id, item)
-        if live_episodes:
-            for video_id in self._complete_live_episodes(live_episodes):
+        if episodes:
+            for video_id in self._complete_episodes(episodes):
                 videos.pop(video_id, None)
 
-    def _complete_live_episodes(self, items):
-        """Add to the live episodes of a row (e.g. WWE Raw) what the row does not give: plot, rating, if it
-        can be played now, and its show and season, needed to play it. Returns the ids of the ones to leave out"""
+    def _complete_episodes(self, items):
+        """Add to the episodes of a row (e.g. "WWE: Live & Upcoming") what the row does not give: plot, rating,
+        if it can be played now, and its show and season, needed to play it. Returns the ids to leave out"""
         nodes = {}
+        video_ids = [int(video_id) for video_id in items]
         try:
-            self._videos_by_id_nodes([int(video_id) for video_id in items], nodes)
+            for start in range(0, len(video_ids), VIDEOS_BY_ID_BATCH):
+                self._videos_by_id_nodes(video_ids[start:start + VIDEOS_BY_ID_BATCH], nodes)
         except (KeyError, TypeError, ValueError, req_exceptions.RequestException) as exc:
-            LOG.warn('LIVE EPISODES: the details are not available ({})', type(exc).__name__)
-        shows = {}
+            LOG.warn('EPISODES OF A ROW: the details are not available ({})', type(exc).__name__)
+        show_ids = list({item['tvshow']['id'] for item in items.values()})
+        with ThreadPoolExecutor(max_workers=min(10, len(show_ids))) as executor:
+            shows = dict(zip(show_ids, executor.map(self._show_metadata, show_ids)))
+        self._apply_show_posters(items)
         incomplete = []
         for video_id, item in items.items():
-            show_id = item['tvshow']['id']
-            if show_id not in shows:
-                shows[show_id] = (self.nfsession.graphql_player_metadata(show_id) or [{}])[0] or {}
-            seasons = shows[show_id].get('seasons') or []
-            season_id = next((season['id'] for season in seasons for episode in season.get('episodes') or []
-                              if str(episode.get('id')) == video_id), None)
+            show = shows[item['tvshow']['id']]
+            season_id = _season_id_of_episode(show, video_id, nodes.get(video_id) or {})
             if season_id is None:
-                current = common.get_path_safe(['parentShow', 'currentEpisode', 'parentSeason', 'videoId'],
-                                               nodes.get(video_id) or {})
-                # An episode not yet on air can be missing from the seasons, the current season is enough
-                # because it cannot be played
-                season_id = current or (seasons[-1]['id'] if seasons else None)
-            if season_id is None:
-                LOG.warn('LIVE EPISODES: no season for the episode {} of the show {}', video_id, show_id)
+                LOG.warn('EPISODES OF A ROW: no season for the episode {} of the show {}', video_id, item['tvshow']['id'])
                 incomplete.append(video_id)
                 continue
-            item['tvshow'].update({'season_id': str(season_id), 'title': _value(shows[show_id].get('title') or '')})
-            if shows[show_id].get('title'):
-                title = f"{shows[show_id]['title']}: {item['title']['value']}"
+            item['tvshow'].update({'season_id': str(season_id), 'title': _value(show.get('title') or '')})
+            if show.get('title'):
+                title = f"{show['title']}: {item['title']['value']}"
                 item['title'] = _value(title)
                 item['summary']['value']['name'] = title
             node = nodes.get(video_id)
@@ -2820,6 +2838,20 @@ class DirectoryPathRequests:
                 item['maturity'] = _value(graphql_advisory_maturity(node.get('contentAdvisory')))
                 item['availability']['value']['isPlayable'] = node.get('isPlayable') is not False
         return incomplete
+
+    def _show_metadata(self, show_id):
+        return (self.nfsession.graphql_player_metadata(show_id) or [{}])[0] or {}
+
+    def _apply_show_posters(self, items):
+        """Give the poster of the show to the episodes without a portrait image of their own"""
+        without_poster = [item for item in items.values()
+                          if not common.get_path_safe(['boxarts', ART_SIZE_POSTER, 'jpg', 'value', 'url'], item)]
+        posters = {item['tvshow']['id']: {} for item in without_poster}
+        self.apply_graphql_posters(posters)
+        for item in without_poster:
+            boxart = posters[item['tvshow']['id']].get('boxarts')
+            if boxart:
+                item.setdefault('boxarts', {}).update(boxart)
 
     def _browser_continue_watching_loco_list(self):
         try:
