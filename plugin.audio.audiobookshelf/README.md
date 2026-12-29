@@ -102,8 +102,10 @@ Make sure the episode exists in Audiobookshelf's database first. Use "[Refresh P
 
 Run Settings → Server → Test connection and add its report to the bug report.
 It checks your server, your login, the libraries, one item and its audio
-address (without playing it), and holds no private data: no server address,
-library names or titles, only counts and codes. Kodi's log has the full
+address, and holds no private data: no server address, library names or
+titles, only counts and codes. It asks first whether to also play that item
+for a few seconds, muted, from the beginning; that play syncs nothing with
+your server, so your listening progress stays as it is. Kodi's log has the full
 errors; read it before sharing it.
 
 ## License

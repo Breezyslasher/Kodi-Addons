@@ -3,7 +3,13 @@ add-on work here, with the server and login in its settings?
 
 It uses the add-on's own server functions and changes nothing on the server
 (no progress, no playback session, no downloads). Only an expired saved
-session is renewed and kept, as the add-on does when it opens. The report
+session is renewed and kept, as the add-on does when it opens. When chosen
+(the add-on asks first), it also plays the item of the stream step for a few
+seconds, muted, through the add-on's own play route, from the start; while it
+plays, the home window property SELFTEST_PLAY is set and the play route then
+syncs nothing with the server (no playback session, no progress, no resume
+lookup, no startup sync) and saves no local progress (see default.py,
+selftest_playing). The report
 holds counts, HTTP codes and the type names of errors only: no server
 address, library names, titles, user names or tokens. The full errors go to
 Kodi's log. No dialogs here."""
@@ -14,11 +20,21 @@ import time
 import requests
 import xbmc
 import xbmcaddon
+import xbmcgui
 
 from library_service import AudioBookShelfLibraryService, redact
 from login_service import AudioBookShelfService
+# Set on the home window while the test plays (check_playback); default.py
+# and playback_monitor.py read it.
+from playback_monitor import SELFTEST_PLAY
 
 ADDON_ID = 'plugin.audio.audiobookshelf'
+# The add-on's own play routes (default.py's build_url): a book, an episode
+BOOK_URL = 'plugin://plugin.audio.audiobookshelf/?action=play&item_id=%s'
+EPISODE_URL = 'plugin://plugin.audio.audiobookshelf/?action=play_episode&item_id=%s&episode_id=%s'
+START_WAIT = 30     # seconds for the item to start playing
+PLAY_SECONDS = 4    # of audio, from the lowest position seen
+STOP_WAIT = 5
 
 
 class Canceled(Exception):
@@ -28,6 +44,10 @@ class Canceled(Exception):
 class Problem(Exception):
     """A known failure: its text is shown in the report, so it must hold no
     private data."""
+
+
+class Skipped(Exception):
+    """A step that could not run here (not a failure): its text is shown."""
 
 
 class Report:
@@ -46,6 +66,9 @@ class Report:
             result, text = function()
         except Canceled:
             raise
+        except Skipped as exc:
+            self.lines.append(f'--  {name}: {exc}')
+            return None
         except Exception as exc:  # every failure is a line of the report
             # The full error goes to the log only (it can hold the address); tokens in URLs are hidden
             xbmc.log(f'[{ADDON_ID}] test, {name}: {type(exc).__name__} {redact(str(exc))}', xbmc.LOGWARNING)
@@ -75,18 +98,22 @@ def version_of(addon_id):
         return 'not installed'
 
 
-def run(on_step, server_url='', settings=None, tokens=None, save_tokens=None, token_seconds=3300):
+def run(on_step, server_url='', settings=None, tokens=None, save_tokens=None, token_seconds=3300,
+        with_playback=False):
     """Returns (number of failures, text). on_step(name) shows the progress;
     it returns False to stop.
 
     server_url: the address from settings, as the add-on builds it (empty:
     none set). settings(id) reads a setting. tokens: the saved session
-    (the add-on's token cache); save_tokens(cache) keeps a renewed one."""
+    (the add-on's token cache); save_tokens(cache) keeps a renewed one.
+    with_playback: also play the item of the stream step for a few seconds,
+    muted (asked first)."""
     settings = settings or (lambda _id: '')
     report = Report(on_step)
     report.note(f'Audiobookshelf for Kodi {version_of(ADDON_ID)}')
     report.note(f'Kodi {xbmc.getInfoLabel("System.BuildVersion")}, {platform.system()} {platform.machine()}')
     report.note('')
+    stream = None
     try:
         if report.step('Server', lambda: check_server(server_url)):
             service = report.step('Login', lambda: check_login(server_url, settings, tokens or {}, save_tokens,
@@ -99,7 +126,13 @@ def run(on_step, server_url='', settings=None, tokens=None, save_tokens=None, to
                         library, items = found
                         detail = report.step('Details', lambda: check_details(service, library, items))
                         if detail:
-                            report.step('Stream address', lambda: check_stream(service, *detail))
+                            stream = report.step('Stream address', lambda: check_stream(service, *detail))
+        if not with_playback:
+            report.note('--  Playback: not tested (not chosen)')
+        elif stream:
+            report.step('Playback', lambda: check_playback(stream, on_step))
+        else:
+            report.note('--  Playback: not tested (no stream address)')
     except Canceled:
         report.note('Canceled')
     report.note('')
@@ -216,4 +249,80 @@ def check_stream(service, item_id, episode_id):
         raise Problem(f'the file is empty, HTTP {response.status_code}')
     if not (kind.startswith('audio/') or kind.startswith('video/') or kind == 'application/octet-stream'):
         raise Problem(f'not audio ({kind or "no type"}), HTTP {response.status_code}')
-    return True, f'{kind}, {response.status_code}'
+    return (item_id, episode_id, kind), f'{kind}, {response.status_code}'
+
+
+def _wait(monitor, seconds, done, on_step=None):
+    """Polls done() every half second; returns its first true value, or
+    None. Kodi's exit, or Cancel in the progress dialog, stops it."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        value = done()
+        if value:
+            return value
+        if monitor.waitForAbort(0.5) or (on_step and not on_step('Playback')):
+            raise Canceled
+    return None
+
+
+def _playing(player):
+    # Audio, or VideoPlayer: the add-on plays podcast episodes and very long
+    # files in VideoPlayer (default.use_video_player_for_long_files)
+    return player.isPlayingAudio() or player.isPlayingVideo()
+
+
+def _moved_on(player):
+    """A done() for _wait: true once the position is PLAY_SECONDS past the
+    lowest it has been while playing."""
+    lowest = [None]
+
+    def done():
+        if not _playing(player):
+            return False
+        try:
+            now = player.getTime()
+        except RuntimeError:
+            return False
+        if lowest[0] is None or now < lowest[0]:
+            lowest[0] = now
+        return now - lowest[0] >= PLAY_SECONDS
+    return done
+
+
+def check_playback(stream, on_step=None):
+    """Plays the item of the stream step muted for a few seconds through the
+    add-on's own play route, from the start, then stops it. Not when Kodi is
+    already playing something: that is not interrupted."""
+    item_id, episode_id, kind = stream
+    player = xbmc.Player()
+    if player.isPlaying():
+        raise Skipped('skipped, Kodi is playing something')
+    monitor = xbmc.Monitor()
+    home = xbmcgui.Window(10000)
+    muted = xbmc.getCondVisibility('Player.Muted')
+    if not muted:
+        xbmc.executebuiltin('Mute')
+    home.setProperty(SELFTEST_PLAY, '1')
+    url = EPISODE_URL % (item_id, episode_id) if episode_id else BOOK_URL % item_id
+    try:
+        # A typed item: Kodi 22 refuses an untyped one ("ListItem type must
+        # be audio or video type").
+        item = xbmcgui.ListItem(path=url, offscreen=True)
+        item.getMusicInfoTag().setMediaType('song')
+        item.setProperty('IsPlayable', 'true')
+        player.play(url, item)
+        if not _wait(monitor, START_WAIT, lambda: _playing(player), on_step):
+            raise Problem(f'did not start within {START_WAIT} s')
+        if not _wait(monitor, START_WAIT, _moved_on(player), on_step):
+            raise Problem('started, but the position did not move on')
+    finally:
+        if player.isPlaying():
+            player.stop()
+        try:
+            _wait(monitor, STOP_WAIT, lambda: not player.isPlaying())
+        except Canceled:
+            pass
+        home.clearProperty(SELFTEST_PLAY)
+        if not muted:
+            xbmc.executebuiltin('Mute')
+    return True, f'played {PLAY_SECONDS} s ({kind}, {"episode" if episode_id else "book"})'
