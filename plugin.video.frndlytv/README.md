@@ -161,6 +161,13 @@ plays, with "too many devices" and no device actually watching.
 
 ## Troubleshooting
 
+**Reporting a problem:** run *Settings → Account → Test connection* and add its
+report to the bug report. It checks the sign-in, Home, a title's page, the live
+channels, the guide and one stream address (the manifest is read once and the
+stream slot given straight back; nothing plays and no licence is asked for). It
+holds no titles, names or addresses. The log has the full errors; read it
+before sharing it.
+
 Turn on Kodi's debug logging (*Settings → System → Logging*) and look for lines
 tagged `[plugin.video.frndlytv]`. The addon logs its platform and ISA version
 once per run, which is the first thing worth knowing.

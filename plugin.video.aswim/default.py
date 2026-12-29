@@ -11,6 +11,7 @@ import xbmcgui
 import xbmcplugin
 
 from lib import kodiutils as ku
+from lib import selftest
 from lib.api import AdultSwim, ApiError, AuthRequired, VideoGone
 from lib.qr import png as qr_png, solid
 from lib.tve import NotAuthorized, NotSignedIn, Tve, TveError
@@ -240,9 +241,38 @@ def resolve(url, headers=None, title="", live=False):
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
 
+def test_connection():
+    """Settings > Test connection: checks what the add-on needs and shows a
+    report without private data."""
+    name = ku.localize(32003)
+    progress = xbmcgui.DialogProgress()
+    progress.create(name)
+    steps = []
+
+    def on_step(step):
+        steps.append(step)
+        progress.update(min(95, len(steps) * 14), step)
+        return not progress.iscanceled()
+
+    try:
+        failed, report = selftest.run(on_step)
+    finally:
+        progress.close()
+    ku.log("test, %d failed:\n%s" % (failed, report))
+    xbmcgui.Dialog().textviewer(name, report, usemono=True)
+
+
 def router(paramstring):
     params = dict(urllib.parse.parse_qsl(paramstring))
     action = params.get("action")
+    if action == "test_connection":
+        # A dialog, not a folder or a play; it reads the saved state but
+        # never saves it (so not through the save in the finally below).
+        try:
+            test_connection()
+        except Exception as exc:  # noqa: BLE001
+            ku.log_error("test_connection failed: %r" % (exc,))
+        return
     api = get_api()
     try:
         if action is None:

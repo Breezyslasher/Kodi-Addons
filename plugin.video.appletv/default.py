@@ -9,7 +9,7 @@ import xbmcaddon
 import xbmcgui
 import xbmcplugin
 
-from lib import kodiutils
+from lib import kodiutils, selftest
 from lib.auth import AppleAuth, STATUS_OK, STATUS_NEEDS_2FA
 from lib.api import (AppleTVApi, APPLE_TV_PLUS_CHANNEL, F1_CHANNEL,
                      MLB_ROOM, PLAYBACK_REPORT_CACHE, PREROLL_SKIP)
@@ -1373,6 +1373,27 @@ def ensure_widevine():
         return False
 
 
+def test_connection():
+    """Settings > Test connection: checks that Apple TV answers here and
+    shows a report without private data (lib/selftest.py)."""
+    name = kodiutils.localize(32120)
+    progress = xbmcgui.DialogProgress()
+    progress.create(name)
+    steps = []
+
+    def on_step(step):
+        steps.append(step)
+        progress.update(min(95, len(steps) * 9), step)
+        return not progress.iscanceled()
+
+    try:
+        failed, report = selftest.run(on_step)
+    finally:
+        progress.close()
+    kodiutils.log("test, %d failed:\n%s" % (failed, report))
+    xbmcgui.Dialog().textviewer(name, report, usemono=True)
+
+
 # -- router --------------------------------------------------------------
 
 def router(paramstring):
@@ -1382,7 +1403,10 @@ def router(paramstring):
     auth = AppleAuth()
     api = AppleTVApi(auth)
 
-    if not action:
+    if action == "test_connection":
+        # A settings action: no directory to end (selftest makes its own api)
+        test_connection()
+    elif not action:
         main_menu(auth, api)
     elif action == "originals":
         show_shelves(api, api.get_originals_shelves())

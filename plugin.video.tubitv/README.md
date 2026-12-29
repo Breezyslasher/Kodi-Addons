@@ -259,6 +259,13 @@ sign-in.
   changes the fingerprint and lifts the block by itself, so signing back in is
   just a matter of re-entering the password.
 
+## Reporting a problem
+
+Run **Settings → Test connection** and add its report to the bug report. It
+checks the sign-in, the categories, a title and its stream (one request for the
+manifest, nothing is played) and Live TV, and holds no titles, names or
+addresses. Kodi's log has the full errors; read it before sharing it.
+
 ## How signing in works
 
 Tubi retired the old `POST /oz/auth/login/` form post, which is what broke the

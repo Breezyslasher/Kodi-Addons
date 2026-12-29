@@ -3065,6 +3065,29 @@ def delete_all_downloads():
         xbmc.executebuiltin('Container.Refresh')
 
 
+def test_connection():
+    """Settings > Test connection: checks the server and login in settings
+    and shows a report without private data."""
+    import selftest
+    name = ADDON.getLocalizedString(30035)
+    progress = xbmcgui.DialogProgress()
+    progress.create(name)
+    steps = []
+
+    def on_step(step):
+        steps.append(step)
+        progress.update(min(95, len(steps) * 15), step)
+        return not progress.iscanceled()
+
+    try:
+        failed, report = selftest.run(on_step, build_server_url(get_setting('ipaddress'), get_setting('port', '13378')),
+                                      get_setting, load_token_cache(), save_token_cache, TOKEN_CACHE_DURATION)
+    finally:
+        progress.close()
+    xbmc.log(f'[plugin.audio.audiobookshelf] test, {failed} failed:\n{report}', xbmc.LOGINFO)
+    xbmcgui.Dialog().textviewer(name, report, usemono=True)
+
+
 # === ROUTER ===
 
 def router(paramstring):
@@ -3198,6 +3221,8 @@ def router(paramstring):
         delete_all_podcast_episodes(params.get('item_id'))
     elif action == 'delete_all_downloads':
         delete_all_downloads()
+    elif action == 'test_connection':
+        test_connection()
     else:
         list_libraries()
 

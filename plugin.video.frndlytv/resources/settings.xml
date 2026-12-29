@@ -3,6 +3,13 @@
 	<section id="plugin.video.frndlytv">
 		<category id="account" label="30010">
 			<group id="1">
+				<setting id="test_connection" type="action" label="30052" help="30053">
+					<level>0</level>
+					<data>RunPlugin(plugin://plugin.video.frndlytv/?action=test_connection)</data>
+					<control type="button" format="action">
+						<close>true</close>
+					</control>
+				</setting>
 				<setting id="username" type="string" label="30011" help="30012">
 					<level>0</level>
 					<default></default>

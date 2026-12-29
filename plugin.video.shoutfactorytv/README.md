@@ -55,6 +55,13 @@ settings. A paid account works too.
 | IPTV Manager | on | Live channels and guide in Kodi's TV section |
 | Debug logging | off | More detail in the Kodi log |
 
+## Reporting a problem
+Run **Settings → Account → Test connection** and add its report to the bug report. It checks
+the service and search, your sign-in, the home rows, one show's seasons and one stream
+address, the live channels and the guide, without playing anything or changing your lists.
+The report holds no titles, names or e-mail; Kodi's log has the full errors (check it before
+sharing).
+
 ## Known gaps
 
 - **No skip markers:** Shout! TV's catalogue has none to offer.

@@ -152,3 +152,11 @@ msgstr ""
 msgctxt "#30051"
 msgid "When something finishes, play whatever Friendly TV says comes after it. Only for on-demand titles, and only when playback reaches the end -- stopping it yourself stops there."
 msgstr ""
+
+msgctxt "#30052"
+msgid "Test connection"
+msgstr ""
+
+msgctxt "#30053"
+msgid "Checks that the add-on can reach the service with your settings, and shows a report you can add to a bug report. It holds no private data; Kodi's log has the details (check it before sharing)."
+msgstr ""

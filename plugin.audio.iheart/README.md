@@ -105,6 +105,13 @@ Signed-in calls carry `X-IHR-Profile-ID` and `X-IHR-Session-ID`. Streams
 are each station's direct AAC stream (default; its song titles are mixed
 with tracking fields, which the service cleans up) or its HLS stream.
 
+## Reporting a problem
+
+Run Settings → Account → Test connection and add its report to the bug
+report. It checks the session, your city, a station's stream (without
+playing it), the guide and podcasts, and holds no private data: counts and
+codes only. Kodi's log has the full errors; read it before sharing it.
+
 ## Tests
 
 `tools/smoke_test.py` drives the add-on's router against the live API with

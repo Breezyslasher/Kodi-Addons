@@ -365,6 +365,30 @@ def my_list_remove(uid):
         xbmc.executebuiltin('Container.Refresh')
 
 
+@plugin.route('/test_connection')
+def test_connection():
+    """ Settings > Test connection: checks what the add-on needs and shows a
+    report without private data (selftest.py). Not a folder: nothing to end. """
+    import xbmcgui
+    import selftest
+    name = localize(30881)
+    progress = xbmcgui.DialogProgress()
+    progress.create(name)
+    steps = []
+
+    def on_step(step):
+        steps.append(step)
+        progress.update(min(95, len(steps) * 12), step)
+        return not progress.iscanceled()
+
+    try:
+        failed, report = selftest.run(on_step, redbull, addon_profile())
+    finally:
+        progress.close()
+    xbmc.log('[{id}] test, {n} failed:\n{report}'.format(id=selftest.ADDON_ID, n=failed, report=report), xbmc.LOGINFO)
+    xbmcgui.Dialog().textviewer(name, report, usemono=True)
+
+
 @plugin.route('/iptv/play')
 def iptv_play():
     play_uid('linear-borb')

@@ -485,6 +485,29 @@ def need_login(exc=None):
     ku.addon().openSettings()
 
 
+def test_connection(api):
+    """Settings > Test connection: checks what the add-on needs and shows a
+    report without private data (lib/selftest.py)."""
+    from lib import selftest
+    name = ku.localize(32004)
+    progress = xbmcgui.DialogProgress()
+    progress.create(name)
+    steps = []
+
+    def on_step(step):
+        steps.append(step)
+        progress.update(min(95, len(steps) * 10), step)
+        return not progress.iscanceled()
+
+    try:
+        failed, report = selftest.run(on_step, api)
+    finally:
+        progress.close()
+        save_state(api)
+    xbmc.log("[%s] test, %d failed:\n%s" % (ku.ADDON_ID, failed, report), xbmc.LOGINFO)
+    xbmcgui.Dialog().textviewer(name, report, usemono=True)
+
+
 def router(paramstring):
     params = dict(urllib.parse.parse_qsl(paramstring))
     action = params.get("action")
@@ -499,6 +522,9 @@ def router(paramstring):
         return
     finally:
         save_state(api)
+    if action == "test_connection":
+        test_connection(api)
+        return
     if action == "logout":
         api.logout()
         save_state(api)

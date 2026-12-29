@@ -18,6 +18,7 @@ from lib.license_relay import relay_url, LICENSE_FILE
 from lib import iptv
 from lib.channels import CHANNELS, NAMES, logo
 from lib import programme as programme_info
+from lib import selftest
 from lib.api import to_item
 
 HANDLE = int(sys.argv[1])
@@ -1050,6 +1051,31 @@ def _after_account_action(auth):
         xbmc.executebuiltin("Container.Refresh")
 
 
+def test_connection(auth, api):
+    """Settings -> Test connection: checks the addon here, shows a report without private data"""
+    name = L(32180)
+    with_stream = False
+    if auth.signed_in:
+        # Getting a stream address opens a play session on Starz (it can count
+        # as one of the account's streams for a moment): only when chosen.
+        with_stream = xbmcgui.Dialog().yesno(name, L(32182))
+    progress = xbmcgui.DialogProgress()
+    progress.create(name)
+    steps = []
+
+    def on_step(step):
+        steps.append(step)
+        progress.update(min(95, len(steps) * 15), step)
+        return not progress.iscanceled()
+
+    try:
+        failed, report = selftest.run(on_step, auth, api, with_stream)
+    finally:
+        progress.close()
+    kodiutils.log("test, %d failed:\n%s" % (failed, report))
+    xbmcgui.Dialog().textviewer(name, report, usemono=True)
+
+
 def router(paramstring):
     params = dict(parse_qsl(paramstring))
     action = params.get("action")
@@ -1172,6 +1198,9 @@ def router(paramstring):
             do_list_change(api, params.get("content_id"), False)
         elif action == "play":
             do_play(api, params.get("content_id"), auth)
+        elif action == "test_connection":
+            # From Settings (RunPlugin): no listing to end
+            test_connection(auth, api)
         else:
             main_menu(auth)
     except NotReadyError as exc:

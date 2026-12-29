@@ -9,7 +9,7 @@ import xbmc
 import xbmcgui
 import xbmcplugin
 
-from lib import api, auth, kodiutils, parse, playback
+from lib import api, auth, kodiutils, parse, playback, selftest
 
 HANDLE = int(sys.argv[1]) if len(sys.argv) > 1 else -1
 BASE_URL = sys.argv[0] if sys.argv else "plugin://plugin.video.frndlytv/"
@@ -2077,6 +2077,28 @@ def route_play(path, label="", detail=None, media="video",
     xbmcplugin.setResolvedUrl(HANDLE, True, item)
 
 
+def route_test_connection():
+    """Settings -> Test connection: checks the add-on here, shows a report without private data.
+
+    RunPlugin, not a directory: there is no handle to finish."""
+    name = kodiutils.localize(30052)
+    progress = xbmcgui.DialogProgress()
+    progress.create(name)
+    steps = []
+
+    def on_step(step):
+        steps.append(step)
+        progress.update(min(95, len(steps) * 12), step)
+        return not progress.iscanceled()
+
+    try:
+        failed, report = selftest.run(on_step)
+    finally:
+        progress.close()
+    kodiutils.log("test, %d failed:\n%s" % (failed, report))
+    xbmcgui.Dialog().textviewer(name, report, usemono=True)
+
+
 def route_iptv(kind, port):
     if not port:
         kodiutils.log_error("iptv manager called without a port")
@@ -2203,6 +2225,8 @@ def _dispatch():
         route_sessions()
     elif action == "signout":
         route_signout()
+    elif action == "test_connection":
+        route_test_connection()
     elif action in ("iptv_channels", "iptv_epg"):
         # RunPlugin, not a directory: there is no handle to finish and
         # nothing to draw. The answer goes back over IPTV Manager's socket.
