@@ -2,24 +2,38 @@
 
 Checks, with the add-on's own functions and the sign-in already saved, that
 Apple Music answers here: the sign-in, the web token, the catalogue (charts,
-search, a song's details), a song's stream address without playing it, and
-live radio with its guide. Nothing is changed: no play reports, no library or
-rating edits, no renewed sign-in.
+search, a song's details), a song's stream address, and live radio with its
+guide. Signed in, it also reads a page of your library, your playlists,
+Recently Played and a song's lyrics, and plays a song muted for a few
+seconds: the only way to test the Widevine licence, which only a playing
+stream can ask for. The play is marked as a test, so it is not reported to
+Apple (Recently Played, recommendations and Replay stay as they were), and no
+Autoplay is queued. Nothing else is changed: no library or rating edits, no
+renewed sign-in.
 
 The report holds counts, HTTP codes and error type names only -- no titles,
 names, e-mails, tokens or addresses -- so it can go into a bug report. The
 full errors go to Kodi's log.
 """
 
+import json
 import platform
 import re
 import time
+from urllib.parse import urlencode
 
 import xbmc
 import xbmcaddon
+import xbmcgui
 
 from . import kodiutils
 from .api import Api, media_user_token
+from .proxy import TEST_LICENCE
+
+# The Reporter in service.py counts no play while this is set
+TEST_PLAYING = "plugin.audio.applemusic.test.playing"
+LICENCE_WAIT = 45   # seconds: resolving the song and its licence
+PLAY_SECONDS = 2    # of sound, to show the licence decrypts
 
 ADDON_ID = "plugin.audio.applemusic"
 FLAVOR = "28:ctrp256"   # default.FLAVOR, the AAC 256 asset a play uses
@@ -33,6 +47,10 @@ class Canceled(Exception):
 class Problem(Exception):
     """A failure whose short text is the test's own, clean wording: it is
     shown in the report as it is."""
+
+
+class Skipped(Exception):
+    """A step that could not run here (not a failure): its text is shown."""
 
 
 def _code(exc):
@@ -60,6 +78,9 @@ class Report:
             result, text = function()
         except Canceled:
             raise
+        except Skipped as exc:
+            self.lines.append("--  %s: %s" % (name, exc))
+            return None
         except Exception as exc:  # pylint: disable=broad-except
             # The full error goes to the log only: it can hold private data
             xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, exc), xbmc.LOGWARNING)
@@ -100,12 +121,21 @@ def run(on_step):
         if token:
             songs = report.step("Charts", lambda: check_charts(api))
             report.step("Search", lambda: check_search(api))
+            if signed_in:
+                report.step("Your library", lambda: check_library(api))
+                report.step("Your playlists", lambda: check_playlists(api))
+                report.step("Recently Played", lambda: check_recent(api))
             if songs:
+                if signed_in:
+                    report.step("Lyrics", lambda: check_lyrics(api, songs))
                 song = report.step("Details of a song", lambda: check_song(api, songs[0]))
                 if song:
+                    full = None
                     if signed_in:
-                        report.step("Stream address (full track)", lambda: check_full_track(api, song))
+                        full = report.step("Stream address (full track)", lambda: check_full_track(api, song))
                     report.step("Stream address (preview)", lambda: check_preview(api, song))
+                    if full:
+                        report.step("Playback and licence", lambda: check_playback(song))
             stations = report.step("Live radio", lambda: check_radio(api))
             if stations:
                 report.step("Radio guide", lambda: check_guide(api, stations))
@@ -243,3 +273,93 @@ def check_live(api, stations):
     head, _kind = _get_status(api, master, "stream")
     return True, ("HLS manifest, 200" if head.startswith(b"#EXTM3U") else "stream, 200")
 
+
+def check_library(api):
+    data = api.get("/v1/me/library/songs", {"limit": 25}, user=True)
+    return True, "%d songs on the first page" % len(data.get("data") or [])
+
+
+def check_playlists(api):
+    data = api.get("/v1/me/library/playlists", {"limit": 25}, user=True)
+    return True, "%d playlists on the first page" % len(data.get("data") or [])
+
+
+def check_recent(api):
+    data = api.get("/v1/me/recent/played", {"limit": 10}, user=True)
+    return True, "%d items" % len(data.get("data") or [])
+
+
+def check_lyrics(api, songs):
+    """The lyrics of the first chart song that has some (lyrics_ttml reads a
+    refusal as "no lyrics", so the request is checked here)."""
+    for song in songs[:5]:
+        try:
+            data = api.get(api.cat("/songs/%s/lyrics" % song["id"]), user=True)
+        except Exception as exc:  # pylint: disable=broad-except
+            if "HTTP 404" in str(exc):
+                continue        # this song has none
+            raise
+        attrs = ((data.get("data") or [{}])[0] or {}).get("attributes") or {}
+        if attrs.get("ttml") or attrs.get("ttmlLocalizations"):
+            return True, "lyrics arrive"
+    raise Skipped("none of the first chart songs has lyrics")
+
+
+def _read_licence():
+    try:
+        return json.loads(xbmcgui.Window(10000).getProperty(TEST_LICENCE) or "null")
+    except ValueError:
+        return None
+
+
+def _wait(monitor, seconds, done):
+    """Polls done() every half second; returns its first true value, or None."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        value = done()
+        if value:
+            return value
+        if monitor.waitForAbort(0.5):
+            raise Canceled
+    return None
+
+
+def check_playback(song):
+    """Plays the song's full track muted for a few seconds: its licence (only
+    a playing stream's Widevine module can ask for one), then the sound moving
+    on. Not reported to Apple and no Autoplay; skipped when Kodi is playing."""
+    player = xbmc.Player()
+    if player.isPlaying():
+        raise Skipped("Kodi is playing something, not interrupted")
+    home = xbmcgui.Window(10000)
+    home.clearProperty(TEST_LICENCE)
+    home.setProperty(TEST_PLAYING, "1")
+    monitor = xbmc.Monitor()
+    muted = xbmc.getCondVisibility("Player.Muted")
+    if not muted:
+        xbmc.executebuiltin("Mute")
+    started = time.time()
+    address = "plugin://%s/?%s" % (ADDON_ID, urlencode(
+        {"action": "play", "id": song["id"], "cid": song["id"], "lib": 0, "selftest": 1}))
+    try:
+        player.play(address)
+        licence = _wait(monitor, LICENCE_WAIT,
+                        lambda: (_read_licence() or {}).get("t", 0) >= started and _read_licence())
+        if not licence:
+            raise Problem("no licence asked within %d s (did the full track start?)" % LICENCE_WAIT)
+        if not licence.get("ok"):
+            raise Problem("licence refused: %s" % licence.get("detail"))
+        first = _wait(monitor, 10, lambda: player.isPlaying() and player.getTime() + 0.001)
+        if not first:
+            raise Problem("licence OK, but nothing played")
+        if not _wait(monitor, 10 + PLAY_SECONDS,
+                     lambda: player.isPlaying() and player.getTime() >= first - 0.001 + PLAY_SECONDS):
+            raise Problem("licence OK, but the sound did not move on")
+    finally:
+        if player.isPlaying():
+            player.stop()
+        _wait(monitor, 5, lambda: not player.isPlaying())
+        home.clearProperty(TEST_PLAYING)
+        if not muted:
+            xbmc.executebuiltin("Mute")
+    return True, "licence OK, played %d s" % PLAY_SECONDS

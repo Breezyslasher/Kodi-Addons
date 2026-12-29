@@ -1275,13 +1275,16 @@ def preview_item(api, catalog_id, preview):
     return xbmcgui.ListItem(path=preview)
 
 
-def resolve_song(api, item_id, catalog_id, lib, preview):
-    """The ListItem to play a song: the full track, else the preview."""
+def resolve_song(api, item_id, catalog_id, lib, preview, fallback=True):
+    """The ListItem to play a song: the full track, else the preview
+    (fallback=False: the full track only)."""
     if media_user_token() and kodiutils.get_setting_bool("full_tracks", True):
         try:
             return full_track(api, item_id, catalog_id, lib)
         except Exception as exc:
             kodiutils.log_error("Full track failed: %s" % exc)
+            if not fallback:
+                return None
             if not kodiutils.get_setting_bool("preview_fallback", True):
                 kodiutils.notify("Full track failed: %s" % exc)
                 return None
@@ -1639,11 +1642,18 @@ def defer_from_music_player(p):
 def play(api, p):
     if defer_from_music_player(p):
         return
-    li = resolve_song(api, p.get("id", ""), p.get("cid", ""), p.get("lib") == "1", p.get("preview"))
+    # selftest: Test connection's few-second play of the full track. No
+    # preview in its place (that would hide a failed licence), no lyrics and
+    # no Autoplay queued; the service counts no play while it runs.
+    selftest = p.get("selftest") == "1"
+    li = resolve_song(api, p.get("id", ""), p.get("cid", ""), p.get("lib") == "1", p.get("preview"),
+                      fallback=not selftest)
     if li is None:
         kodiutils.notify("Could not play this song")
         return xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
     attach_song_info(api, li, p.get("id", ""), p.get("cid", ""))
+    if selftest:
+        return xbmcplugin.setResolvedUrl(HANDLE, True, li)
     attach_lyrics(api, li, p.get("cid", ""))
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
     queue_autoplay(api, p.get("cid", ""))
