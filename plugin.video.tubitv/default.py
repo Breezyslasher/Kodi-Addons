@@ -9,7 +9,7 @@ import xbmc
 import xbmcaddon
 import xbmcgui
 
-from resources.lib import iptv
+from resources.lib import iptv, selftest
 from resources.lib.scraper import myAddon
 from resources.lib.tubi_api import TubiApi
 from resources.lib.tubi_auth import TubiAuth, TubiAuthError
@@ -20,6 +20,31 @@ LIVE_PATH = ''.join(['plugin://', ADDON_ID, '/?mode=LV&url=%s'])
 LANGUAGES = ['en-US', 'es-MX', 'fr-CA']
 
 __settings__ = xbmcaddon.Addon(ADDON_ID)
+
+
+def test_connection():
+    """Settings -> Test connection: checks the addon here, shows a report without private data"""
+    name = __settings__.getLocalizedString(30057)
+    progress = xbmcgui.DialogProgress()
+    progress.create(name)
+    steps = []
+
+    def on_step(step):
+        steps.append(step)
+        progress.update(min(95, len(steps) * 10), step)
+        return not progress.iscanceled()
+
+    # The test signs in by itself, so it gets the headers without the sign-in
+    headers = dict(ma.defaultHeaders)
+    headers.pop('Authorization', None)
+    headers.pop('Cookie', None)
+    try:
+        failed, report = selftest.run(on_step, __settings__, headers)
+    finally:
+        progress.close()
+    xbmc.log('[%s] test, %d failed:\n%s' % (ADDON_ID, failed, report), xbmc.LOGINFO)
+    xbmcgui.Dialog().textviewer(name, report, usemono=True)
+
 
 # Start of Module
 addonName = re.search(r'plugin\://plugin\.video\.(.+?)/', str(sys.argv[0])).group(1)
@@ -55,5 +80,8 @@ if len(sys.argv) > 2 and sys.argv[2].startswith('?'):
 # socket it names, not a Kodi directory listing.
 query = urllib.parse.parse_qs(sys.argv[2][1:]) if len(sys.argv) > 2 else {}
 port = (query.get('port') or [None])[0]
-if not iptv.handle(sys.argv[0], port, ma.api, LIVE_PATH, log=ma.log):
+if query.get('mode') == ['DF'] and query.get('url') == ['test']:
+    # From the settings: a script run, nothing to list or resolve
+    test_connection()
+elif not iptv.handle(sys.argv[0], port, ma.api, LIVE_PATH, log=ma.log):
     ma.processAddonEvent()
