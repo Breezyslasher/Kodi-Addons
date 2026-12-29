@@ -135,6 +135,9 @@ def manifestProperties():
 
 class myAddon(t1mAddon):
 
+    # Set by default.py for Test connection's play (selftest=1 in the url)
+    selftest = False
+
     def __init__(self, aname):
         t1mAddon.__init__(self, aname)
         # t1mlib expects resources/icon.png and mis-joins the fanart path,
@@ -803,9 +806,14 @@ class myAddon(t1mAddon):
 
         A film reports as itself. An episode reports as itself too, with its
         series named as the parent.
+
+        Test connection's play leaves nothing either: it is not watching, so
+        nothing goes into Continue Watching and no buttons come up.
         """
         window = xbmcgui.Window(10000)
         window.clearProperty(PLAYING)
+        if self.selftest:
+            return
         parts = uqp(url).split('|')
         if parts[0] == 'trailer':
             return

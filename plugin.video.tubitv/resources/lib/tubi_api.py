@@ -96,7 +96,25 @@ CLEAR_TYPES = (CLEAR, LIVE)
 
 
 class TubiApiError(Exception):
-    """Raised when a Tubi API call cannot be completed."""
+    """Raised when a Tubi API call cannot be completed.
+
+    The message is the underlying error's text and carries the request url,
+    device id included, so it is for the log only. ``status`` is the HTTP
+    status Tubi answered with (None when it was never reached, or answered
+    with something that was not JSON) and ``cause`` the underlying error's
+    type: both are safe to show, which is what Test connection reports.
+    """
+
+    def __init__(self, message, status=None, cause=None):
+        super(TubiApiError, self).__init__(message)
+        self.status = status
+        self.cause = cause
+
+    @classmethod
+    def wrapping(cls, err):
+        response = getattr(err, 'response', None)
+        return cls(str(err), status=getattr(response, 'status_code', None),
+                   cause=type(err).__name__)
 
 
 class TubiApi(object):
@@ -117,7 +135,7 @@ class TubiApi(object):
             response.raise_for_status()
             return response.json()
         except Exception as err:
-            raise TubiApiError(str(err))
+            raise TubiApiError.wrapping(err)
 
     def post(self, url, payload):
         try:
@@ -125,7 +143,7 @@ class TubiApi(object):
             response.raise_for_status()
             return response.json() if response.content else True
         except Exception as err:
-            raise TubiApiError(str(err))
+            raise TubiApiError.wrapping(err)
 
     def patch(self, url, payload):
         try:
@@ -133,7 +151,7 @@ class TubiApi(object):
             response.raise_for_status()
             return True
         except Exception as err:
-            raise TubiApiError(str(err))
+            raise TubiApiError.wrapping(err)
 
     def delete(self, url, params):
         try:
@@ -141,7 +159,7 @@ class TubiApi(object):
             response.raise_for_status()
             return True
         except Exception as err:
-            raise TubiApiError(str(err))
+            raise TubiApiError.wrapping(err)
 
     @staticmethod
     def inOrder(data, contents=None):

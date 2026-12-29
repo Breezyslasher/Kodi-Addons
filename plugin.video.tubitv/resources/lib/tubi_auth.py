@@ -51,12 +51,17 @@ class TubiAuthError(Exception):
 
     ``fresh`` is False when the error is replayed from the failure cache
     rather than raised by an actual sign-in attempt, so the caller can keep
-    quiet instead of nagging on every single directory listing.
+    quiet instead of nagging on every single directory listing. ``reached``
+    is False when Tubi could not be reached at all, and ``status`` is the
+    HTTP status it refused with: unlike the message, both are safe to show,
+    which is what Test connection reports.
     """
 
-    def __init__(self, message, fresh=True):
+    def __init__(self, message, fresh=True, status=None, reached=True):
         super(TubiAuthError, self).__init__(message)
         self.fresh = fresh
+        self.status = status
+        self.reached = reached
 
 
 class TubiAuth(object):
@@ -242,7 +247,7 @@ class TubiAuth(object):
             # default.py's import and kills the addon outright, which is what
             # an offline or firewalled Kodi used to do on every single
             # invocation. tubi_api wraps all four of its verbs the same way.
-            raise TubiAuthError('could not reach Tubi : %s' % err)
+            raise TubiAuthError('could not reach Tubi : %s' % err, reached=False)
 
     @staticmethod
     def _errorMessage(response, fallback):
@@ -269,7 +274,8 @@ class TubiAuth(object):
         response = self._post(''.join([ACCOUNT_API, '/device/anonymous/signing_key']),
                               json.dumps(payload, separators=(',', ':')))
         if response.status_code != 200:
-            raise TubiAuthError(self._errorMessage(response, 'signing key request failed (%s)' % response.status_code))
+            raise TubiAuthError(self._errorMessage(response, 'signing key request failed (%s)' % response.status_code),
+                                status=response.status_code)
         signingKey = response.json()
 
         # The key order below is part of the signature - it has to match the
@@ -281,7 +287,8 @@ class TubiAuth(object):
         body, params = self._sign(payload, '/device/anonymous/token', signingKey['key'])
         response = self._post(''.join([ACCOUNT_API, '/device/anonymous/token']), body, params=params)
         if response.status_code != 200:
-            raise TubiAuthError(self._errorMessage(response, 'device token request failed (%s)' % response.status_code))
+            raise TubiAuthError(self._errorMessage(response, 'device token request failed (%s)' % response.status_code),
+                                status=response.status_code)
 
         token = response.json()
         self.cache['anonymous'] = {'access_token': token['access_token'],
@@ -301,7 +308,8 @@ class TubiAuth(object):
         response = self._post(''.join([ACCOUNT_API, '/api/v2/user/login']),
                               json.dumps(payload, separators=(',', ':')), headers=headers)
         if response.status_code != 200:
-            raise TubiAuthError(self._errorMessage(response, 'login failed (%s)' % response.status_code))
+            raise TubiAuthError(self._errorMessage(response, 'login failed (%s)' % response.status_code),
+                                status=response.status_code)
         return response.json()
 
     def _webSession(self, user):
@@ -324,7 +332,8 @@ class TubiAuth(object):
         response = self._post(''.join([WEB_API, '/oz/user']),
                               json.dumps(payload, separators=(',', ':')), headers=headers)
         if response.status_code not in (200, 201, 204):
-            raise TubiAuthError(self._errorMessage(response, 'session handover failed (%s)' % response.status_code))
+            raise TubiAuthError(self._errorMessage(response, 'session handover failed (%s)' % response.status_code),
+                                status=response.status_code)
         return response.cookies.get('connect.sid')
 
     def signIn(self, username, password):
@@ -404,16 +413,37 @@ class TubiAuth(object):
         except Exception as err:
             raise TubiAuthError(str(err))
 
+    def retryNow(self):
+        """Forget a recent sign-in failure, so the next session() really tries.
+
+        A failure is remembered for RETRY_AFTER_FAILURE so that browsing does
+        not hammer the login, and replayed meanwhile without asking Tubi. Test
+        connection has to report on now - a network that has come back, or a
+        password just corrected - not on a replay, so it calls this first.
+        """
+        if self.cache.pop('failure', None) is not None:
+            self._writeCache()
+
+    @property
+    def accountToken(self):
+        """The signed in user's token while it is live, otherwise None.
+
+        Narrower than signedIn, which is true of any cached session: one past
+        its expiry that failed to renew is still cached, while bearer() has
+        already fallen back to the device token.
+        """
+        session = self.cache.get('user') or {}
+        if session.get('access_token') and session.get('expires_at', 0) > time.time() + EXPIRY_MARGIN:
+            return session['access_token']
+        return None
+
     def bearer(self):
         """The token the content API authenticates with.
 
         The signed in user token when there is a live one, otherwise the
         anonymous device token - Tubi serves its free catalogue to either.
         """
-        session = self.cache.get('user') or {}
-        if session.get('access_token') and session.get('expires_at', 0) > time.time() + EXPIRY_MARGIN:
-            return session['access_token']
-        return self.anonymousToken()
+        return self.accountToken or self.anonymousToken()
 
     @property
     def signedIn(self):
