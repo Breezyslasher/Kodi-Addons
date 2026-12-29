@@ -29,6 +29,10 @@ msgctxt "#32004"
 msgid "Checks that the add-on can reach the service with your settings, and shows a report you can add to a bug report. It holds no private data; Kodi's log has the details (check it before sharing)."
 msgstr ""
 
+msgctxt "#32005"
+msgid "Also play a free episode for a few seconds, muted, to check that it plays on this device? Nothing is saved."
+msgstr ""
+
 msgctxt "#32100"
 msgid "Shows"
 msgstr ""

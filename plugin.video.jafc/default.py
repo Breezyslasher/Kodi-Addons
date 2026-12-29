@@ -173,6 +173,9 @@ def search_prompt():
 # -- playback ---------------------------------------------------------------
 
 def play(api, fid, lang=None):
+    # Nothing here is reported or saved (the archive has no account or watch
+    # history, and there is no service), so Test connection's play
+    # (lib/selftest.py, PLAY_PROPERTY) needs no gate.
     want_english = english() if lang not in ("en", "jp") else lang == "en"
     url, is_english = api.stream(fid, english=want_english)
     if lang and (lang == "en") != is_english:
@@ -191,6 +194,8 @@ def test_connection():
     """Settings > Test connection: checks what the add-on needs and shows a
     report without private data."""
     name = ku.localize(32003)
+    # Cancelling the question is a No as well (yesno returns False)
+    with_playback = xbmcgui.Dialog().yesno(name, ku.localize(32005))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
     steps = []
@@ -201,7 +206,7 @@ def test_connection():
         return not progress.iscanceled()
 
     try:
-        failed, report = selftest.run(on_step)
+        failed, report = selftest.run(on_step, with_playback, progress.iscanceled)
     finally:
         progress.close()
     ku.log("test, %d failed:\n%s" % (failed, report))

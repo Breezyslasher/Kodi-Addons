@@ -35,7 +35,20 @@ def get_tve(api):
 
 
 def save_state(api):
+    if selftest_playing():
+        return      # the test's play: it saves nothing (see selftest_playing)
     ku.write_json(STATE_FILE, api.state)
+
+
+def selftest_playing():
+    """True while Settings > Test connection plays an episode (lib/selftest.py
+    sets the Home-window property around its play). The play route then
+    passes no provider token (the test plays a FREE episode only: a locked
+    one is refused, not unlocked), shows no dialog, never signs out, and
+    saves no state. There is no service and nothing is reported to Adult
+    Swim, so nothing else needs gating; a few seconds leave no Kodi resume
+    point or watched mark."""
+    return bool(xbmcgui.Window(10000).getProperty(selftest.PLAY_PROPERTY))
 
 
 # A listing refresh asked for by this call, done once its state is saved: a
@@ -245,6 +258,8 @@ def test_connection():
     """Settings > Test connection: checks what the add-on needs and shows a
     report without private data."""
     name = ku.localize(32003)
+    # Cancelling the question is a No as well (yesno returns False)
+    with_playback = xbmcgui.Dialog().yesno(name, ku.localize(32005))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
     steps = []
@@ -255,7 +270,7 @@ def test_connection():
         return not progress.iscanceled()
 
     try:
-        failed, report = selftest.run(on_step)
+        failed, report = selftest.run(on_step, with_playback, progress.iscanceled)
     finally:
         progress.close()
     ku.log("test, %d failed:\n%s" % (failed, report))
@@ -285,13 +300,21 @@ def router(paramstring):
             live(api)
         elif action == "play":
             tve = get_tve(api)
+            test = selftest_playing()
             try:
-                url, _media, headers = api.stream(params["id"], tve.token_params if tve.signed_in() else None)
+                url, _media, headers = api.stream(
+                    params["id"], tve.token_params if tve.signed_in() and not test else None)
             except NotAuthorized:
-                ku.ok_dialog(ku.localize(32130) % (tve.state.get("mvpd_name") or ""))
+                if not test:
+                    ku.ok_dialog(ku.localize(32130) % (tve.state.get("mvpd_name") or ""))
                 xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
                 return
             except (AuthRequired, NotSignedIn):
+                if test:
+                    # The test's play of a locked episode: refused, nothing
+                    # asked, nobody signed out
+                    xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
+                    return
                 if tve.signed_in():
                     # The provider's token was refused: the sign-in is gone
                     # on their side, so drop it here too, or every play
