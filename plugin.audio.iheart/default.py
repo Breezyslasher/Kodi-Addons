@@ -14,6 +14,7 @@ import xbmcplugin
 from lib import iptv
 from lib import kodiutils as ku
 from lib import live
+from lib import selftest
 from lib.api import ApiError, BadLogin, IHeart, image, logo, stream_url
 
 # Run as a script (RunScript(plugin.audio.iheart)): Lyrics View hands this
@@ -454,11 +455,41 @@ def set_city(market, name):
     xbmc.executebuiltin("Container.Refresh")   # "Live radio near you" shows the new city
 
 
+# -- test of the connection -------------------------------------------------
+
+def test_connection():
+    """Settings > Test connection: checks what the add-on needs and shows a
+    report without private data."""
+    name = ku.localize(32027)
+    progress = xbmcgui.DialogProgress()
+    progress.create(name)
+    steps = []
+
+    def on_step(step):
+        steps.append(step)
+        progress.update(min(95, len(steps) * 8), step)
+        return not progress.iscanceled()
+
+    try:
+        failed, report = selftest.run(on_step)
+    finally:
+        progress.close()
+    ku.log("test, %d failed:\n%s" % (failed, report))
+    xbmcgui.Dialog().textviewer(name, report, usemono=True)
+
+
 # -- router -------------------------------------------------------------------
 
 def router(paramstring):
     params = dict(urllib.parse.parse_qsl(paramstring.lstrip("?")))
     action = params.get("action")
+    if action == "test_connection":
+        # A dialog, not a folder; it reads the saved session but never saves it.
+        try:
+            test_connection()
+        except Exception as exc:  # noqa: BLE001
+            ku.log_error("test_connection failed: %r" % (exc,))
+        return
     api = get_api()
     # IPTV Manager calls /iptv/channels and /iptv/epg with ?port=N and wants
     # the answer on that socket, not a directory listing.
@@ -531,7 +562,7 @@ def router(paramstring):
 
 
 NOT_FOLDERS = ("play", "episode", "search_prompt", "follow", "unfollow", "follow_podcast", "unfollow_podcast",
-               "sign_in", "logout", "choose_city", "set_city")
+               "sign_in", "logout", "choose_city", "set_city", "test_connection")
 
 
 def fail(action):
