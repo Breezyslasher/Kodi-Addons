@@ -147,7 +147,7 @@ def widevine_note():
     return 'Widevine: needed for encrypted titles only, %s' % ('CDM found' if found else 'no CDM found')
 
 
-def run(on_step, addon, headers):
+def run(on_step, addon, headers, with_playback=False):
     """Returns (number of failures, text). on_step(name) shows the progress, it returns False to stop
 
     headers are the addon's base request headers, without any sign-in in them.
@@ -189,8 +189,11 @@ def run(on_step, addon, headers):
                     report.skip('Rating', 'no title to ask about')
             if content:
                 report.step('Stream address', lambda: check_stream(content, allowHdcp))
-                report.step('Playback and licence',
-                            lambda: check_playback(api, items, content, allowHdcp))
+                if with_playback:
+                    report.step('Playback and licence',
+                                lambda: check_playback(api, items, content, allowHdcp))
+                else:
+                    report.skip('Playback and licence', 'not tested (not chosen)')
             channels = report.step('Live TV channels', lambda: check_channels(api))
             if channels:
                 report.step('Live stream address', lambda: check_live_stream(channels))

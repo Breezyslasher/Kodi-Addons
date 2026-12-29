@@ -248,8 +248,8 @@ def scenario(signedIn, user=None, failure=None):
                   playing=False, time=0.0, watchers=[])
 
 
-def run():
-    failed, text = selftest.run(lambda step: True, Addon(), {'Accept-Language': 'en-US'})
+def run(with_playback=True):
+    failed, text = selftest.run(lambda step: True, Addon(), {'Accept-Language': 'en-US'}, with_playback)
     lines = [re.sub(r'\[/?COLOR[^\]]*\]', '', line) for line in text.split('\n')]
     return failed, lines, text
 
@@ -392,6 +392,13 @@ check('no encrypted title in the category: the clear one, and it says so',
       line(lines, 'Playback and licence'),
       'OK  Playback and licence: played 3 s, not encrypted: licence not tested')
 check('that one played', PLAYER['played'][0][0], 'plugin://plugin.video.tubitv/?mode=GV&url=1&selftest=1')
+
+print('\nplayback not chosen (the question before the test)')
+scenario(False)
+failed, lines, text = run(with_playback=False)
+check('nothing is played', PLAYER['played'], [])
+check('the report says it was not chosen', line(lines, 'Playback and licence'),
+      'SKIP  Playback and licence: not tested (not chosen)')
 
 print('\nthe test play leaves nothing for the service')
 from resources.lib import scraper                                 # noqa: E402

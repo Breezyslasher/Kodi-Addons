@@ -96,7 +96,7 @@ def version_of(addon_id):
         return "not installed"
 
 
-def run(on_step):
+def run(on_step, with_playback=False):
     """Returns (number of failures, text). on_step(name) shows the progress, it returns False to stop"""
     report = Report(on_step)
     report.note("Apple TV %s" % version_of(ADDON_ID))
@@ -130,7 +130,11 @@ def run(on_step):
                     stream = report.step("Stream address", lambda: check_stream(api, titles))
                     if stream:
                         report.step("Subtitles", lambda: check_subtitles(api, stream))
-                        report.step("Playback and licence", lambda: check_playback(stream))
+                        if with_playback:
+                            report.step("Playback and licence", lambda: check_playback(stream))
+                        else:
+                            # A play takes one of the account's streams: asked first
+                            report.note("--  Playback and licence: not tested (not chosen)")
                 else:
                     report.note("--  Stream address, subtitles, playback and licence: "
                                 "need a sign-in with Apple TV+, not tested")
