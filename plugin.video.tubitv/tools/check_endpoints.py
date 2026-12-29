@@ -19,8 +19,9 @@ title leaves the catalogue.
     python3 plugin.video.tubitv/tools/check_endpoints.py
 
 Then runs the offline tests with Kodi stubbed (no network):
-tools/test_skipbuttons.py, the service's skip buttons, and
-tools/test_audit_fixes.py, the six fixes from the 2026-11-22 audit.
+tools/test_skipbuttons.py, the service's skip buttons,
+tools/test_audit_fixes.py, the six fixes from the 2026-11-22 audit, and
+tools/test_selftest.py, Settings -> Test connection signed in and out.
 
 Exits non-zero if any check fails. Needs `requests`, which the addon needs
 too; nothing else outside the standard library.
@@ -333,9 +334,10 @@ def main():
 
     # The offline tests (Kodi and the network stubbed), so a change to the
     # service, the sign-in, search or script.module.skipbuttons fails the
-    # same check: the skip buttons, then the 2026-11-22 audit's six fixes.
+    # same check: the skip buttons, the 2026-11-22 audit's six fixes, and
+    # Settings -> Test connection, signed in and out.
     failed = 0
-    for test in ('test_skipbuttons.py', 'test_audit_fixes.py'):
+    for test in ('test_skipbuttons.py', 'test_audit_fixes.py', 'test_selftest.py'):
         print('\n===== offline: tools/%s' % test, flush=True)
         code = subprocess.call([sys.executable, '-I', '-u', os.path.join(ADDON, 'tools', test)])
         print('===== offline: %s' % ('passed' if code == 0 else 'FAILED (exit %d)' % code), flush=True)

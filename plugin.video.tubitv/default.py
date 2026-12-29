@@ -80,6 +80,9 @@ if len(sys.argv) > 2 and sys.argv[2].startswith('?'):
 # socket it names, not a Kodi directory listing.
 query = urllib.parse.parse_qs(sys.argv[2][1:]) if len(sys.argv) > 2 else {}
 port = (query.get('port') or [None])[0]
+# Test connection plays through the ordinary resolve, marked so that the play
+# leaves nothing for the service (see scraper.rememberPlaying)
+ma.selftest = query.get('selftest') == ['1']
 if query.get('mode') == ['DF'] and query.get('url') == ['test']:
     # From the settings: a script run, nothing to list or resolve
     test_connection()
