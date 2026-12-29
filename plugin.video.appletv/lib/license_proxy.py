@@ -249,6 +249,23 @@ _LAST_MASTER = None
 # limit. Filled and drained in the service process.
 _ACTIVE_LEASES = []
 
+# Test connection plays a title for a few seconds and reads how its licence
+# and the release of its stream slot went: the proxy runs in the service, so
+# the result is handed over in a home-window property, as JSON
+# {"ok": bool, "detail": short text, "t": time}. Only codes and counts, never
+# Apple's own text.
+TEST_LICENCE = "plugin.video.appletv.test.licence"
+TEST_RELEASE = "plugin.video.appletv.test.release"
+
+
+def note_for_test(name, ok, detail):
+    try:
+        import xbmcgui
+        xbmcgui.Window(10000).setProperty(name, json.dumps(
+            {"ok": bool(ok), "detail": detail, "t": time.time()}))
+    except Exception:
+        pass
+
 # Apple refuses a content key with status -1004. For a stream we are entitled to
 # and have already capped to the HD band (the SD band's own -1004 is handled by
 # not requesting it), the remaining cause is the account's concurrent-stream
@@ -304,6 +321,7 @@ def release_leases(timeout=15):
     timeout is used on shutdown so it cannot hold Kodi's quit up for long.
     """
     leases, _ACTIVE_LEASES[:] = list(_ACTIVE_LEASES), []
+    results = []
     for lease in leases:
         try:
             key = dict(lease["key"])
@@ -315,8 +333,14 @@ def release_leases(timeout=15):
             kodiutils.log("Lease released (%s) -> HTTP %s"
                           % (key.get("service-id") or key.get("svcId") or "vod",
                              resp.status_code))
+            results.append("HTTP %s" % resp.status_code)
         except Exception as exc:
             kodiutils.log_error("Lease release failed: %s" % exc)
+            results.append(type(exc).__name__)
+    if results:
+        # One note for the play's slots (video and audio have one each)
+        note_for_test(TEST_RELEASE, all(r == "HTTP 200" for r in results),
+                      ", ".join(results))
 
 
 def variant_unwanted(tag, max_h, sdr_only, avc_only, allowed_hdcp=None):
@@ -881,6 +905,7 @@ class _Handler(BaseHTTPRequestHandler):
         # override, which supplies its own stream, is exempt.
         if (not bearer or not mut) and not ctx.get("override"):
             kodiutils.log_error("License proxy missing bearer/media-user-token")
+            note_for_test(TEST_LICENCE, False, "no sign-in to send")
             return None
 
         # Apple needs the data: URI of the exact key this challenge is for
@@ -1028,10 +1053,17 @@ class _Handler(BaseHTTPRequestHandler):
             # request, sent back later with lease-action "stop".
             _ACTIVE_LEASES.append({"key": dict(key), "url": url,
                                    "headers": dict(headers)})
+            note_for_test(TEST_LICENCE, True,
+                          "%d key(s)" % len(_license_key_ids(licence)))
             return licence
 
         kodiutils.log_error("fpsRequest failed after %d attempt(s): %s"
                             % (len(candidates), last_error))
+        # "status -1004" from Apple's answer, else "HTTP 403" and the like:
+        # the first two words of the error, never Apple's message.
+        note_for_test(TEST_LICENCE, False,
+                      "status %s" % last_status if last_status is not None
+                      else " ".join((last_error or "no answer").split()[:2]))
         if last_status == STREAM_LIMIT_STATUS:
             _warn_stream_limit()
         elif last_status == ITUNES_KEYBAG_STATUS and ctx.get("itunes"):

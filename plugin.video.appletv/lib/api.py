@@ -1318,7 +1318,9 @@ class AppleTVApi(object):
             return None
 
     def get_playback(self, content_id, item_type="Movie", external_id=None,
-                     start_over=False, seek_plays=None, seek_seconds=None):
+                     start_over=False, seek_plays=None, seek_seconds=None,
+                     subtitles=True):
+        # subtitles=False skips the subtitle files (Test connection's play).
         """Resolve a title to an ISA-playable dict, or None.
 
         start_over asks a live event's manifest for the broadcast from its
@@ -1355,7 +1357,8 @@ class AppleTVApi(object):
         # stream, so an Apple TV+ account token is not what authorises it.
         return self._build_playback(
             assets, require_user_token=not assets.get("override"),
-            seek_plays=seek_plays, seek_seconds=seek_seconds)
+            seek_plays=seek_plays, seek_seconds=seek_seconds,
+            subtitles=subtitles)
 
     def _write_seek_context(self, manifest_url, headers, seek_plays,
                             seek_seconds=None):
@@ -1573,7 +1576,6 @@ class AppleTVApi(object):
         # and the service reselects a track that was picked before it was
         # filled. The "all subtitles" setting off keeps to these languages.
         now = [t for t in tracks if t[0][0] in preferred]
-        later = [t for t in tracks if t[0][0] not in preferred]
         import concurrent.futures
         import threading
         stop = threading.Event()
@@ -1799,7 +1801,7 @@ class AppleTVApi(object):
         return "\n".join(out) + "\n"
 
     def _build_playback(self, assets, require_user_token=True, seek_plays=None,
-                        seek_seconds=None):
+                        seek_seconds=None, subtitles=True):
         """Turn resolved stream assets into the dict default.py plays.
 
         Shared by features and trailers: both arrive as the same asset shape
@@ -1845,8 +1847,8 @@ class AppleTVApi(object):
         # A live event's captions are CEA-608 inside the video, with no file to
         # fetch; an on-demand title's are WebVTT that ISA lists but will not
         # render, so fetch those as external files Kodi can show itself.
-        subtitles = []
-        if (not live and not override
+        fetch_subs, subtitles = subtitles, []
+        if (fetch_subs and not live and not override
                 and kodiutils.get_setting_bool("external_subs", True)):
             # All of Apple's languages by default; a lighter option fetches only
             # Kodi's language and English.
@@ -2915,16 +2917,7 @@ class AppleTVApi(object):
         # the whole catalogue.
         path = ("/v1/me/purchases/tv-episodes" if kind == "episodes"
                 else "/v1/me/purchases")
-        headers = {
-            "Authorization": "Bearer " + bearer,
-            "media-user-token": mut,
-            "Origin": WEB_HOME,
-            "Referer": WEB_HOME + "/",
-            "Content-Type": "application/json",
-            "Accept": "*/*",
-            "User-Agent": self.session.headers.get("User-Agent", ""),
-            "X-Apple-Store-Front": "%s-1,42" % self._storefront(),
-        }
+        headers = self._purchase_headers(bearer, mut)
         # Params exactly as the app's LibraryPage builds them (types values from
         # app.js: movies / tv-shows). Owned, paged in 100s; sharedPurchases
         # pulls a family member's copies when one is asked.
@@ -3190,6 +3183,36 @@ class AppleTVApi(object):
                 out.append({"id": gid, "name": name})
         kodiutils.log("MediaAPI genres: %d genre(s)" % len(out))
         return out
+
+    def _purchase_headers(self, bearer, mut):
+        """The headers the MediaAPI purchases route is called with."""
+        return {
+            "Authorization": "Bearer " + bearer,
+            "media-user-token": mut,
+            "Origin": WEB_HOME,
+            "Referer": WEB_HOME + "/",
+            "Content-Type": "application/json",
+            "Accept": "*/*",
+            "User-Agent": self.session.headers.get("User-Agent", ""),
+            "X-Apple-Store-Front": "%s-1,42" % self._storefront(),
+        }
+
+    def purchases_probe(self):
+        """One page of owned films, for Test connection: the number of rows,
+        or None when Apple refused (media_purchases reads both as empty)."""
+        boot = self._bootstrap()
+        bearer = boot.get("developer_token")
+        mut = self._media_user_token()
+        if not bearer or not mut:
+            return None
+        data = self._media_get(
+            MEDIA_API_HOST, "/v1/me/purchases",
+            {"filter": "owned", "sort": "name", "types": "movies",
+             "limit": 100, "offset": 0},
+            self._purchase_headers(bearer, mut))
+        if data is None:
+            return None
+        return len(self._as_list(data.get("data")))
 
     def _media_get(self, host, path, params, headers):
         """GET a MediaAPI (amp-api) endpoint, returning parsed JSON or None."""

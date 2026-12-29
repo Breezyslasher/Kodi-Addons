@@ -923,7 +923,12 @@ def pick_live_mode(resume_seconds=None):
 
 
 def do_play(api, item_id, item_type, external_id=None, kp_start=None, kp_end=None,
-            resume_pos=None, has_kodi_resume=False):
+            resume_pos=None, has_kodi_resume=False, selftest=False):
+    # selftest: Test connection's few-second play. Nothing is reported to
+    # Apple (no watch history, so Continue Watching and resume points stay as
+    # they were), no subtitles are fetched and no notice is shown; the
+    # pre-roll skip stays, as the licence is only asked once the title itself
+    # starts.
     # An event carried in with its own feed (Continue Watching) plays that
     # feed directly. Only when the feed is not already known is the picker
     # offered, and only for an event that has more than one.
@@ -973,15 +978,19 @@ def do_play(api, item_id, item_type, external_id=None, kp_start=None, kp_end=Non
                     start_over = True
     playback = api.get_playback(item_id, item_type, external_id,
                                 start_over=start_over, seek_plays=seek_plays,
-                                seek_seconds=seek_seconds)
+                                seek_seconds=seek_seconds,
+                                subtitles=not selftest)
     if not playback:
         kodiutils.ok_dialog(api.last_error or L("playback_failed"))
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
         return
 
-    kodiutils.notify(L("sd_notice"))
-    write_report_context(playback, content_id=item_id, item_type=item_type,
-                         has_kodi_resume=has_kodi_resume)
+    if selftest:
+        kodiutils.write_json(PLAYBACK_REPORT_CACHE, {})   # nothing to report
+    else:
+        kodiutils.notify(L("sd_notice"))
+        write_report_context(playback, content_id=item_id, item_type=item_type,
+                             has_kodi_resume=has_kodi_resume)
     play_item = build_isa_listitem(playback)
     if is_live:
         # A live game starts where the menu said (live edge, from start, catch
@@ -997,7 +1006,7 @@ def do_play(api, item_id, item_type, external_id=None, kp_start=None, kp_end=Non
     # page carries the description and the cast, which shelf items do not.
     # A pasted manifest has no catalogue id behind it, so asking would only
     # log Apple refusing "debug" as an invalid id.
-    if not playback.get("override"):
+    if not playback.get("override") and not selftest:
         apply_title_info(play_item, api.get_title_info(item_id, item_type))
 
     xbmcplugin.setResolvedUrl(HANDLE, True, play_item)
@@ -1497,7 +1506,8 @@ def router(paramstring):
                 params.get("external_id"),
                 kp_start=params.get("kp_start"), kp_end=params.get("kp_end"),
                 resume_pos=params.get("resume_pos"),
-                has_kodi_resume=params.get("has_kodi_resume") == "1")
+                has_kodi_resume=params.get("has_kodi_resume") == "1",
+                selftest=params.get("selftest") == "1")
     elif action == "key_plays":
         show_key_plays(api, params.get("item_id"),
                        params.get("item_type", "SportingEvent"),
