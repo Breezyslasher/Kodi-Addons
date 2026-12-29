@@ -20,6 +20,7 @@ import time
 import requests
 import xbmc
 import xbmcaddon
+import xbmcgui
 
 from . import api as api_mod
 from . import auth, kodiutils, parse, playback
@@ -103,6 +104,7 @@ def run(on_step):
                 report.step("Add-on packages", lambda: check_packages(client))
             else:
                 report.note("--  Add-on packages: needs a sign-in")
+            report.step("Widevine setup", check_widevine)
             rows = report.step("Home", lambda: check_home(client))
             if rows:
                 report.step("Details of a title", lambda: check_details(client, rows))
@@ -163,6 +165,54 @@ def check_guest(session):
     if not session.anonymous_token():
         raise Problem("no guest session")
     return True, "guest session id"
+
+
+def check_widevine():
+    """That the DRM is spelled the way this InputStream Adaptive reads it.
+
+    Not a licence request. The Widevine challenge is minted by the CDM inside
+    ISA, not here, so there is nothing this could send that would show the
+    licence server answers -- a made-up challenge would be refused whether the
+    server is well or not, which is worse than not asking.
+
+    What it does check is the thing that actually broke. ISA has two spellings
+    and the boundary is 22.1.5: above it a JSON ``drm`` object, below it the
+    ``license_type``/``license_key`` pair. The add-on first shipped with that
+    threshold at 21, and ISA 21 does not warn about the property it cannot
+    read -- it reaches the encrypted stream with no key system and dies with
+    "InitializePeriod: Unhandled encrypted stream", which reads like a DRM
+    fault rather than a configuration one. The whole failure is offline and
+    needs no account, so it is caught here with a stand-in licence address.
+    """
+    item = xbmcgui.ListItem(path="https://example.invalid/stream.mpd")
+    playback._configure_isa(item, "mpd", "https://example.invalid/licence")  # pylint: disable=protected-access
+
+    # Worked out here from the version, not asked of isa_has_json_drm(),
+    # which is the very function _configure_isa uses to decide: asking one
+    # function both questions makes it agree with itself and prove nothing.
+    # Put the threshold back to 21 as it first shipped and that version of
+    # this step still passes. 22.1.5 is the boundary two Kodi logs settled.
+    parts = []
+    for token in str(kodiutils.isa_version()).split("."):
+        digits = "".join(ch for ch in token if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    wants_json = tuple(parts[:3]) >= (22, 1, 5)
+
+    as_json = item.getProperty("inputstream.adaptive.drm")
+    as_pair = item.getProperty("inputstream.adaptive.license_type")
+    if wants_json and not as_json:
+        raise Problem("this ISA reads the JSON drm property, and it is not set")
+    if not wants_json and not as_pair:
+        raise Problem("this ISA reads license_type, and it is not set")
+    # Only ever one of them, so a log can never be ambiguous about which ISA
+    # was given -- and so a future edit cannot quietly set both.
+    if as_json and as_pair:
+        raise Problem("both DRM spellings are set at once")
+    return True, "%s, for ISA %s" % (
+        "JSON drm object" if wants_json else "license_type and license_key",
+        kodiutils.isa_version() or "unknown")
 
 
 def check_home(client):
