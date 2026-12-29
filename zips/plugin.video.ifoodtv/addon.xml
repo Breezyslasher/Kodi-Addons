@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.12.29.1" provider-name="Breezyslasher">
+<addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.12.29.2" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -26,7 +26,10 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.29.1
+		<news>2026.12.29.2
+- Test connection can also play a title for a few seconds (asked first)
+
+2026.12.29.1
 - Home no longer shows 'My Videos': its rows were Fawesome's, which iFood.tv
   cannot play
 

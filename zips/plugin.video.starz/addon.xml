@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.starz" name="Starz" version="2026.12.29.1" provider-name="Breezyslasher">
+<addon id="plugin.video.starz" name="Starz" version="2026.12.29.2" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -36,7 +36,10 @@ Features:
 			<clearlogo>resources/clearlogo.png</clearlogo>
 			<banner>resources/banner.png</banner>
 		</assets>
-		<news>v2026.12.29.1
+		<news>v2026.12.29.2
+- Test connection can test playback: a movie plays muted for a few seconds to check the Widevine licence, then the Starz session is closed (nothing saved to Continue Watching)
+
+v2026.12.29.1
 - Test connection also checks the background service, your location (VPN), that the chosen profile still exists, account access, devices, My List, watch history and recommendations; the stream test skips Coming Soon titles, treats a parental-PIN title as working, and closes the play session it opens
 
 v2026.12.29
