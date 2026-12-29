@@ -7,6 +7,17 @@ no My List, no ratings, no progress reports. The report holds counts, HTTP
 codes and the names of exception types only - no titles, account names or
 addresses - so it can be pasted into a bug report. The full errors go to the
 Kodi log. No dialogs in here, so it can run from a script too.
+
+Signed in, it also reads what only an account has - My List, Continue
+Watching and a title's rating - which the daily endpoint check cannot, as it
+runs with no account. The addon reads the first two on every listing and
+only logs a failure, so a broken one would otherwise go unnoticed: no resume
+points, and "Add to My List" on everything. A call that answers but in a
+shape the addon no longer reads still passes here (an empty list looks the
+same); what this catches is an endpoint that moved or a token Tubi refuses.
+Nothing that changes the account is tried: adding to or removing from My
+List, rating, reporting progress, Continue Watching removals and sign-out are
+left to real use.
 """
 import os
 import platform
@@ -38,13 +49,25 @@ class Problem(Exception):
 
 
 def _reason(exc):
-    """What the report may say about a failure: the type and an HTTP status"""
+    """What the report may say about a failure: the type and an HTTP status
+
+    Never the message: TubiApiError's carries the request url, device id and
+    all, and a sign-in error's can carry what Tubi said about the account.
+    """
     if isinstance(exc, Problem):
         return str(exc)
-    response = getattr(exc, 'response', None)
-    if isinstance(response, requests.Response):
-        return '%s, HTTP %d' % (type(exc).__name__, response.status_code)
-    return type(exc).__name__
+    name = type(exc).__name__
+    if isinstance(exc, TubiAuthError) and not exc.reached:
+        return '%s, could not reach Tubi' % name
+    status = getattr(exc, 'status', None)
+    if status is None:
+        response = getattr(exc, 'response', None)
+        if isinstance(response, requests.Response):
+            status = response.status_code
+    if status is not None:
+        return '%s, HTTP %d' % (name, status)
+    cause = getattr(exc, 'cause', None)
+    return '%s, %s' % (name, cause) if cause else name
 
 
 class Report(object):
@@ -55,6 +78,9 @@ class Report(object):
 
     def note(self, text):
         self.lines.append(text)
+
+    def skip(self, name, why):
+        self.lines.append('[COLOR gray]SKIP[/COLOR]  %s: %s' % (name, why))
 
     def step(self, name, function):
         """function returns (result, short text). Returns the result, or None when it failed"""
@@ -114,14 +140,29 @@ def run(on_step, addon, headers):
         if headers:
             api = TubiApi(headers, auth.deviceId, userId=auth.userId,
                           kids=addon.getSetting('kids_mode') == 'true')
+            # Only an account has these. Gone by the token actually sent, not
+            # by signedIn: a cached session that expired and failed to renew
+            # leaves signedIn true while the device token went out instead.
+            signedIn = bool(auth.accountToken)
+            if signedIn:
+                report.step('My List', lambda: check_my_list(api))
+                report.step('Continue Watching', lambda: check_history(api))
+            else:
+                report.skip('My List, Continue Watching, Rating', 'not signed in')
+            report.step('Home', lambda: check_home(api))
             categories = report.step('Categories', lambda: check_categories(api))
-            items = None
+            items = content = None
             if categories:
                 items = report.step('Category contents', lambda: check_container(api, categories))
             if items:
                 content = report.step('Title details', lambda: check_title(api, items))
+            if signedIn:
                 if content:
-                    report.step('Stream address', lambda: check_stream(content, allowHdcp))
+                    report.step('Rating', lambda: check_rating(api, content))
+                else:
+                    report.skip('Rating', 'no title to ask about')
+            if content:
+                report.step('Stream address', lambda: check_stream(content, allowHdcp))
             channels = report.step('Live TV channels', lambda: check_channels(api))
             if channels:
                 report.step('Live stream address', lambda: check_live_stream(channels))
@@ -134,11 +175,21 @@ def run(on_step, addon, headers):
 
 
 def check_login(auth):
-    """The saved sign-in, as the addon uses it on every start. Without one Tubi is anonymous"""
+    """The saved sign-in, as the addon uses it on every start. Without one Tubi is anonymous
+
+    A failure in the last few minutes would be replayed without asking Tubi,
+    so it is forgotten first: this reports on now. A session still inside
+    its expiry is not checked with Tubi here; My List, an account's own
+    call, is what shows whether its token still works.
+    """
+    auth.retryNow()
+    before = (auth.cache.get('user') or {}).get('access_token')
     session = auth.session()
     if session is None:
         return None, 'not signed in, anonymous'
-    return session, 'signed in'
+    if before and session.get('access_token') == before:
+        return session, 'signed in, saved session'
+    return session, 'signed in just now'
 
 
 def check_token(auth, headers):
@@ -150,7 +201,37 @@ def check_token(auth, headers):
             raise
     if not headers.get('Authorization', '').startswith('Bearer '):
         raise Problem('no bearer token')
-    return headers, 'account token' if auth.signedIn else 'device token'
+    return headers, 'account token' if auth.accountToken else 'device token'
+
+
+def check_my_list(api):
+    """My List, read the way every listing reads it to offer Add or Remove"""
+    entries = api.queue()
+    return entries, '%d saved' % len(entries)
+
+
+def check_history(api):
+    """Continue Watching, read the way every listing reads it for resume points"""
+    entries = api.history()
+    return entries, '%d in progress' % len(entries)
+
+
+def check_rating(api, content):
+    """The rating of the title found above, the call liking or disliking makes first
+
+    Which way the account rated it is the account's business, so the report
+    says only that Tubi answered.
+    """
+    api.rating(str(content['id']), isSeries=False)
+    return True, 'answered'
+
+
+def check_home(api):
+    """The Home rows, both of the calls the Tubi site makes; personalised when signed in"""
+    rows = api.homescreenAll()
+    if not rows:
+        raise Problem('no rows')
+    return rows, '%d rows' % len(rows)
 
 
 def check_categories(api):

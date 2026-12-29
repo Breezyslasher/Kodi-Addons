@@ -262,9 +262,14 @@ sign-in.
 ## Reporting a problem
 
 Run **Settings → Test connection** and add its report to the bug report. It
-checks the sign-in, the categories, a title and its stream (one request for the
-manifest, nothing is played) and Live TV, and holds no titles, names or
-addresses. Kodi's log has the full errors; read it before sharing it.
+checks the sign-in, Home, the categories, a title and its stream (one request
+for the manifest, nothing is played) and Live TV. Signed in, it also reads My
+List, Continue Watching and a title's rating, which the daily endpoint check
+cannot reach because it has no account. It changes nothing on the account, so
+adding to My List, rating, progress reports and signing out are not tested. A
+failure shows its HTTP code or the kind of error, and the report holds no
+titles, names or addresses. Kodi's log has the full errors; read it before
+sharing it.
 
 ## How signing in works
 
