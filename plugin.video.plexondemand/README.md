@@ -84,6 +84,13 @@ was available when this was written); the not-rented path is tested.
 buttons appear only after **Kodi is restarted** following that first install, because the
 add-on's service has to reload with the module available.
 
+## Reporting a problem
+Run **Settings → Account → Test connection** and add its report to the bug report. It checks
+the sign-in (or anonymous token), the home rows, one title's details and stream manifest,
+the Live TV channels, one channel's stream and a few hours of guide, without playing
+anything or changing your account. The report holds no titles, names or tokens; Kodi's log
+has the full errors (check it before sharing).
+
 ## Endpoint check
 Plex On Demand is one entry in the shared `.github/workflows/endpoint-checks.yml` matrix:
 `tools/check_endpoints.py`, which runs four parts in turn and fails if any fails. The daily

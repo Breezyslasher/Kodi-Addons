@@ -74,6 +74,7 @@ S = {
     "not_interested": 32066,
     "undo_not_interested": 32067,
     "remove_search": 32047,
+    "test_connection": 32089,
 }
 
 
@@ -713,6 +714,29 @@ def sign_out():
         xbmc.executebuiltin("Container.Refresh")
 
 
+def test_connection():
+    """Settings > Test connection: checks what the add-on needs and shows a
+    report without private data (lib/selftest.py)."""
+    from lib import selftest
+    _close_settings()
+    name = L("test_connection")
+    progress = xbmcgui.DialogProgress()
+    progress.create(name)
+    steps = []
+
+    def on_step(step):
+        steps.append(step)
+        progress.update(min(95, len(steps) * 12), step)
+        return not progress.iscanceled()
+
+    try:
+        failed, report = selftest.run(on_step)
+    finally:
+        progress.close()
+    xbmc.log("[%s] test, %d failed:\n%s" % (kodiutils.ADDON_ID, failed, report), xbmc.LOGINFO)
+    xbmcgui.Dialog().textviewer(name, report, usemono=True)
+
+
 def router(paramstring):
     p = dict(parse_qsl(paramstring))
     action = p.get("action")
@@ -769,10 +793,12 @@ def router(paramstring):
             sign_in()
         elif action == "sign_out":
             sign_out()
+        elif action == "test_connection":
+            test_connection()
     except PlexApiError as exc:
         kodiutils.log_error(str(exc))
         kodiutils.notify("%s: %s" % (L("error"), exc), icon=xbmcgui.NOTIFICATION_ERROR)
-        if HANDLE >= 0 and action not in ("play", "live_play"):
+        if HANDLE >= 0 and action not in ("play", "live_play", "test_connection"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
 
 

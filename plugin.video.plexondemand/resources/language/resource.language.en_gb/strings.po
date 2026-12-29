@@ -330,3 +330,11 @@ msgstr ""
 msgctxt "#32088"
 msgid "No other free titles from this cast & crew"
 msgstr ""
+
+msgctxt "#32089"
+msgid "Test connection"
+msgstr ""
+
+msgctxt "#32090"
+msgid "Checks that the add-on can reach Plex with your settings, and shows a report you can add to a bug report. It holds no private data; Kodi's log has the details (check it before sharing)."
+msgstr ""
