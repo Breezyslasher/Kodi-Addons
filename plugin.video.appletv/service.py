@@ -230,6 +230,23 @@ class KeyPlaySeeker(object):
         self._index = 0
 
 
+def reopen_subtitle(player, index):
+    """Make Kodi read the shown subtitle's file again.
+
+    Selecting the subtitle that is already shown does not: on Kodi 22 it kept
+    showing what it had read (a retimed track stayed blank). Switching to
+    another track and back does, as the clock tests in #147 found; the other
+    track is up for a moment only."""
+    try:
+        count = len(player.getAvailableSubtitleStreams())
+    except Exception:
+        count = 0
+    if count > 1:
+        player.setSubtitleStream(index - 1 if index > 0 else index + 1)
+        xbmc.sleep(300)
+    player.setSubtitleStream(index)
+
+
 class SubtitleFiller(object):
     """Fills in, during playback, the subtitle tracks the plugin handed Kodi
     as empty files (all but Kodi's language and English, so playback starts
@@ -341,7 +358,7 @@ class SubtitleFiller(object):
             props = res.get("result") or {}
             cur = props.get("currentsubtitle") or {}
             if props.get("subtitleenabled") and "index" in cur:
-                player.setSubtitleStream(int(cur["index"]))
+                reopen_subtitle(player, int(cur["index"]))
         except Exception as exc:
             kodiutils.log("Subtitles: reselect after retiming failed: %s" % exc)
 
@@ -416,7 +433,7 @@ class SubtitleFiller(object):
                 return
             if "isforced" in cur and bool(cur.get("isforced")) != forced:
                 return
-            player.setSubtitleStream(int(cur["index"]))
+            reopen_subtitle(player, int(cur["index"]))
             kodiutils.log("Subtitles: reloaded %s, filled after it was picked" % name)
         except Exception as exc:
             kodiutils.log("Subtitles: reselect check failed: %s" % exc)
