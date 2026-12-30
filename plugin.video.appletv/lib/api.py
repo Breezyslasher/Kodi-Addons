@@ -188,6 +188,10 @@ SEEK_CONTEXT = "seek_context.json"
 # Where the plugin asked playback to open (past Apple's pre-roll ident), for
 # the service to jump to if Kodi ignored the item's StartOffset.
 PREROLL_SKIP = "preroll_skip.json"
+# Apple's video timestamps start here in every asset (each section's first
+# frame of Tehran S1E2 is at 10.000 s), the same 10 s its subtitles'
+# X-TIMESTAMP-MAP=MPEGTS:900000 names, so the two cancel (see _merge_vtt).
+VIDEO_PTS_BASE = 10.0
 # Subtitle tracks the plugin left for the service to fill in during playback.
 SUBTITLE_FILL = "subtitle_fill.json"
 # A subtitle file with no cues yet: Kodi takes it as an empty WebVTT track
@@ -1463,8 +1467,13 @@ class AppleTVApi(object):
         # The player is served this same master (license_proxy.share_master),
         # so the subtitles and the video share one pre-roll and one timeline.
         license_proxy.share_master(master_url, resp.text)
-        kodiutils.log("Subtitles: from a master with pre-roll %s"
-                      % license_proxy.pre_roll_total(resp.text))
+        # Each subtitle asset is placed where the video has it (see
+        # _subtitle_vtt): one fetch of the lowest video variant.
+        starts = self._video_section_starts(master_url, lines, headers)
+        kodiutils.log("Subtitles: from a master with pre-roll %s; %s"
+                      % (license_proxy.pre_roll_total(resp.text),
+                         "placed on the video's %d section(s)" % len(starts) if starts
+                         else "video sections not read, placed by the subtitle playlist"))
         base = master_url.rsplit("/", 1)[0] + "/"
         # One rendition per distinct track: language tag (es-ES and es-419,
         # zh-Hans and zh-Hant are different subtitles), SDH (the accessibility
@@ -1590,7 +1599,7 @@ class AppleTVApi(object):
 
         def build(key):
             return self._subtitle_vtt(renditions[key], headers, delay,
-                                      pool=seg_pool, stop=stop)
+                                      pool=seg_pool, stop=stop, starts=starts)
         fetched = {}
         try:
             futures = {track_pool.submit(build, key): path for key, path in now}
@@ -1621,7 +1630,8 @@ class AppleTVApi(object):
         # What the service needs to fill the rest in: written even when empty,
         # so a fill left from the last play is never resumed for this one.
         kodiutils.write_json(SUBTITLE_FILL, {
-            "dir": sub_dir, "headers": headers, "delay": delay, "tracks": fill})
+            "dir": sub_dir, "headers": headers, "delay": delay, "tracks": fill,
+            "starts": starts})
         if out:
             kodiutils.log("Subtitles: %d ready in %.1fs (%s), %d to fill in "
                           "during playback; %s" % (
@@ -1645,7 +1655,8 @@ class AppleTVApi(object):
                 pass
         return None
 
-    def _subtitle_vtt(self, playlist_url, headers, delay=None, pool=None, stop=None):
+    def _subtitle_vtt(self, playlist_url, headers, delay=None, pool=None, stop=None,
+                      starts=None):
         """Build one .vtt from a subtitle playlist's real (non-padding) WebVTT
         segments.
 
@@ -1667,6 +1678,12 @@ class AppleTVApi(object):
         delay, when given, replaces each segment's X-TIMESTAMP-MAP offset with
         a flat shift (see _merge_vtt). pool, when given, fetches the segments
         in parallel; stop, a threading.Event, abandons the track once set.
+        starts, the video playlist's section starts (_section_starts), places
+        each asset where the picture has it: the subtitle playlist's own
+        durations run long (Tehran S1E2's episode began 0.9 s later in its
+        subtitle playlist than in its video playlist). Without them, or when
+        the two do not have the same number of sections, the subtitle
+        playlist's own positions are used.
         """
         from urllib.parse import urljoin
         try:
@@ -1676,14 +1693,19 @@ class AppleTVApi(object):
         except Exception:
             return None
         base = playlist_url.rsplit("/", 1)[0] + "/"
-        jobs = []           # (url, byterange, asset position)
+        jobs = []           # (url, byterange, asset position, asset index)
         byterange = None
         cum = 0.0           # running position in the playlist
         pending = 0.0       # duration of the segment about to be named
         asset_start = 0.0   # position of the asset the segment belongs to
+        section = 0         # index of that asset, as _section_starts counts
+        section_used = False
         for ln in resp.text.splitlines():
             s = ln.strip()
-            if s.startswith("#EXT-X-DISCONTINUITY"):
+            if s.startswith("#EXT-X-DISCONTINUITY") and not s.startswith("#EXT-X-DISCONTINUITY-"):
+                if section_used:
+                    section += 1
+                    section_used = False
                 asset_start = cum
                 continue
             if s.startswith("#EXTINF:"):
@@ -1699,8 +1721,9 @@ class AppleTVApi(object):
                 continue
             url = s if s.startswith("http") else urljoin(base, s)
             name = url.split("?", 1)[0].rsplit("/", 1)[-1]
+            section_used = True
             if "empty-" not in name:
-                jobs.append((url, byterange, asset_start))
+                jobs.append((url, byterange, asset_start, section))
             cum += pending
             pending = 0.0
             byterange = None
@@ -1713,8 +1736,57 @@ class AppleTVApi(object):
                 else [fetch(j) for j in jobs])
         if stop is not None and stop.is_set():
             return None
-        parts = [(seg, job[2]) for seg, job in zip(segs, jobs) if seg]
+        sections = section + 1 if section_used else section
+        video = starts if starts and len(starts) == sections else None
+        parts = [(seg, video[job[3]] if video else job[2])
+                 for seg, job in zip(segs, jobs) if seg]
         return self._merge_vtt(parts, delay) if parts else None
+
+    @staticmethod
+    def _section_starts(text):
+        """Where each asset (between #EXT-X-DISCONTINUITY tags) starts in a
+        media playlist, in seconds."""
+        starts, cum, pending, used = [0.0], 0.0, 0.0, False
+        for ln in (text or "").splitlines():
+            s = ln.strip()
+            if s.startswith("#EXT-X-DISCONTINUITY") and not s.startswith("#EXT-X-DISCONTINUITY-"):
+                if used:
+                    starts.append(cum)
+                    used = False
+                else:
+                    starts[-1] = cum
+            elif s.startswith("#EXTINF:"):
+                try:
+                    pending = float(s.split(":", 1)[1].split(",")[0])
+                except (ValueError, IndexError):
+                    pending = 0.0
+            elif s and not s.startswith("#"):
+                cum += pending
+                pending = 0.0
+                used = True
+        if not used and len(starts) > 1:
+            starts.pop()
+        return starts
+
+    def _video_section_starts(self, master_url, lines, headers):
+        """The section starts of the master's lowest video variant, or None."""
+        import re
+        from urllib.parse import urljoin
+        variants = []
+        for i, ln in enumerate(lines):
+            if ln.startswith("#EXT-X-STREAM-INF") and i + 1 < len(lines):
+                bw = re.search(r"BANDWIDTH=(\d+)", ln)
+                variants.append((int(bw.group(1)) if bw else 0, lines[i + 1].strip()))
+        if not variants:
+            return None
+        try:
+            resp = self.session.get(urljoin(master_url, min(variants)[1]),
+                                    headers=headers, timeout=30)
+            if resp.status_code != 200:
+                return None
+        except Exception:
+            return None
+        return self._section_starts(resp.text)
 
     def _fetch_vtt_segment(self, url, headers, byterange):
         h = dict(headers)
@@ -1742,11 +1814,16 @@ class AppleTVApi(object):
         Each cue is shifted by the position of the asset it came from, which
         places it in stream time, plus the segment's own offset onto the
         picture: its X-TIMESTAMP-MAP=MPEGTS:<90 kHz>,LOCAL:<cue time> says the
-        cue time LOCAL plays at MPEGTS (RFC 8216, 3.5), so a cue at t plays at
-        t - LOCAL + MPEGTS/90000. Apple's usual MPEGTS:900000,LOCAL:0 is 10 s,
-        the delay this used to apply to every title. A segment without a map
-        gets those 10 s; delay, when given (the setting), replaces the offset
-        for every segment. STYLE blocks and cue text pass through untouched.
+        cue time LOCAL plays at video timestamp MPEGTS (RFC 8216, 3.5). Apple's
+        video timestamps start at VIDEO_PTS_BASE (10 s) in every asset --
+        measured on Tehran S1E2, whose every section's first frame is at
+        10.000 s -- and Kodi times an external subtitle by the position it
+        shows (VideoPlayer: clock - ptsStart), which counts from that base. So
+        a cue at t plays t - LOCAL + MPEGTS/90000 - 10 s into its asset: 0 s
+        for Apple's usual MPEGTS:900000,LOCAL:0. Adding those 10 s, as this
+        did, put every subtitle 10 s late (#147). A segment without a map gets
+        0 s; delay, when given (the setting), replaces the offset for every
+        segment. STYLE blocks and cue text pass through untouched.
         X-TIMESTAMP-MAP is dropped, as Kodi ignores it on an external file.
         """
         import re
@@ -1771,18 +1848,18 @@ class AppleTVApi(object):
             return "%02d:%02d:%06.3f" % (h, m, s)
 
         def map_offset(part):
-            """Seconds from a segment's cue times to the picture, from its
-            X-TIMESTAMP-MAP; 10.0 without one."""
+            """Seconds from a segment's cue times to its asset's position,
+            from its X-TIMESTAMP-MAP; 0.0 without one."""
             m = map_re.search(part)
             if not m:
-                return 10.0
+                return 0.0
             fields = dict(f.split(":", 1) for f in m.group(1).strip().split(",") if ":" in f)
             try:
                 mpegts = int(fields.get("MPEGTS", "900000").strip()) / 90000.0
                 local = to_sec(fields.get("LOCAL", "00:00:00.000").strip())
             except ValueError:
-                return 10.0
-            return mpegts - local
+                return 0.0
+            return mpegts - local - VIDEO_PTS_BASE
 
         out = ["WEBVTT", ""]
         offsets = set()
@@ -1799,8 +1876,8 @@ class AppleTVApi(object):
                 out.append(line)
             out.append("")
         if delay is None:
-            # Something other than [10.0] here is a title whose subtitles were
-            # off by that much before this was read from the map.
+            # Something other than [0] here is a title whose map differs from
+            # Apple's usual one.
             kodiutils.log("Subtitle timing from X-TIMESTAMP-MAP: offset(s) %s s"
                           % ", ".join("%g" % o for o in sorted(offsets)))
         return "\n".join(out) + "\n"

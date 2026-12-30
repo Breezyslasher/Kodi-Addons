@@ -261,16 +261,20 @@ class SubtitleFiller(object):
         if not tracks:
             return
         self._stop = threading.Event()
+        try:
+            starts = [float(x) for x in (job.get("starts") or [])] or None
+        except (TypeError, ValueError):
+            starts = None
         threading.Thread(target=self._fill, daemon=True,
                          args=(player, tracks, job.get("headers") or {},
-                               job.get("delay"), self._stop)).start()
+                               job.get("delay"), self._stop, starts)).start()
 
     def stop(self):
         if self._stop is not None:
             self._stop.set()
             self._stop = None
 
-    def _fill(self, player, tracks, headers, delay, stop):
+    def _fill(self, player, tracks, headers, delay, stop, starts=None):
         import concurrent.futures
         started = time.monotonic()
         api = AppleTVApi(AppleAuth())
@@ -280,7 +284,7 @@ class SubtitleFiller(object):
             with concurrent.futures.ThreadPoolExecutor(
                     max_workers=self.TRACKS_AT_ONCE) as pool:
                 futures = {pool.submit(api._subtitle_vtt, url, headers, delay,
-                                       pool=seg_pool, stop=stop): path
+                                       pool=seg_pool, stop=stop, starts=starts): path
                            for url, path in tracks}
                 for fut in concurrent.futures.as_completed(futures):
                     if stop.is_set():
