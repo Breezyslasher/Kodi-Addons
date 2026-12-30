@@ -263,18 +263,19 @@ class SubtitleFiller(object):
         self._stop = threading.Event()
         try:
             starts = [float(x) for x in (job.get("starts") or [])] or None
+            origin = float(job.get("origin") or 0.0)
         except (TypeError, ValueError):
-            starts = None
+            starts, origin = None, 0.0
         threading.Thread(target=self._fill, daemon=True,
                          args=(player, tracks, job.get("headers") or {},
-                               job.get("delay"), self._stop, starts)).start()
+                               job.get("delay"), self._stop, starts, origin)).start()
 
     def stop(self):
         if self._stop is not None:
             self._stop.set()
             self._stop = None
 
-    def _fill(self, player, tracks, headers, delay, stop, starts=None):
+    def _fill(self, player, tracks, headers, delay, stop, starts=None, origin=0.0):
         import concurrent.futures
         started = time.monotonic()
         api = AppleTVApi(AppleAuth())
@@ -284,7 +285,8 @@ class SubtitleFiller(object):
             with concurrent.futures.ThreadPoolExecutor(
                     max_workers=self.TRACKS_AT_ONCE) as pool:
                 futures = {pool.submit(api._subtitle_vtt, url, headers, delay,
-                                       pool=seg_pool, stop=stop, starts=starts): path
+                                       pool=seg_pool, stop=stop, starts=starts,
+                                       origin=origin): path
                            for url, path in tracks}
                 for fut in concurrent.futures.as_completed(futures):
                     if stop.is_set():
@@ -350,8 +352,13 @@ class SubtitleFiller(object):
             kodiutils.log("Subtitles: reselect check failed: %s" % exc)
 
 
-# Seconds of playback before the pre-roll jump (default.apply_preroll_skip)
-PREROLL_DELAY = 2.0
+# Seconds of playback before the pre-roll jump: none, it is made at the
+# first tick (a wait was tried; it does not change Kodi's subtitle timing,
+# which follows the section the jump lands in, see default.apply_preroll_skip)
+PREROLL_DELAY = 0.0
+# Past the pre-roll's end, so the jump lands in the feature's own section:
+# exactly at the end it landed in the recap before it (Tehran S1E2).
+PREROLL_MARGIN = 0.5
 
 UPNEXT_ID = "service.upnext"
 
@@ -575,8 +582,9 @@ class Player(xbmc.Player):
             kodiutils.log("Pre-roll: already at %.1fs, no jump needed" % now)
             return
         try:
-            self.seekTime(start)
-            kodiutils.log("Pre-roll: jumped from %.1fs to %.1fs" % (now, start))
+            self.seekTime(start + PREROLL_MARGIN)
+            kodiutils.log("Pre-roll: jumped from %.1fs to %.1fs"
+                          % (now, start + PREROLL_MARGIN))
         except Exception as exc:
             kodiutils.log_error("Pre-roll jump failed: %s" % exc)
 

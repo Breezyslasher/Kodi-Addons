@@ -276,6 +276,12 @@ def _shared_master(url):
     return data.get("text") or None
 
 
+def pre_roll_seconds(text):
+    """The pre-roll's length a master states, in seconds; 0.0 if none."""
+    m = re.search(r'DATA-ID="com\.apple\.hls\.pre-roll\.duration",VALUE="([0-9.]+)"', text or "")
+    return float(m.group(1)) if m else 0.0
+
+
 def pre_roll_total(text):
     """The pre-roll's length Apple states in a master (com.apple.hls.
     pre-roll.duration), as text for the log; "none" if it states none."""

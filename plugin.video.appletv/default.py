@@ -976,10 +976,15 @@ def do_play(api, item_id, item_type, external_id=None, kp_start=None, kp_end=Non
                     # Nothing has happened yet: watch from the start instead.
                     kodiutils.notify(L("no_key_plays"))
                     start_over = True
+    # Where playback will run from decides how the subtitles are timed (see
+    # AppleTVApi._fetch_subtitles): in the episode or film itself after the
+    # pre-roll jump or a resume, else from the very start.
+    from_feature = (kodi_resuming()
+                    or kodiutils.get_setting_bool("apple_skip_preroll", True))
     playback = api.get_playback(item_id, item_type, external_id,
                                 start_over=start_over, seek_plays=seek_plays,
                                 seek_seconds=seek_seconds,
-                                subtitles=not selftest)
+                                subtitles=not selftest, from_feature=from_feature)
     if not playback:
         kodiutils.ok_dialog(api.last_error or L("playback_failed"))
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
@@ -1023,17 +1028,17 @@ def kodi_resuming():
 
 
 def apply_preroll_skip(play_item, playback):
-    """Have the service jump past Apple's intro idents once playback runs.
+    """Have the service jump past Apple's intro idents into the feature.
 
-    Not Kodi's StartOffset: Kodi times external subtitles by an offset it
-    settles in the first moments of a play, from the stream section playback
-    starts in. Apple's sections each restart their timestamps at 10 s, so a
-    play that starts in a later section -- StartOffset on Kodi 21, or a jump
-    as the stream opens -- puts every subtitle off by that section's start
-    (measured on Tehran S1E2, landing in the recap at 58 s: 48 s off). A play
-    that starts at 0 and jumps a moment later keeps the offset right (later
-    jumps do not move it). Kodi 22 ignores StartOffset on a resolved plugin
-    item anyway. A Resume is left alone: Kodi seeks to the resume point.
+    Kodi times external subtitles by a clock counted from the start of the
+    stream section the last seek landed in (Apple's sections each restart
+    their timestamps), so the subtitles are timed from the feature's start
+    when the pre-roll is skipped (AppleTVApi._fetch_subtitles), and the jump
+    must land in the feature's section: the service jumps just past the
+    pre-roll's end (at its end exactly it landed in the recap before it).
+    Not StartOffset: Kodi 22 ignores it on a resolved plugin item, and the
+    service's jump does the same on Kodi 21. A Resume is left alone: Kodi
+    seeks to the resume point.
     """
     kodiutils.write_json(PREROLL_SKIP, {})     # this play's, or none
     if not kodiutils.get_setting_bool("apple_skip_preroll", True):
