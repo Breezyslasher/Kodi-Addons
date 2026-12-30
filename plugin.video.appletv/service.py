@@ -408,15 +408,21 @@ class SubtitleFiller(object):
         if landed is None or left is None:
             return
         self.anchor += landed - left
-        self._retime(player, self.anchor)
+        # A subtitle opened before a seek into another section keeps Kodi's
+        # old timing until it is opened again, even when its file needs no
+        # retiming (the plugin's files are already timed for after the
+        # pre-roll jump): its lines stayed off on Tehran S1E2 until it was.
+        if not self._retime(player, self.anchor) and abs(landed - left) >= 0.5:
+            self._reselect_current(player)
 
     def _retime(self, player, new):
         """Rewrite this play's tracks timed from new (from their copies timed
-        from the stream's start, locally) and reopen the one shown."""
+        from the stream's start, locally) and reopen the one shown. True if
+        it did; False when they were already timed so."""
         with self._lock:
             sub_dir = self._dir
             if not sub_dir or abs(new - self.origin) < 0.5:
-                return
+                return False
             self.origin = new
             done = 0
             try:
@@ -434,6 +440,7 @@ class SubtitleFiller(object):
         kodiutils.log("Subtitles: retimed %d track(s) for Kodi's subtitle clock "
                       "(%.2f s from the stream's start)" % (done, new))
         self._reselect_current(player)
+        return True
 
     @staticmethod
     def _reselect_current(player):
