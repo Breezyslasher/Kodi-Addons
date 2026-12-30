@@ -1460,6 +1460,11 @@ class AppleTVApi(object):
         except Exception as exc:
             kodiutils.log_error("Subtitle master fetch failed: %s" % exc)
             return []
+        # The player is served this same master (license_proxy.share_master),
+        # so the subtitles and the video share one pre-roll and one timeline.
+        license_proxy.share_master(master_url, resp.text)
+        kodiutils.log("Subtitles: from a master with pre-roll %s"
+                      % license_proxy.pre_roll_total(resp.text))
         base = master_url.rsplit("/", 1)[0] + "/"
         # One rendition per distinct track: language tag (es-ES and es-419,
         # zh-Hans and zh-Hant are different subtitles), SDH (the accessibility

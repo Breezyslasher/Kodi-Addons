@@ -249,6 +249,39 @@ _LAST_MASTER = None
 # limit. Filled and drained in the service process.
 _ACTIVE_LEASES = []
 
+# The master the plugin fetched to build the subtitles, for the proxy to serve
+# the player too. Apple builds each master fetch with its own pre-roll (ident,
+# promos, recap; a promo slot is filled per request, and lengths were seen to
+# change between fetches), each with its own playlist addresses, while one
+# address always returns the same playlist. Video and subtitles from two
+# fetches can therefore have different timelines, putting every subtitle late
+# or early by the difference (#147: about 50 s on Tehran S1E2); from one
+# fetch they match.
+SHARED_MASTER = "shared_master.json"
+SHARED_MASTER_AGE = 300     # seconds: the player asks within the play's start
+
+
+def share_master(url, text):
+    try:
+        kodiutils.write_json(SHARED_MASTER, {"url": url, "text": text, "t": time.time()})
+    except Exception as exc:
+        kodiutils.log_error("Could not keep the master for the player: %s" % exc)
+
+
+def _shared_master(url):
+    """The plugin's master for this address, if it is fresh; else None."""
+    data = kodiutils.read_json(SHARED_MASTER, default=None) or {}
+    if data.get("url") != url or time.time() - float(data.get("t") or 0) > SHARED_MASTER_AGE:
+        return None
+    return data.get("text") or None
+
+
+def pre_roll_total(text):
+    """The pre-roll's length Apple states in a master (com.apple.hls.
+    pre-roll.duration), as text for the log; "none" if it states none."""
+    m = re.search(r'DATA-ID="com\.apple\.hls\.pre-roll\.duration",VALUE="([0-9.]+)"', text or "")
+    return ("%s s" % m.group(1)) if m else "none"
+
 # Test connection plays a title for a few seconds and reads how its licence
 # and the release of its stream slot went: the proxy runs in the service, so
 # the result is handed over in a home-window property, as JSON
@@ -555,14 +588,24 @@ class _Handler(BaseHTTPRequestHandler):
                 headers["media-user-token"] = ctx["media_user_token"]
 
         try:
-            resp = requests.get(target, headers=headers, timeout=30)
-            if resp.status_code != 200:
-                kodiutils.log_error("Manifest proxy %s -> HTTP %s"
-                                    % ("master" if is_master else "variant", resp.status_code))
-                self.send_response(resp.status_code)
-                self.end_headers()
-                return
-            body = self._rewrite(resp.text, target, is_clear).encode("utf-8")
+            shared = _shared_master(target) if is_master else None
+            if shared:
+                text = shared
+                kodiutils.log("Manifest proxy: master shared with the subtitles "
+                              "(pre-roll %s)" % pre_roll_total(text))
+            else:
+                resp = requests.get(target, headers=headers, timeout=30)
+                if resp.status_code != 200:
+                    kodiutils.log_error("Manifest proxy %s -> HTTP %s"
+                                        % ("master" if is_master else "variant", resp.status_code))
+                    self.send_response(resp.status_code)
+                    self.end_headers()
+                    return
+                text = resp.text
+                if is_master:
+                    kodiutils.log("Manifest proxy: master fetched (pre-roll %s)"
+                                  % pre_roll_total(text))
+            body = self._rewrite(text, target, is_clear).encode("utf-8")
         except Exception as exc:
             kodiutils.log_error("Manifest proxy error: %s" % exc)
             self.send_response(502)
