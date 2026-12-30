@@ -415,6 +415,12 @@ def lookup(key):
         # chose" line since this was written.
         if key in _sessions:
             return _sessions[key]
+        # Kodi plays one stream at a time, and a session opens when its
+        # play does: every other is finished and goes, with everything it
+        # held. They used to stay for as long as Kodi ran -- each channel
+        # visited keeping its last minutes of segments, a film all of its.
+        for old in [k for k in _sessions if k != key]:
+            del _sessions[old]
         _sessions[key] = (session, formats)
     kodiutils.log("sabr bridge: opened session %s as %s [%s]"
                   % (key, name, kodiutils.platform()))

@@ -133,11 +133,11 @@ class Everything(object):
 try:
     selftest.check_guide(Everything())
     got = None
-except selftest.Problem as exc:
-    got = str(exc)
+except (selftest.Problem, selftest.Skipped) as exc:
+    got = (type(exc).__name__, str(exc))
 check("Test connection names the purchase prompt when nothing can play",
-      got, "1 channel(s), none playable now: 1 offer a purchase instead "
-           "(is the YouTube TV membership active?)")
+      got, ("Skipped", "no YouTube TV membership: 1 of 1 channels offer a "
+                       "purchase; a film is tested instead"))
 
 print("failures:", fails)
 sys.exit(1 if fails else 0)

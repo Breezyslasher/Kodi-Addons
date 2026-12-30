@@ -739,7 +739,7 @@ class Session(object):
         return b""
 
     def _served(self, number, data, sequence=None, itag=None):
-        if self.live and sequence is not None:
+        if sequence is not None:
             self._let_go(sequence)
         if number is not None:
             self._last_served_track = number

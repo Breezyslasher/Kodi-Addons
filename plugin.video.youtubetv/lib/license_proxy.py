@@ -211,12 +211,17 @@ def report_test(name, ok, detail):
 
 def set_context(video_id, cpn, drm_params, is_live, heartbeat=None,
                 tracking=None, duration=0, queue=None, upnext=None,
-                selftest=False):
+                selftest=False, label="", asked_height=0):
     """Record what the next licence exchange needs. Called just before play."""
     kodiutils.write_json(CONTEXT_FILE, {
         # Settings > Test connection's play: the service reports nothing for
         # it -- no position reports, no Up Next, autoplay or Skip Buttons.
         "selftest": bool(selftest),
+        "label": label or "",
+        # Whether this play goes out knowing the title's licence, and the
+        # height it asks for (0: no limit) -- see sd_retry.
+        "first_licence": not key_ids_for(video_id),
+        "asked_height": int(asked_height or 0),
         "video_id": video_id,
         "cpn": cpn,
         "drm_params": drm_params,
@@ -535,6 +540,7 @@ def _fetch_license(challenge):
                                                   (f.get("keyId") or "none")[:16])
                                        for f in granted)))
             _remember_key_ids(ctx.get("video_id", ""), granted)
+            _note_sd_only(ctx, granted)
             return licence, len(granted)
         last_status = status
         kodiutils.log("licence: status %s at cryptoPeriodIndex %s"
@@ -554,6 +560,53 @@ def _fetch_license(challenge):
             "version in the log ('CDM version:') and update it with "
             "InputStream Helper if it is older than 4.10.3050.0.")
     raise RuntimeError("licence refused (%s)" % last_status)
+
+
+# A bought film whose licence covers SD only -- Rogue One on a box,
+# 2026-12-30: DRM_TRACK_TYPE_SD and _AUDIO, where John Wick 3 and every
+# subscription title grant HD too. Its first play asks for HD, since nothing
+# says otherwise until the licence arrives, so ISA has no key for the video
+# it was given: "Failed to initialize a DRM session for the stream", "Codec
+# id 27 require extradata", and the play ends three seconds in. The licence
+# is recorded by then, so the next play is capped at 480p and plays. That
+# next play is made here: the licence marks the title, and the service plays
+# it again once Kodi has stopped (service.py), once per title.
+_SD_RETRY = {}
+SD_HEIGHT = 480
+
+
+def _note_sd_only(ctx, granted):
+    if ctx.get("is_live") or not ctx.get("first_licence"):
+        return
+    heights = [{"DRM_TRACK_TYPE_SD": 480, "DRM_TRACK_TYPE_HD": 1080,
+                "DRM_TRACK_TYPE_UHD1": 2160, "DRM_TRACK_TYPE_UHD2": 4320
+                }.get(entry.get("trackType"), 0) for entry in granted]
+    tallest = max(heights or [0])
+    asked = int(ctx.get("asked_height") or 0)
+    if not tallest or tallest > SD_HEIGHT or (asked and asked <= tallest):
+        return
+    _SD_RETRY.clear()
+    _SD_RETRY.update({"video_id": ctx.get("video_id"), "t": time.time(),
+                      "label": ctx.get("label") or "",
+                      "selftest": bool(ctx.get("selftest"))})
+    kodiutils.log("licence: %s is licensed for SD only and this first play "
+                  "asked for more, so it will not decrypt; it is played "
+                  "again at %dp once it stops" % (ctx.get("video_id"),
+                                                 SD_HEIGHT))
+
+
+def sd_retry(now=None, within=60):
+    """The title to play again at SD (see _note_sd_only), or None."""
+    if not _SD_RETRY:
+        return None
+    if (now or time.time()) - _SD_RETRY.get("t", 0) > within:
+        _SD_RETRY.clear()
+        return None
+    return dict(_SD_RETRY)
+
+
+def clear_sd_retry():
+    _SD_RETRY.clear()
 
 
 def test_detail(exc):
@@ -576,6 +629,7 @@ class LicenseProxy(object):
         # `port if port is not None`, not `port or`: 0 is a legitimate request
         # for an ephemeral port and must not fall through to the setting.
         self.port = _port() if port is None else port
+        self.requested = self.port
         self._server = None
         self._thread = None
 
@@ -587,6 +641,10 @@ class LicenseProxy(object):
         # implementation detail: the plugin reads whichever one we bound from
         # license_proxy.json, so any free port serves.
         self._server = None
+        # What was asked for, not what was bound: the service restarts the
+        # proxy when the setting changes, and comparing against a fallback
+        # port restarted it -- mid-play -- on every saved setting.
+        self.requested = self.port
         for candidate in (self.port, 0):
             try:
                 self._server = ThreadingHTTPServer((BIND_HOST, candidate),

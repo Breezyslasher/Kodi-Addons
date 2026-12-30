@@ -134,9 +134,11 @@ class Reporter(object):
         position = float(position)
         if self._span_start is None:
             self._span_start = position
-        elif self._last_position is not None and playing:
+        elif self._last_position is not None:
             # A jump means a seek: close the span here and start a new one, so
             # the pair of lists says what was watched and what was skipped.
+            # Paused or not: a seek made while paused used to be counted as
+            # watched from where it paused to where it resumed.
             if abs(position - self._last_position) > SEEK_TOLERANCE_SECONDS:
                 self._spans.append((self._span_start, self._last_position))
                 self._span_start = position

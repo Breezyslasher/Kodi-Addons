@@ -2705,6 +2705,7 @@ def main():
         route_browse_section(params.get("browse_id", ""),
                              params.get("name", ""), params.get("params", ""),
                              params.get("token", ""))
+        return
     elif action == "season":
         route_season(params.get("browse_id", ""), params.get("name", ""),
                      params.get("params", ""), params.get("token", ""))

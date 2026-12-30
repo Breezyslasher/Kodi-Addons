@@ -657,6 +657,8 @@ def prepare(client, video_id, label=None, art=None, queue=None,
     except (TypeError, ValueError):
         duration = 0.0
     license_proxy.set_context(
+        label=label or "",
+        asked_height=_quality_cap(),
         video_id=video_id,
         cpn=cpn,
         drm_params=streaming.get("drmParams", ""),

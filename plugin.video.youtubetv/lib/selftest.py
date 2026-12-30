@@ -27,6 +27,7 @@ import xbmcaddon
 import xbmcgui
 
 from . import api, auth, epg, kodiutils, oauth, sabr_bridge, subtitles
+from .epg import Item
 from .license_proxy import TEST_HEARTBEAT, TEST_LICENCE, TEST_PLAY
 
 ADDON_ID = "plugin.video.youtubetv"
@@ -36,8 +37,9 @@ PLAY_URL = ("plugin://plugin.video.youtubetv/?action=play&video_id=%s"
 LICENCE_WAIT = 60     # seconds: the player call, the bridge and the licence
 START_WAIT = 20       # seconds from the licence for the picture to start
 PLAY_SECONDS = 2      # of picture, to show the licence decrypts
-HEARTBEAT_WAIT = 45   # a live heartbeat goes out 15 to 30 s into a play
+HEARTBEAT_WAIT = 80   # 15 s into a live play, 60 s into a film's
 CAPTION_TRIES = 4     # recorded titles asked for their caption tracks
+FILM_TRIES = 6        # Library titles opened looking for a film to play
 
 
 class Canceled(Exception):
@@ -122,10 +124,12 @@ def run(on_step, with_playback=False):
                 client, home_items = home
                 stations = report.step("Live guide",
                                        lambda: check_guide(client))
-                titles = report.step("Library",
-                                     lambda: check_library(client))
+                library = report.step("Library",
+                                      lambda: check_library(client))
+                page, titles = library or ({}, [])
                 report.step("Browse tab", lambda: check_networks(client))
                 report.step("Search", lambda: check_search(client))
+                film = None
                 if stations:
                     report.step("A show's page",
                                 lambda: check_show_page(client, stations))
@@ -133,11 +137,17 @@ def run(on_step, with_playback=False):
                         "Stream address (live channel)",
                         lambda: check_stream(client, stations))
                 else:
-                    channel = None
-                    report.note("--  A show's page, stream address: need the "
-                                "guide, not tested")
+                    # No channel to play -- an account with films it has
+                    # bought and no membership, say: a film is played
+                    # instead.
+                    film = report.step("A film in the Library",
+                                       lambda: check_film(client, page,
+                                                          titles or []))
+                    channel = film and report.step(
+                        "Stream address (film)",
+                        lambda: check_stream_of(client, film))
                 report.step("Subtitles", lambda: check_subtitles(
-                    client, home_items, titles or []))
+                    client, home_items, titles or [], film))
                 if channel and with_playback:
                     report.step("Playback, licence and heartbeat",
                                 lambda: check_playback(channel))
@@ -210,6 +220,14 @@ def check_guide(client):
     live = [s for s in stations if s.now and s.now.video_id]
     if not live:
         offered = _purchase_prompts(response)
+        if offered * 2 >= len(stations):
+            # Nothing plays and most channels offer a purchase: an account
+            # without a YouTube TV membership, which is not a fault
+            # (2026-12-30, an account with bought films and no membership:
+            # 240 of 267; the rest offered nothing at all).
+            raise Skipped("no YouTube TV membership: %d of %d channels offer "
+                          "a purchase; a film is tested instead"
+                          % (offered, len(stations)))
         if offered:
             raise Problem("%d channel(s), none playable now: %d offer a "
                           "purchase instead (is the YouTube TV membership "
@@ -223,7 +241,7 @@ def check_library(client):
     """A refusal fails; an empty Library is fine."""
     page = client.library()
     items = epg.parse_items(page)
-    return items, "%d item(s) on the first page" % len(items)
+    return (page, items), "%d item(s) on the first page" % len(items)
 
 
 def check_networks(client):
@@ -258,6 +276,83 @@ def check_show_page(client, stations):
     raise Skipped("no channel's programme names its show")
 
 
+FILM_FILTERS = ("Purchased", "Movies")
+
+
+def _film_tiles(client, page):
+    """The tiles under the Library's Purchased and Movies filters, where
+    every one is a film; a filter not selected arrives with only a token
+    (epg.library_filters)."""
+    tiles = []
+    for section in epg.library_filters(page) or []:
+        if section.title not in FILM_FILTERS:
+            continue
+        items = list(section.items)
+        if not items and section.token:
+            items = epg.parse_items(client.continuation(section.token))
+        tiles.extend(items)
+    return tiles
+
+
+def check_film(client, page, library):
+    """A film in the Library that plays: its page's first playable copy,
+    as choosing it plays it (route_play_movie). The Purchased and Movies
+    filters first -- the first page is mostly shows and sports (a box,
+    2026-12-30: no film among its first fourteen)."""
+    films = _film_tiles(client, page)
+    candidates = [(item, True) for item in films] + \
+        [(item, False) for item in library]
+    tried = 0
+    for item, known_film in candidates:
+        if item.playable and known_film:
+            return item.video_id, "found"
+        if not item.browse_id or tried >= FILM_TRIES:
+            continue
+        if not known_film and getattr(item, "content_type", "") not in (
+                "", "MOVIE"):
+            continue
+        tried += 1
+        title_page = client.browse(item.browse_id)
+        header = epg.title_header(title_page) or {}
+        if not known_film and header.get("contentType") != "MOVIE":
+            continue     # a show, a team: its page says so
+        found = [i for tab in epg.browse_tabs(title_page, least=1)
+                 for i in tab.items if i.playable] or \
+            [i for i in epg.parse_items(title_page) if i.playable]
+        if found:
+            return found[0].video_id, "found under %s" % (
+                "a film filter" if known_film else "the first page")
+    raise Skipped("no film that plays in the Library")
+
+
+def check_stream_of(client, video_id):
+    """One title's player answer, as check_stream reads a channel's."""
+    try:
+        response = client.player(video_id, api.new_cpn())
+    except api.NotPlayable:
+        raise Problem("the film is not playable on this account")
+    return video_id, _stream_answer(response)
+
+
+def _stream_answer(response):
+    """What check_stream says of a playable player answer."""
+    status = (response.get("playabilityStatus") or {}).get("status")
+    if status != "OK":
+        raise Problem("not playable: %s" % (status or "no status"))
+    streaming = response.get("streamingData") or {}
+    formats = streaming.get("adaptiveFormats") or []
+    address = streaming.get("serverAbrStreamingUrl")
+    if not address:
+        raise Problem("playable, but no SABR address in the answer")
+    if not formats:
+        raise Problem("playable, but no formats in the answer")
+    if not sabr_bridge.solve_n(address):
+        raise Problem("the address could not be signed: %s"
+                      % sabr_bridge.last_failure().split(":")[0][:60])
+    return "SABR, %d format(s), DRM %s, signed" % (
+        len(formats), "yes" if streaming.get("drmParams") else "no")
+
+
 def check_stream(client, stations):
     """A live channel's player answer: playable, with a SABR address, the
     formats the bridge serves and the DRM parameters the licence needs.
@@ -287,22 +382,11 @@ def check_stream(client, stations):
         if status != "OK":
             last = status or "no status"
             continue
-        streaming = response.get("streamingData") or {}
-        formats = streaming.get("adaptiveFormats") or []
-        address = streaming.get("serverAbrStreamingUrl")
-        if not address:
-            raise Problem("playable, but no SABR address in the answer")
-        if not formats:
-            raise Problem("playable, but no formats in the answer")
-        # Signed as a play signs it: YouTube answers an address whose n was
-        # not put through the player's own transform with a 403, so a
-        # player release that breaks the solver breaks every play
-        # (e03ac44d, 2026-12-30) and is caught here, without playing.
-        if not sabr_bridge.solve_n(address):
-            raise Problem("the address could not be signed: %s"
-                          % sabr_bridge.last_failure().split(":")[0][:60])
-        return station.now.video_id, "SABR, %d format(s), DRM %s, signed" % (
-            len(formats), "yes" if streaming.get("drmParams") else "no")
+        # Signed as a play signs it (_stream_answer): YouTube answers an
+        # address whose n was not put through the player's own transform
+        # with a 403, so a player release that breaks the solver breaks
+        # every play (e03ac44d, 2026-12-30) and is caught here.
+        return station.now.video_id, _stream_answer(response)
     raise Problem("%d channel(s) tried, none playable (%s)"
                   % (min(len(stations), 5), last))
 
@@ -329,11 +413,13 @@ def _recorded(client, home, library):
     return unique
 
 
-def check_subtitles(client, home, library):
+def check_subtitles(client, home, library, film=None):
     """One caption track of a recorded title, fetched as a play fetches it
     (no file is written). Live channels carry no captions, so a title that
     turns out to be live is passed over."""
     titles = _recorded(client, home, library)
+    if film:
+        titles = [Item(video_id=film)] + titles
     live = unplayable = 0
     for item in titles[:CAPTION_TRIES * 2]:
         try:
@@ -413,9 +499,12 @@ def _moved_on(player):
 
 
 def check_playback(video_id):
-    """Plays the live channel muted: the licence (only a playing stream's
-    Widevine module can ask for one), the picture moving on, and the first
-    heartbeat being acknowledged."""
+    """Plays the live channel (or the film) muted: the licence (only a
+    playing stream's Widevine module can ask for one), the picture moving
+    on, and the first heartbeat being acknowledged. A bought film licensed
+    for SD only is played again at 480p by the service when its first play
+    cannot decrypt (license_proxy._note_sd_only); the picture moving on
+    covers that second play too."""
     player = xbmc.Player()
     if player.isPlaying():
         raise Skipped("Kodi is playing something, not interrupted")
