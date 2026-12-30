@@ -7,7 +7,8 @@ track, and lets the rest go:
 
 - what is let go is no longer claimed as held, so the server sends it again;
 - asked for again (a long rewind), it is fetched from its own start time;
-- an on-demand title keeps everything, as before.
+- an on-demand title lets go the same way (2026.12.31): a film used to keep
+  all of itself.
 """
 import os, sys
 SP = os.path.dirname(os.path.abspath(__file__))
@@ -132,16 +133,22 @@ check("and the playback goes on from there",
       (live.segment(146, 1021), live.segment(149, 1021)),
       (b"146:1021", b"149:1021"))
 
-# -- on demand: nothing is let go ----------------------------------------
+# -- on demand: let go as well, and a rewind fetches again --------------------
+# A film kept every segment it played -- a 2h10 film at 1080p, gigabytes --
+# and its session was never forgotten either (sabr_bridge.lookup evicts it
+# now). It lets go the same way, and asks again from a segment's own time.
 film = session(False)
-edge[0] = 1000
+edge[0] = 2000
 film.position = 1000 * 5000 - 2500
 for seq in range(1000, 1060):
-    edge[0] = seq + 3
     film.segment(146, seq)
     film.segment(149, seq)
-check("an on-demand title keeps every segment, as before",
-      (min(film.segments[146]), film._floor), (1000, None))
+check("an on-demand title lets go of what is behind it too",
+      (min(film.segments[146]) > 1000, film._floor is not None), (True, True))
+asked_from[:] = []
+check("and a rewind to its start fetches it again, from its own time",
+      (film.segment(146, 1002), asked_from[:1]),
+      (b"146:1002", [film._start_of(1002)]))
 
 print("failures:", fails)
 sys.exit(1 if fails else 0)

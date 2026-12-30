@@ -50,6 +50,10 @@ class Station(object):
 
 class FakeEpg(object):
     @staticmethod
+    def library_filters(page):
+        return page.get("filters", [])
+
+    @staticmethod
     def any_rows(page, least=2):
         return page.get("rows", [])
 
@@ -291,6 +295,50 @@ auth.signed_in = lambda: True
 check("an error shows its type and HTTP code only",
       selftest.shown(api.ApiError("player: HTTP 403 for secret-video-id")),
       "ApiError (HTTP 403)")
+
+
+# -- no membership: the guide is not a failure, and a film is tested -----------
+class NoMembership(Client):
+    def epg(self, hours=2):
+        return {"stations": [Station("") for _ in range(10)]}
+
+    def library(self):
+        class Filter(object):
+            title, items, token = "Purchased", [], "purchased-token"
+        return {"items": [Item(browse_id="showA")], "filters": [Filter()]}
+
+    def continuation(self, token):
+        return {"items": [Item(browse_id="filmA")]} if token == \
+            "purchased-token" else {}
+
+    def browse(self, browse_id):
+        if browse_id == "filmA":
+            return {"episodes": [Item("bought1")]}
+        return Client.browse(self, browse_id)
+
+
+for station in NoMembership().epg()["stations"]:
+    station.now = None
+real_prompts = selftest._purchase_prompts
+selftest._purchase_prompts = lambda response: 6
+selftest.api.Api = NoMembership
+reset_kodi()
+failed, text = run(with_playback=True)
+lines = [l for l in text.splitlines() if "  " in l and not l.startswith(" ")]
+check("no membership: the guide is said, not failed",
+      [l for l in lines if "Live guide" in l],
+      ["--  Live guide: no YouTube TV membership: 6 of 10 channels offer a "
+       "purchase; a film is tested instead"])
+check("a film from the Library is found, its stream tested and played",
+      ([l.split(": ", 1)[0].split("]  ")[-1] for l in lines
+        if "film" in l.lower() and "OK" in l],
+       kodi["played"][0][0] if kodi["played"] else None),
+      (["A film in the Library", "Stream address (film)"],
+       "plugin://plugin.video.youtubetv/?action=play&video_id=bought1"
+       "&label=Test+connection&selftest=1"))
+check("and nothing failed", (failed, [l for l in text.splitlines() if "FAIL" in l]), (0, []))
+selftest._purchase_prompts = real_prompts
+selftest.api.Api = Client
 
 
 # -- the play ------------------------------------------------------------------

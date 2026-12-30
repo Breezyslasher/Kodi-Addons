@@ -4322,7 +4322,8 @@ served tries again). The start times in `held` are kept -- a few bytes each
 - a video ask below the floor (a rewind of more than five minutes) is asked
   for from its own start time (`_start_of`), as an audio switch is, instead
   of "segment N is behind the session";
-- on-demand titles keep everything, as before.
+- on-demand titles kept everything until 2026.12.31, when a film was found
+  to hold all of itself; they let go the same way now.
 
 Log: "keeping the last 60 segments; letting go of those before N" once per
 playback, and "N of I was let go; asking for it again from T ms" on a
@@ -4345,6 +4346,68 @@ heartbeats acknowledged, the memory floor set at five minutes; switching
 to Secondary and back took 0.11 and 0.16 s from "Closing stream player"
 to the new audio, the Secondary track kept up in the background, with no
 refresh bringing video twice.
+
+### Bought films licensed for SD only (2026.12.31)
+
+On an account with bought films and no membership (2026-12-30), John Wick
+3's licence granted HD, SD and audio and it played at 1080p; Rogue One's
+granted `DRM_TRACK_TYPE_SD` and `_AUDIO` only. Its first play asked for
+1080p -- nothing says otherwise before the licence -- so ISA had no key for
+the video it was given: "InitializeSession: Failed to initialize a DRM
+session for the stream", "Codec id 27 require extradata", end of stream three
+seconds in. The service never saw it playing. The second play, capped at
+480p by the recorded licence, played. So the licence proxy, which sees the
+grant in the service, marks a first play of an on-demand title asked above
+SD and granted SD only (`license_proxy._note_sd_only`), and the service
+plays it again once Kodi has stopped (`service.play_sd_again`), once per
+title per run. `tools/checks/test_sd_retry.py`.
+
+### Following only this add-on's plays (2026.12.31)
+
+The heartbeat and the position reports followed whatever Kodi played,
+reading the last YouTube TV play's context file, so another add-on's video
+was heartbeated as the last YouTube TV title and Kodi said "Stream stopped"
+over it. They now follow a play only while Kodi plays this add-on's stream
+-- the bridge's address on the licence proxy's port, or a plugin url
+(`service.is_ours`). `tools/checks/test_follow.py`.
+
+### What a review of the service found (2026.12.31)
+
+A read of the service, the bridge and the routes (2026-12-30), each finding
+checked against the code before it was fixed (`tools/checks/test_review.py`
+unless named):
+
+- **Memory.** A film kept every segment (`_let_go` ran for live only), and
+  `sabr_bridge._sessions` was never emptied in the service, so every
+  finished play kept what it held. Films let go like live now (a rewind
+  past five minutes asks again from the segment's own time,
+  `test_memory.py`), and a session opening evicts the others.
+- **Going straight on.** The service took a new play to be the first since
+  a stop, and switched what it followed on a fresh context file -- written
+  before the stream is built, so a play that never started took the
+  heartbeat away from the one still playing. A new play is now a change of
+  the file Kodi plays: the last one's heartbeat and reports are closed, and
+  Up Next, Skip Buttons and autoplay are set up for the new one.
+- **A live channel after a film** kept the film's reporter, fed by the
+  channel's clock (`Watchtime.adopt` returned before resetting); **the same
+  title picked again** kept the last session's heartbeat. Both are keyed on
+  (video id, cpn) and reset on any change.
+- **A seek made while paused** was reported as watched.
+- **The proxy** was restarted on every saved setting once it had fallen
+  back to another port; it compares the port it was asked for now.
+- **action=browse_section** fell through to the front page.
+- **A revoked sign-in** (`invalid_grant`) was kept, so "Sign in" never came
+  back; it is forgotten now. A refresh that could not reach Google keeps it.
+
+### Test connection without a membership (2026.12.31)
+
+On that account the guide offered a purchase on 240 of 267 channels, and
+Test connection failed the guide and tested no stream at all. When no
+channel plays and at least half offer a purchase, the guide step says "no
+YouTube TV membership" instead, and the stream and play steps use a film
+from the Library (`selftest.check_film`): first the tiles under its
+Purchased and Movies filters, then a first-page title whose page header says
+`MOVIE` -- that account's first page held fourteen shows and sports.
 
 ## A kept client and an expired token
 

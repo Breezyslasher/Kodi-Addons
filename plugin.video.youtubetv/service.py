@@ -71,7 +71,10 @@ class Heartbeat(object):
         """
         if not context.get("video_id"):
             return
-        if context.get("video_id") == self.video_id:
+        # The same title picked again is a new session: a new cpn and a
+        # heartbeat token of its own.
+        if (context.get("video_id"), context.get("cpn")) == (
+                self.video_id, self.cpn):
             return
         self.reset()
         params = context.get("heartbeat") or {}
@@ -156,12 +159,16 @@ class Watchtime(object):
         self._video_id = None
 
     def adopt(self, context, client):
-        if not context.get("video_id") or context.get("is_live"):
+        key = (context.get("video_id"), context.get("cpn"))
+        if not key[0] or key == self._video_id:
             return
-        if context["video_id"] == self._video_id:
-            return
+        # Any other play closes the last one's reports -- a live channel
+        # too, which used to return first and leave the last title's
+        # reporter fed by the channel's clock.
         self.reset()
-        self._video_id = context["video_id"]
+        self._video_id = key
+        if context.get("is_live"):
+            return
         reporter = stats.Reporter(
             tracking=context.get("tracking") or {},
             video_id=context["video_id"],
@@ -173,7 +180,7 @@ class Watchtime(object):
                           "videostatsWatchtimeUrl, so nothing to report to")
             return
         self.reporter = reporter
-        kodiutils.log("position reports: following %s" % self._video_id)
+        kodiutils.log("position reports: following %s" % context["video_id"])
 
     def tick(self, player):
         if not self.reporter:
@@ -226,6 +233,53 @@ class EndWatcher(xbmc.Player):
 
     def onPlayBackStopped(self):
         self.ended = False
+
+
+def is_ours(path, port):
+    """Whether Kodi is playing this add-on's stream: the bridge's address on
+    the licence proxy, or one of its plugin urls.
+
+    The heartbeat and the position reports used to follow whatever Kodi
+    played, reading the last YouTube TV play's context file -- so another
+    add-on's video (regular YouTube's, say) was heartbeated as the last
+    YouTube TV title, YouTube answered that it was not playing, and Kodi
+    said "Stream stopped" over a video that had nothing to do with it; an
+    on-demand title could have its position reported from another video's
+    clock."""
+    path = path or ""
+    return (path.startswith(PLUGIN_URL)
+            or (bool(port) and path.startswith("http://127.0.0.1:%d/" % port)))
+
+
+def playing_path(player):
+    try:
+        return player.getPlayingFile()
+    except Exception:  # noqa: BLE001 -- stopped between the check and this
+        return ""
+
+
+def play_sd_again(retry, retried):
+    """Play a bought film again at SD after its first play could not
+    decrypt (license_proxy._note_sd_only). Once per title per service run:
+    a second failure is not answered with a third play."""
+    video_id = retry.get("video_id")
+    license_proxy.clear_sd_retry()
+    if not video_id or video_id in retried:
+        return False
+    retried.add(video_id)
+    query = {"action": "play", "video_id": video_id,
+             "label": retry.get("label") or ""}
+    if retry.get("selftest"):
+        query["selftest"] = "1"
+    url = PLUGIN_URL + "?" + urlencode(query)
+    kodiutils.log("playing %s again at %dp: its first play asked for more "
+                  "than its licence covers" % (video_id,
+                                               license_proxy.SD_HEIGHT))
+    item = xbmcgui.ListItem(retry.get("label") or "", path=url)
+    item.getVideoInfoTag().setMediaType("video")
+    item.setProperty("IsPlayable", "true")
+    xbmc.Player().play(url, item)
+    return True
 
 
 def upnext_installed():
@@ -376,23 +430,62 @@ def main():
     # Whether Skip Buttons has the end of the current episode in hand: the
     # countdown box at the very end is only the fallback without it.
     skip_armed = False
+    # Titles already played again at SD (play_sd_again).
+    sd_retried = set()
+    # The context of the play the heartbeat and the position reports
+    # follow: this add-on's own, never another add-on's (is_ours), and the
+    # file Kodi was playing when it was adopted.
+    followed = None
+    followed_path = None
 
     while not monitor.abortRequested():
         if monitor.settings_changed:
             monitor.settings_changed = False
-            if license_proxy._port() != proxy.port:
+            if license_proxy._port() != proxy.requested:
                 kodiutils.log("proxy port changed, restarting it")
                 proxy.stop()
                 proxy = license_proxy.LicenseProxy()
                 proxy.start()
 
         player = xbmc.Player()
+        retry = license_proxy.sd_retry()
+        if retry and not player.isPlaying():
+            # The first play could not decrypt and has stopped.
+            play_sd_again(retry, sd_retried)
+        elif retry and time.time() - retry["t"] > 20:
+            # Still playing well after the licence: it decrypted after all.
+            kodiutils.log("%s plays at its first try; not playing it again"
+                          % retry.get("video_id"))
+            license_proxy.clear_sd_retry()
         if player.isPlayingVideo():
             context = kodiutils.read_json(
                 license_proxy.CONTEXT_FILE, default={}) or {}
-            if not was_playing:
+            path = playing_path(player)
+            if not was_playing or path != followed_path:
+                # A new play: the first since a stop, or another file Kodi
+                # went straight on to -- the next episode from Skip Buttons
+                # or Up Next, a channel picked over a channel. Whatever was
+                # followed for the last one is closed first. A context file
+                # written for a play that never started (route_play wrote
+                # it, then could not build the stream) is not adopted:
+                # what Kodi plays has not changed.
+                if was_playing:
+                    kodiutils.log("went straight on to another file")
+                    if heartbeat.video_id:
+                        heartbeat.reset()
+                    if watchtime.reporter:
+                        watchtime.reset()
+                    if skip_armed and watcher.skip is not None:
+                        watcher.skip.reset()
+                followed_path = path
                 fresh = time.time() - float(context.get("created") or 0) < 120
-                ours = context if fresh and context.get("video_id") else None
+                mine = is_ours(path, proxy.port)
+                if not mine:
+                    kodiutils.log("playing something that is not this "
+                                  "add-on's: nothing is followed for it")
+                ours = (context if mine and fresh and context.get("video_id")
+                        else None)
+                followed = ours
                 # Settings > Test connection's play: nothing is reported or
                 # followed for it, only the heartbeat that keeps it playing.
                 if ours and ours.get("selftest"):
@@ -408,17 +501,18 @@ def main():
                     watcher.skip.tick(player.getTime(), time.time())
                 except Exception as exc:  # noqa: BLE001
                     kodiutils.log("skip buttons: %s" % exc)
-            heartbeat.adopt(context)
-            heartbeat.tick()
-            if (kodiutils.get_setting_bool("report_progress", True)
-                    and not context.get("selftest")):
+            if followed:
+                heartbeat.adopt(followed)
+                heartbeat.tick()
+            if (followed and kodiutils.get_setting_bool("report_progress", True)
+                    and not followed.get("selftest")):
                 if reporter_client is None:
                     try:
                         reporter_client = api.Api()
                     except auth.AuthError:
                         reporter_client = None
                 if reporter_client is not None:
-                    watchtime.adopt(context, reporter_client)
+                    watchtime.adopt(followed, reporter_client)
                     watchtime.tick(player)
         else:
             if heartbeat.video_id:
@@ -436,6 +530,8 @@ def main():
             if skip_armed and watcher.skip is not None:
                 watcher.skip.reset()          # closes any button left up
             ours = None
+            followed = None
+            followed_path = None
             was_playing = False
             skip_armed = False
 

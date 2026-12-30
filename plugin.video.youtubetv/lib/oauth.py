@@ -306,6 +306,13 @@ def access_token():
         fresh = refresh(client_id, secret, stored["refresh_token"])
     except OAuthError as exc:
         kodiutils.log_error("oauth refresh failed: %s" % exc)
+        if "invalid_grant" in str(exc):
+            # Revoked, or the project's grant gone: the stored token will
+            # never work again, and keeping it hid "Sign in" from the menu
+            # while every call failed after a refresh that could not succeed.
+            forget()
+            kodiutils.log_error("oauth: the sign-in was revoked; signed out")
+            return ""
         return token
     save(fresh)
     kodiutils.log("oauth: access token refreshed")
