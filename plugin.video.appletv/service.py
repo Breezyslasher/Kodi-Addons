@@ -261,9 +261,10 @@ class SubtitleFiller(object):
 
     TRACKS_AT_ONCE = 4      # beside the video's own downloads
     SEGMENTS_AT_ONCE = 12
-    # A seek this close past a section's start is taken to land in the section
-    # before: InputStream Adaptive placed 154.364 s, 0.004 s past Tehran
-    # S1E2's episode section start, in the recap before it.
+    # Only when Kodi shows no chapters to read the section from: a seek this
+    # close past a section's start is taken to land in the section before
+    # (InputStream Adaptive placed 154.364 s, 0.004 s past Tehran S1E2's
+    # episode section start, in the recap before it).
     SECTION_EDGE = 0.4
 
     def __init__(self):
@@ -323,10 +324,28 @@ class SubtitleFiller(object):
         timing when they are."""
         with self._lock:
             starts, sub_dir = self._starts, self._dir
-            if not starts or not sub_dir:
-                return
+        if not starts or not sub_dir:
+            return
+        # Which section InputStream Adaptive put playback in: it reports its
+        # sections to Kodi as chapters, so the chapter shown once the seek has
+        # settled is the one, where a guess from the position near a boundary
+        # was not (Skip recap to 154.695 s landed in Tehran S1E2's episode
+        # section, which the guess placed in the recap).
+        xbmc.sleep(1500)
+        chapter = 0
+        try:
+            if xbmc.getInfoLabel("Player.ChapterCount") == str(len(starts)):
+                chapter = int(xbmc.getInfoLabel("Player.Chapter") or 0)
+        except ValueError:
+            chapter = 0
+        if 1 <= chapter <= len(starts):
+            new = starts[chapter - 1]
+        else:
             here = [st for st in starts if st + self.SECTION_EDGE <= position]
             new = here[-1] if here else 0.0
+        with self._lock:
+            if self._dir != sub_dir:
+                return          # the play changed meanwhile
             if abs(new - self.origin) < 0.5:
                 return
             self.origin = new
