@@ -265,16 +265,24 @@ def check_play(name, query):
             failures.append(name)
             return
         var = [l for l in r.text.splitlines() if l and not l.startswith("#")]
-        segs, keys = 0, []
+        segs, keys, sections = 0, [], 0
         if var:
             vr = requests.get(urllib.parse.urljoin(r.url, var[0]), timeout=20, headers={"User-Agent": "Mozilla/5.0"})
             segs = vr.text.count("#EXTINF")
             keys = sorted(set(re.findall(r"#EXT-X-KEY:METHOD=[A-Z0-9-]+", vr.text)))
+            sections = vr.text.count("#EXT-X-DISCONTINUITY") + 1
         ok = r.status_code == 200 and r.text.startswith("#EXTM3U") and segs > 0 and \
             not any("SAMPLE-AES" in k for k in keys)
-        detail = "%s variants=%d segs=%d keys=%s subs=%d isa=%s" % (
-            r.status_code, r.text.count("#EXT-X-STREAM-INF"), segs, keys or "none", len(li.subs),
+        detail = "%s variants=%d segs=%d sections=%d keys=%s subs=%d isa=%s" % (
+            r.status_code, r.text.count("#EXT-X-STREAM-INF"), segs, sections, keys or "none", len(li.subs),
             li.props.get("inputstream"))
+        if sections > 1 and li.subs and li.props.get("inputstream") == "inputstream.adaptive":
+            # Kodi times external subtitle files by a clock that jumps by a
+            # section's length when InputStream Adaptive seeks across
+            # sections (Apple TV #147, fixed in #199). A resume (StartOffset)
+            # is such a seek: these subtitles can drift.
+            print("NOTE  %-36s %d sections with external subtitles: subtitles may drift after a seek"
+                  % (name, sections))
     print(scrub("%s  %-36s %s" % ("OK  " if ok else "FAIL", name, detail)))
     if not ok:
         failures.append(name)
