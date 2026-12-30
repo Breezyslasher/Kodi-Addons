@@ -37,6 +37,8 @@ on:
       - 'plugin.video.jafc/**'
       - 'plugin.video.tubitv/**'
       - 'plugin.video.plexondemand/**'
+      - 'plugin.video.youtubetv/**'
+      - 'tools/checks/stubs/**'
       - 'plugin.program.netflixgames/**'
       - 'plugin.video.netflix/resources/lib/utils/graphql_params.py'
       - 'script.module.skipbuttons/lib/**'
