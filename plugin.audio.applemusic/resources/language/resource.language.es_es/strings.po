@@ -94,3 +94,15 @@ msgstr "URI de canales"
 msgctxt "#30027"
 msgid "EPG URI"
 msgstr "URI de la guía de programación (EPG)"
+
+msgctxt "#30028"
+msgid "Test connection"
+msgstr "Probar conexión"
+
+msgctxt "#30029"
+msgid "Checks that the add-on can reach the service with your settings, and shows a report you can add to a bug report. It holds no private data; Kodi's log has the details (check it before sharing)."
+msgstr "Comprueba que el complemento puede conectarse al servicio con tu configuración y muestra un informe que puedes adjuntar al comunicar un error. No contiene datos privados; los detalles están en el registro de Kodi (revísalo antes de compartirlo)."
+
+msgctxt "#30030"
+msgid "Also play a song for a few seconds, muted, to test the licence? It uses your Apple Music stream for a moment. Nothing is saved to your account."
+msgstr "¿Reproducir también una canción durante unos segundos, sin sonido, para comprobar la licencia? Utiliza tu flujo de Apple Music durante un instante. No se guarda nada en tu cuenta."
