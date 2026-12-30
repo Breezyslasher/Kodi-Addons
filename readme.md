@@ -253,6 +253,21 @@ See the [addon README](script.webhook.runner/README.md) for details.
 
 ---
 
+### [YouTube TV](plugin.video.youtubetv/) *(experimental)*
+Your YouTube TV subscription in Kodi: the live channel list, the 7-day guide, Home, your Library, Networks, YouTube TV's own categories, search, and recording a series from the context menu.
+
+**How it works:** Signing in used to mean exporting a cookie jar from a browser, and on cookies YouTube TV does hand out a `dashManifestUrl` — the DASH path worked and is what most of the protocol notes were written against. A **device-code token is never offered one**: eight request shapes were tried, five sending less than the browser and three sending more, and all eight came back `dash=False`. So retiring the cookie jar for a one-off Google API project meant there was no manifest left to fetch, and the addon now speaks Google's own **SABR** protocol and bridges the result back to InputStream Adaptive as DASH over localhost. Beside it runs a licence proxy for YouTube's JSON-wrapped, rotating-key Widevine exchange, which ISA cannot speak on its own. The `n` parameter every media URL carries is solved by a JavaScript interpreter written in Python, so no box needs node or deno installed.
+
+**Confirmed working:** Kodi 21.3 and 22.0 on Linux x86-64, and Kodi 21.2 on Android ARM64 — live channels and films, with metadata, artwork and 1080p Widevine playback. Should also work on Windows, macOS, Linux ARM (LibreELEC, Raspberry Pi) and other Android devices, which meet the same requirements. **Cannot work on iOS, tvOS or Xbox**, which have no Widevine CDM.
+
+**Known limits:** private, undocumented endpoints that may change without notice. The guide's live preview mosaic is the one feature of the official app not implemented. Sign-in needs your own Google API project — the addon ships none, and reuses the YouTube addon's if you have it set up.
+
+See the [addon README](plugin.video.youtubetv/README.md) for the full picture, and [the protocol notes](plugin.video.youtubetv/docs/youtube-tv-protocol.md) for how it was worked out.
+
+**Requirements:** a paid YouTube TV subscription, Kodi 21+, InputStream Adaptive 21.5.22+ with a working Widevine CDM, and the addon's service enabled
+
+---
+
 ## Installation
 
 ### Method 1: Repository Installation (Recommended)
@@ -297,6 +312,7 @@ Kodi-Addons/
 ├── script.webhook.runner/           # Webhook runner addon
 ├── service.watchparty/              # Watch Party sync addon
 ├── plugin.video.tubitv/             # TubiTV addon
+├── plugin.video.youtubetv/          # YouTube TV addon
 ├── repository.breezyslasher/        # Repository metadata
 ├── zips/                           # Generated ZIP files
 ├── tools/                          # Local build helpers
@@ -322,6 +338,7 @@ Each addon has its own license:
 - **Watch Party**: MIT
 - **Webhook Runner**: MIT
 - **TubiTV**: GPL-2.0-or-later
+- **YouTube TV**: GPL-3.0-or-later
 
 ## Links
 
