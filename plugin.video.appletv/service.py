@@ -350,6 +350,9 @@ class SubtitleFiller(object):
             kodiutils.log("Subtitles: reselect check failed: %s" % exc)
 
 
+# Seconds of playback before the pre-roll jump (default.apply_preroll_skip)
+PREROLL_DELAY = 2.0
+
 UPNEXT_ID = "service.upnext"
 
 
@@ -524,6 +527,7 @@ class Player(xbmc.Player):
         self.seeker = seeker
         self.skip = SkipButtons(self)
         self.subs = SubtitleFiller()
+        self._preroll = None
 
     def onAVStarted(self):
         # Only ours: every other player in Kodi is none of our business.
@@ -532,7 +536,7 @@ class Player(xbmc.Player):
                 return
         except Exception:
             return
-        self._preroll_jump()
+        self._preroll_arm()
         self.history.start(self)
         self.seeker.start(self)
         self.subs.start(self)
@@ -541,36 +545,43 @@ class Player(xbmc.Player):
         # is seeked from here once playback has begun.
         self.skip.start(self)
 
-    def _preroll_jump(self):
-        """Jump past Apple's pre-roll ident when Kodi did not open there.
-
-        The plugin sets the item's StartOffset, which Kodi 21 applies as the
-        stream opens; Kodi 22 drops it from a resolved plugin item, so the
-        idents (about 40 s) played in full. One-shot: the plugin writes the
-        point for each play, and it is cleared here."""
+    def _preroll_arm(self):
+        """Note this play's pre-roll jump, made by preroll_tick() once
+        playback has run PREROLL_DELAY seconds (see default.apply_preroll_skip:
+        a jump as the stream opens puts Kodi's subtitle timing off). One-shot:
+        the plugin writes the point for each play, and it is cleared here."""
+        self._preroll = None
         job = kodiutils.read_json(PREROLL_SKIP, default=None) or {}
         kodiutils.write_json(PREROLL_SKIP, {})
         try:
             start = float(job.get("start") or 0)
         except (TypeError, ValueError):
             return
-        if start < 2:
+        if start >= 2:
+            self._preroll = (start, time.monotonic())
+
+    def preroll_tick(self):
+        if not self._preroll:
             return
+        start, armed = self._preroll
+        if time.monotonic() - armed < PREROLL_DELAY:
+            return
+        self._preroll = None
         try:
             now = self.getTime()
         except Exception:
             return
         if now >= start - 2:
-            kodiutils.log("Pre-roll: Kodi opened at %.1fs, no jump needed" % now)
+            kodiutils.log("Pre-roll: already at %.1fs, no jump needed" % now)
             return
         try:
             self.seekTime(start)
-            kodiutils.log("Pre-roll: Kodi opened at %.1fs, ignoring StartOffset; "
-                          "jumped to %.1fs" % (now, start))
+            kodiutils.log("Pre-roll: jumped from %.1fs to %.1fs" % (now, start))
         except Exception as exc:
             kodiutils.log_error("Pre-roll jump failed: %s" % exc)
 
     def onPlayBackStopped(self):
+        self._preroll = None
         self.subs.stop()
         self.history.stop()
         self.seeker.reset()
@@ -578,6 +589,7 @@ class Player(xbmc.Player):
         self._release_leases()
 
     def onPlayBackEnded(self):
+        self._preroll = None
         self.subs.stop()
         self.history.stop()
         self.seeker.reset()
@@ -610,6 +622,7 @@ def main():
         history.tick(player)
         seeker.tick(player)
         player.skip.tick(player)
+        player.preroll_tick()
         if monitor.waitForAbort(1):
             break
     history.stop()

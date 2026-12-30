@@ -188,10 +188,6 @@ SEEK_CONTEXT = "seek_context.json"
 # Where the plugin asked playback to open (past Apple's pre-roll ident), for
 # the service to jump to if Kodi ignored the item's StartOffset.
 PREROLL_SKIP = "preroll_skip.json"
-# Apple's video timestamps start here in every asset (each section's first
-# frame of Tehran S1E2 is at 10.000 s), the same 10 s its subtitles'
-# X-TIMESTAMP-MAP=MPEGTS:900000 names, so the two cancel (see _merge_vtt).
-VIDEO_PTS_BASE = 10.0
 # Subtitle tracks the plugin left for the service to fill in during playback.
 SUBTITLE_FILL = "subtitle_fill.json"
 # A subtitle file with no cues yet: Kodi takes it as an empty WebVTT track
@@ -1814,17 +1810,21 @@ class AppleTVApi(object):
         Each cue is shifted by the position of the asset it came from, which
         places it in stream time, plus the segment's own offset onto the
         picture: its X-TIMESTAMP-MAP=MPEGTS:<90 kHz>,LOCAL:<cue time> says the
-        cue time LOCAL plays at video timestamp MPEGTS (RFC 8216, 3.5). Apple's
-        video timestamps start at VIDEO_PTS_BASE (10 s) in every asset --
-        measured on Tehran S1E2, whose every section's first frame is at
-        10.000 s -- and Kodi times an external subtitle by the position it
-        shows (VideoPlayer: clock - ptsStart), which counts from that base. So
-        a cue at t plays t - LOCAL + MPEGTS/90000 - 10 s into its asset: 0 s
-        for Apple's usual MPEGTS:900000,LOCAL:0. Adding those 10 s, as this
-        did, put every subtitle 10 s late (#147). A segment without a map gets
-        0 s; delay, when given (the setting), replaces the offset for every
-        segment. STYLE blocks and cue text pass through untouched.
-        X-TIMESTAMP-MAP is dropped, as Kodi ignores it on an external file.
+        cue time LOCAL plays at video timestamp MPEGTS (RFC 8216, 3.5), so a
+        cue at t is shifted by MPEGTS/90000 - LOCAL: 10 s for Apple's usual
+        MPEGTS:900000,LOCAL:0. That is not where the cue plays in the asset --
+        Apple's video timestamps also start at 10 s in every asset (each
+        section's first frame of Tehran S1E2 is at 10.000 s) -- but Kodi times
+        an external subtitle by a clock that, with InputStream Adaptive and a
+        play that starts at 0, runs those 10 s ahead of the position it shows
+        (measured with a test file whose cues name their own time: 05:58 on
+        screen at 5:48). A play that starts in a later asset is off by that
+        asset's start instead, which is why the pre-roll is skipped by a jump
+        after playback has begun (default.apply_preroll_skip). A segment
+        without a map gets 10 s; delay, when given (the setting), replaces the
+        offset for every segment. STYLE blocks and cue text pass through
+        untouched. X-TIMESTAMP-MAP is dropped, as Kodi ignores it on an
+        external file.
         """
         import re
         map_re = re.compile(r'X-TIMESTAMP-MAP=(.*)', re.I)
@@ -1848,18 +1848,18 @@ class AppleTVApi(object):
             return "%02d:%02d:%06.3f" % (h, m, s)
 
         def map_offset(part):
-            """Seconds from a segment's cue times to its asset's position,
-            from its X-TIMESTAMP-MAP; 0.0 without one."""
+            """Seconds from a segment's cue times to Kodi's subtitle clock,
+            from its X-TIMESTAMP-MAP; 10.0 without one."""
             m = map_re.search(part)
             if not m:
-                return 0.0
+                return 10.0
             fields = dict(f.split(":", 1) for f in m.group(1).strip().split(",") if ":" in f)
             try:
                 mpegts = int(fields.get("MPEGTS", "900000").strip()) / 90000.0
                 local = to_sec(fields.get("LOCAL", "00:00:00.000").strip())
             except ValueError:
-                return 0.0
-            return mpegts - local - VIDEO_PTS_BASE
+                return 10.0
+            return mpegts - local
 
         out = ["WEBVTT", ""]
         offsets = set()
@@ -1876,7 +1876,7 @@ class AppleTVApi(object):
                 out.append(line)
             out.append("")
         if delay is None:
-            # Something other than [0] here is a title whose map differs from
+            # Something other than [10] here is a title whose map differs from
             # Apple's usual one.
             kodiutils.log("Subtitle timing from X-TIMESTAMP-MAP: offset(s) %s s"
                           % ", ".join("%g" % o for o in sorted(offsets)))
