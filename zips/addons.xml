@@ -6485,4 +6485,1068 @@ Browse them all, the films with sound or the silent ones, by genre, by character
         </assets>
     </extension>
 </addon>
+<addon id="plugin.video.youtubetv" name="YouTube TV" version="2026.12.30" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.0"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="21.5.22"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+		<import addon="service.upnext" version="1.1.0" optional="true"/>
+		<import addon="script.module.skipbuttons" version="1.0.2" optional="true"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">YouTube TV live channels and on-demand for Kodi (experimental)</summary>
+		<description lang="en_GB">Watch the live channel lineup and on-demand catalogue from your own YouTube TV subscription, playing back through InputStream Adaptive with Widevine DRM.
+
+EXPERIMENTAL: Google provides no public API for YouTube TV. This addon speaks the same private InnerTube endpoints as the YouTube TV web player, identifying itself as the WEB_UNPLUGGED client. Sign-in is by importing cookies from a browser already signed in to tv.youtube.com; Google does not permit scripted password login.
+
+Playback depends on the DASH manifest that the player endpoint offers alongside its own SABR streaming URL. The web player itself always takes the SABR path, so the DASH route is documented but lightly travelled -- if Google stops serving it, this addon stops working and there is no fallback short of reimplementing SABR.
+
+Features:
+* Live channel list and 7-day electronic programme guide
+* On-demand titles and search
+* Widevine playback via InputStream Adaptive, up to 1080p where the account allows
+* Local licence proxy handling YouTube's JSON-wrapped, rotating-key Widevine exchange
+
+Your subscription, your account, your lineup. Nothing is proxied through a third party.</description>
+		<disclaimer lang="en_GB">Not affiliated with or endorsed by Google LLC. YouTube and YouTube TV are trademarks of Google LLC. This addon uses private, undocumented endpoints that Google's terms of service do not permit third-party clients to call; use it with your own subscription and accept the risk to your account.</disclaimer>
+		<language></language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.png</fanart>
+		</assets>
+		<news>
+2026.12.30 - Plays again on YouTube's new player; Test connection
+- On Kodi 22, live channels stopped about twenty seconds in: its
+  InputStream Adaptive gives up after three attempts, not six, and the
+  bridge now answers within them.
+- YouTube's player e03ac44d moved the code that signs stream addresses,
+  and nothing could be played. It is read again.
+- Settings > Diagnostics > Test connection: checks the sign-in, the
+  guide, the Library, search, a show's page, a channel's stream and
+  captions, and can play a channel muted for a few seconds to test the
+  licence and heartbeat. Its report holds no private data.
+- A list whose rows all share one title (a syndicated show's episodes)
+  failed to open; it lists again.
+- A channel outside your plan (or every channel, when the membership has
+  stopped) said "We're processing this video" because a programme still
+  to come stood in for the one on now. It says it is not in your plan.
+
+2026.12.7.101 - Library and reminder as two menu items
+- A show's context menu has "add to / remove from library" and
+  "reminder". Each checks the show: adding or setting a reminder goes
+  straight ahead, removing or turning one off asks first.
+
+2026.12.7.100 - Library and reminder: only what applies
+- What YouTube TV calls Follow is a reminder, so it is called that now.
+- A show's context menu has one entry, "library and reminder...", which
+  checks the show and offers only what applies: add to or remove from
+  your library, set or turn off the reminder. On a show's own page the
+  menu holds just those two.
+
+2026.12.7.99 - Live TV no longer fills up memory
+- Every segment of a live playback was kept until it ended: over 3 GB
+  an hour at 1080p. Now the last five minutes are kept and older ones
+  are let go; rewinding further back fetches them again.
+- Follow on a show without YouTube TV's Follow button now says that
+  YouTube TV doesn't offer it there (most shows have none).
+
+2026.12.7.98 - Switching to a channel's Secondary audio is quick
+- On a live channel with more than one audio track, the other tracks
+  are now fetched alongside, as a multiview's channels are. Switching to
+  Secondary left about five seconds of silence while YouTube held the
+  first request for it; it is now played from what is already here.
+
+2026.12.7.97 - Follow, one channel of a multiview, clear history
+- Shows (in lists, in the guide, on a show's page) have "follow this
+  show" and "stop following this show" in the context menu, sending
+  the show page's own Follow button.
+- A "Watch in multiview" tile's context menu has "watch one channel":
+  pick a channel and it plays full screen on its own.
+- Settings > Account: Clear watch history and Clear search history, as
+  in YouTube TV's own Settings > Privacy, each asking first.
+
+2026.12.7.96 - Multiview switches no longer wait for the next segment
+- The request waiting for the next video segment (about five seconds
+  at the live edge) held everything else up, including the switch and
+  the fetching of the other channels' audio. It no longer does.
+
+2026.12.7.95 - Multiview switches play the new channel at once
+- After a switch the old channel no longer carries on for a few
+  seconds: every channel's audio is now fetched as it is made (a small
+  request per channel every five seconds), so the segment the switch
+  starts on is the picked channel's own.
+
+2026.12.7.94 - Faster multiview switches; heartbeat keeps its sign-in
+- Switching audio in a multiview no longer waits for the next video
+  segment to arrive before the new track starts (it took 2.4 to 5.7 s
+  on a box; the stand-in it serves needs no network at all).
+- A segment not made yet is answered "not yet" after half a second
+  instead of one and a half, so ISA stops a stream for a switch sooner.
+- The heartbeat and position reports took the sign-in once and kept it,
+  so after an hour of playback every heartbeat was refused (401). They
+  now use the current, refreshed one.
+
+2026.12.7.93 - Next episode through Skip Buttons
+- With script.module.skipbuttons installed (from this repository, as
+  the Starz add-on uses), its Next episode button comes up 15 seconds
+  before the end of an episode opened from a season list, counts down
+  ten seconds and plays the next one; Watch credits stays. YouTube TV
+  marks no credits, hence the fixed point.
+- With Up Next installed instead, its pop-up does it; with neither, the
+  add-on's own countdown at the very end.
+
+2026.12.7.92 - Play the next episode automatically
+- An episode opened from a show's season list now leads into the next
+  one when it plays to the end. With Up Next (service.upnext) installed,
+  its pop-up offers the next episode near the end, as in the Starz
+  add-on; without it, a ten-second countdown does, and Cancel or Stop
+  prevents it. Live TV and films are never followed.
+- The order comes from the season and episode numbers, not from
+  YouTube TV's own "up next" pick, which was another show's episode
+  half the time when checked.
+- Settings > Playback > Play the next episode automatically.
+
+2026.12.7.91 - Works with YouTube's new player (4478f82b)
+- YouTube shipped a new player script. The add-on could not work out the
+  value every video address needs from it, so videos would have stopped
+  playing once the add-on picked it up (it checks once a day). Fixed:
+  part of the new script was only reached from inside a block whose
+  clean-up step hid what was missing; the add-on now loads it anyway.
+
+2026.12.7.90 - Faster audio switching on live TV
+- Changing audio track on a live channel or a multiview took around nine
+  seconds: Kodi waited twice for a request the add-on was holding open
+  until YouTube made the next segment. Those requests are now answered
+  "not yet" after a second and a half, and Kodi asks again, so a switch
+  waits at most about that long at each point. Kodi's log shows these
+  as "Download failed, HTTP error 503" with a retry: that is expected.
+- Multiview: when YouTube will not send the new channel's sound for the
+  moment Kodi resumes on, the add-on no longer asks it first; it plays
+  what was already playing for that moment straight away.
+- Removed the .88 cookie-less request: YouTube never answered it.
+
+2026.12.7.89 - A clearer log line for audio switching
+- No change to playback. When the add-on asks YouTube for a switched
+  track's audio without the session cookie, the log now says whether
+  that request brought it or another one already had.
+
+2026.12.7.88 - Multiview switch: shorter, and one channel at a time
+- Switching to a channel that had not played for a while kept the old
+  channel's sound for up to five segments (about 25 seconds), not one.
+  The add-on now asks YouTube once more for those segments the way a
+  fresh session would, which is how switching at the very start of a
+  play always worked; the stand-in is only used if that fails too.
+- When the stand-in is used, it is exactly what was already playing for
+  that moment. One switch used to step through FOX, MS NOW and BBC.
+
+2026.12.7.87 - Multiview switch: work around YouTube
+- YouTube will not send a newly chosen channel's audio for the segment
+  Kodi resumes on: it only sends audio up to two segments behind the
+  newest video it has already sent, and Kodi is always further back
+  than that. Every channel's audio shares the same key and timeline, so
+  for that one segment the add-on now plays the channel you were on, and
+  the new channel is heard from the next segment, about five seconds
+  later. No more frozen picture.
+- Removed the two .85/.86 attempts that did not help, including the
+  retries that held the picture up for twenty seconds.
+
+2026.12.7.86 - Multiview switch: why YouTube kept skipping ahead
+- YouTube will not send audio more than two segments behind the newest
+  video the add-on says it holds, and Kodi keeps video about three
+  segments ahead. So the segment a switch needed was always just out of
+  reach. During a switch the add-on now reports video only up to the
+  segment it needs; YouTube may resend a little video, which is harmless.
+
+2026.12.7.85 - Multiview switch: the real culprit
+- Switching to a channel whose audio was fetched earlier, then switching
+  again, could stall for good: the add-on told YouTube it held every
+  segment from that channel's first to its last, including the ones it
+  was missing, so YouTube never sent the one Kodi was waiting for. Each
+  unbroken run is now reported separately.
+- When YouTube sends audio past the segment Kodi needs, the add-on asks
+  again from earlier instead of waiting.
+
+2026.12.7.84 - Multiview switch, second try
+- Switching channel in a multiview still stalled: asked for a segment's
+  audio from that segment's start, YouTube sends the segment after it.
+  The switch now asks from inside the segment before, which brings the
+  one Kodi is waiting for.
+
+2026.12.7.83 - Audio tracks on every title; multiview switch fixed
+- Any title with more than one audio track now lists them all in Kodi's
+  audio menu under YouTube TV's own names: a live channel's second audio
+  (Secondary, sometimes Tertiary) and a film's dubs (for example English
+  original, Spanish (Latin America)), each with its language.
+  Settings > Playback > Offer every audio track turns this off;
+  multiview channels are always offered.
+- Switching channel in a multiview stalled: Kodi asked for the new
+  channel's audio from a slightly earlier segment than the stream had got
+  to, and that segment never came. The switch now asks from the segment
+  Kodi wants.
+
+2026.12.7.82 - Multiview: switch which channel you hear
+- A multiview mosaic now lists one audio track per channel in Kodi's audio
+  menu, named after the channel, and starts on the one YouTube TV picks.
+  Choosing another switches to that channel's sound.
+- Starting a multiview takes a few seconds longer: each channel's audio is
+  fetched once at the start, because Kodi needs every track described up
+  front.
+
+2026.12.7.81 - Subtitles
+- Films and episodes now come with YouTube TV's captions as subtitles,
+  one per language (English on every title checked, Spanish on some).
+  Kodi's subtitle button turns them on; like YouTube TV, they start off.
+  Settings > Playback > Load subtitles turns the whole thing off.
+- Live channels offer no captions through YouTube TV's player.
+
+2026.12.7.80 - A live channel no longer freezes ten seconds in
+- A diagnostic that describes the first few fragments of a stream searched
+  the whole fragment for one of its boxes, media included. Bytes in the
+  media that happened to spell that box's name sent it into a loop with a
+  random count, while it held the lock every segment request waits on: the
+  picture froze, both tracks timed out after 20 seconds, and the next
+  request found the segment had been ready the whole time. It now reads
+  only the fragment's header, and only boxes whose size holds what they
+  claim.
+- A segment request that waited behind another one now checks whether that
+  one brought its segment before asking the server for more.
+
+2026.12.7.79 - The signature cipher, and an export for the online check
+- The url signature is now worked out the same way n is, by running the
+  player's own code: the new player hid it the same way. Playback did not
+  need it; the check that compares a stream with the same bytes fetched
+  as a plain file did, and now has its file url again.
+- Settings > Account > "Export sign-in for the GitHub check" (Advanced
+  level) shows the YOUTUBETV_OAUTH secret the repository's online check
+  signs in with. Shown on screen and saved to the profile, never logged.
+
+2026.12.7.78 - Play again on YouTube's new player
+- Every play failed with "The media url could not be signed". YouTube's
+  player 05692067 keeps all its strings in one table and makes the n
+  transform one branch of a dispatcher function, so there was nothing left
+  for the addon to extract. It now runs the player's own code for it,
+  in Python, loading only the parts that actually run.
+- Three things the bundled JavaScript engine got wrong, each enough to
+  make the transform fail: dates written with a time zone offset, a
+  splice with one argument, and continue inside a switch.
+- The page sometimes names an ES6 build of the player now, which also
+  declares a different signatureTimestamp. The addon asks for the ES5
+  build whatever the page names.
+
+2026.8.31.77 - Say what a shelf's rows actually carry
+- Family Feud's Season 24 episodes carry no synopsis at all: the field
+  read last build came back empty on every one of the 186, where Rick and
+  Morty's episodes have one. So that show has a title, a network, a rating
+  and "Recorded N months ago", and genuinely nothing else in text.
+- When a shelf's rows cannot be told apart by their titles, it now logs
+  what its renderers carried, field by field. "The addon does not read the
+  field" and "the service does not send it" looked the same from a log,
+  and they are not the same thing.
+- Family Feud's episodes do still differ on screen: each has its own
+  thumbnail, which is how YouTube TV's own app tells them apart.
+
+2026.8.31.76 - The episode synopsis was being dropped
+- Every episode in a season shelf carries a "description" -- Rick and
+  Morty's S9 E10 says "Tom Sawyer, broh." -- and none of it ever reached
+  Kodi. The subtitle reader looks at secondaryText, tertiaryText and
+  descriptionSnippet, and this is none of those.
+- It is the episode's own plot, so it is shown as the plot, in front of
+  the show's, which is the same sentence on every episode.
+- And where two rows' subtitles are word for word the same, the synopsis
+  is what tells them apart now: a show that names every episode after
+  itself still describes each one separately.
+- Checked and not true: a season shelf does not list the same episode more
+  than once. Rick and Morty's Season 9 answers with ten rows and ten
+  distinct episodes; three of them carry no stream because this account
+  cannot play them, and the versions of an episode stay nested inside it.
+
+2026.8.31.75 - Only the part that differs
+- Season 24's rows say "Game Show Network / TV-PG / Recorded 5 months ago"
+  on all 186 of them, and two thirds of that is identical everywhere. A
+  colliding row now gains only what differs -- "Family Feud -- Recorded 5
+  months ago" -- rather than the whole line 186 times.
+- Two rows that say exactly the same thing gain nothing, rather than
+  gaining the same suffix twice.
+
+2026.8.31.74 - Rows whose titles do not tell them apart
+- Dropping the offer rows cut Family Feud's page from 383 to 173 and its
+  Season 24 from 808 to 186, and left what was underneath: 186 rows all
+  reading "Family Feud". A syndicated show names every episode after
+  itself, with no episode names and no numbers to draw one from.
+- The guide already had this problem -- two recordings of one show listing
+  as the same word twice -- and the answer is the same: put the thing that
+  differs in the label. There it was the airing time; here it is whatever
+  the tile carries beside its title.
+- Only rows that actually collide are touched. A season whose episodes are
+  named is untouched, and so is a colliding row with nothing to tell it
+  apart by, which gains no empty suffix.
+- A shelf's log line now says what each row carries beside its title, so
+  the case where there is nothing to tell them apart by is visible rather
+  than guessed at.
+
+2026.8.31.73 - An episode's offers are not more episodes
+- Opening Family Feud's Season 23 listed 380 rows reading "Family Feud;
+  Game Show Network / TV-PG / 5d ago; Game Show Network / TV-PG / 2mo ago;
+  Family Feud..." -- each episode followed by its own offers.
+- Those rows are where an episode says where it can be watched: one per
+  service, each carrying the same video id as the episode above it, and
+  each with the service and the age written in the field a title comes
+  from. So each listed itself as an episode named after its own metadata,
+  and one of them is a thing to buy rather than a thing to play.
+- They are no longer listed. A season is its episodes.
+
+2026.8.31.72 - Seasons sort by their number even alphabetically
+- A folder keeps YouTube TV's own label -- "Season 1", "Season 40" -- and
+  sorts on a padded copy of it, "Season 0001" and "Season 0040". So a show
+  with forty seasons stays in order even if a view is switched to
+  alphabetical, where sorting on the text puts Season 10 before Season 2.
+- Renaming the folder to "Season 01" would have worked around Kodi's sort
+  by changing the service's own words. The sort title does the same job
+  without touching what is shown.
+- A label with no number in it, like "Extras", sorts as itself.
+
+2026.8.31.71 - Listings keep the order they were built in
+- Nothing here ever set a sort method, and that does not mean "unsorted":
+  Kodi applies whatever sort was last used for that content type. A show
+  with forty seasons -- The Kitchen has forty -- then reads "Season 1,
+  Season 10, Season 11 ... Season 2, Season 20", a channel's schedule stops
+  being chronological, and Home's rows stop being the order YouTube TV
+  chose. Every listing here is already in an order that means something.
+- The addon's own order is now asked for first, which is what makes it the
+  default, with alphabetical offered after it for anyone who wants it.
+
+2026.8.31.70 - A show with seasons opens on its seasons
+- Several seasons and the folders are now the whole listing. The page's own
+  episodes are not listed beside them, because they are the same episodes:
+  Family Feud carried 383 over thirteen seasons that hold 4,192 between
+  them, so a show that opened on 383 rows had buried what was asked for.
+  How many the page carried is logged, so nothing goes quietly.
+- A show with one season, or none, lists its episodes exactly as before.
+  One shelf is not a menu.
+- "Lead cast" and "Suggested" are no longer folders inside a show. They
+  arrive empty with a token each and read "Lead cast (0)" and
+  "Suggested (0)" under the episodes. They are on the show's context menu
+  now, under "Cast and suggested titles" -- which is where a film has kept
+  them all along.
+- The "Extras" shelf turns out to hold episodes, at least on the one title
+  on this account that has any in it: Family Feud's 69 are titled
+  "Bailey Family vs. Eldafrawy Family" and the like, and all 69 are absent
+  from the numbered seasons. It keeps YouTube TV's own label rather than
+  being renamed to something this addon decided it meant.
+
+2026.8.31.69 - A show's seasons are folders, not one list of 3,822
+- Opening Family Feud fetched thirteen seasons and a shelf YouTube TV calls
+  "Extras" and put all of it in one folder: 3,822 items, with the seventy
+  extras at the bottom. YouTube TV names each shelf, and those names are
+  the page's own structure, so several shelves are several folders now.
+- The newest episodes -- what the page itself carries, and what someone
+  opening a show usually wants -- stay listed above them. A page that
+  defers only one shelf still lists it flat, because one shelf is not a
+  menu.
+- What is in an "Extras" shelf is not established: no capture has ever
+  fetched one, and on this account one title answered with seventy items
+  and another with none. The shelf now names the first few things it holds
+  in the log, so the next run says what they are rather than how many.
+- The folder is labelled with YouTube TV's own word for it. Calling it
+  trailers or bonus content would be deciding what it is before knowing.
+
+2026.8.31.68 - One path for n, in Python, with no fallback
+- The fallback that shelled out to node, deno, bun or quickjs is gone,
+  along with the setting that pointed at one and the flatpak plumbing that
+  went looking for it on the host. About 150 lines, and subprocess and
+  tempfile with them.
+- It was never the path that worked. The bundled interpreter answers the
+  player's own transform exactly, and the fallback could not run where it
+  was most needed: there is nothing to find on Android or LibreELEC, which
+  is precisely where the failures it was meant to cover happened. Every
+  time it was reached on a real device it reported "no runtime found" and
+  the play failed anyway.
+- A failure now says what the interpreter did, rather than advising an
+  install that would not have helped.
+- The "Cold start the proof-of-origin token" switch keeps its old id so a
+  box that has it set keeps its setting; it now only does what its name
+  says.
+
+2026.8.31.67 - The date parse no longer depends on a torn-down module
+- Named exactly, by the last build's own diagnostic: every one of the
+  player's eight date literals came back "'NoneType' object is not
+  callable", while the same value worked out correctly beside it.
+- Those dates are the n transform's array indices -- the player hides them
+  as new Date("1969-12-31T17:30:49.000-06:30")/1E3, which is 49 -- and the
+  parse went through a helper that reaches for calendar and email.utils.
+  Kodi blanks a plugin's module globals when the script ends, so after one
+  playback those were gone and every index came out wrong. A wrong index
+  reads a wrong slot, which throws, which the player answers with a
+  constant, which googlevideo refuses with a 403.
+- The interpreter now reads a date literal with nothing but datetime,
+  imported inside the function itself. Against the exact failure a real
+  device reported, all eight values that had been failing solve correctly.
+- The bail probe also called nothing and so reported nothing. It calls the
+  helpers now and names the ones that have stopped answering.
+
+2026.8.31.66 - The bail is a torn-down module, not a bad value
+- The logs say it plainly: in every run the first pair of values solves
+  correctly, and every solve after a playback has opened and closed bails.
+  It was never the input -- all eight values a device got wrong solve
+  correctly elsewhere, against a byte-identical player.
+- Kodi tears a plugin's modules down when the script ends, and that blanks
+  their globals. What this add-on still holds afterwards -- it keeps a
+  local server for the SABR bridge -- is then full of Nones where its
+  functions were. A blanked global raises inside the interpreter, the
+  interpreter reports it as the script throwing, and the player's own
+  catch answers with a constant. That constant is the bail.
+- The diagnostic added last build walked into the same thing and said so:
+  "'NoneType' object is not callable".
+- So a bail now names which module globals went blank and re-imports them
+  before giving up. There is no javascript runtime on Android to fall back
+  to, which is why this mattered there first.
+
+2026.8.31.65 - Dialogs that fit what they have to say
+- The sign-in code dialog spent two of its three lines on blank lines and
+  the third on "On another device, open:", which pushed the code itself
+  off the bottom -- the one thing it exists to show. Three lines now, all
+  three carrying something, and the url without its scheme.
+- Kodi's ok box is a fixed size, about four lines. Anything taller now
+  goes to the full-screen text viewer instead of being cut off, which is
+  every long message in the add-on and not only the sign-in one.
+- The "no Google API project" instructions are shorter and numbered, so
+  they read as the three steps they are.
+
+2026.8.31.64 - The other messages that named the wrong cause
+- Playing a channel had one sentence for three different things: a channel
+  no longer in the lineup, a channel with no programme listed now, and a
+  programme the guide names no stream for. A stale bookmark was told
+  "nothing is playing right now", which reads as "wait a while" for
+  something that is never coming back. Each says its own thing now, and the
+  third says what it usually means -- the channel is not in your plan.
+- An empty message no longer shows an empty box. Most dialogs here pass an
+  exception's text straight through and not every exception has any, so a
+  failure could arrive as a blank box with an OK button.
+
+2026.8.31.63 - Say what actually went wrong
+- "YouTube did not offer a DASH manifest for this stream" was the fallback
+  text shown for every playback failure, and it was true of none of the
+  ones being hit. An n that could not be signed, with no runtime to retry
+  it with, was reported as YouTube having sent the wrong thing -- which
+  sent a real Android failure looking for a DASH path that was never
+  involved. The real reason is shown now; the generic line is kept only
+  for the case it describes.
+- On a bail, the transform's date-derived array indices are logged. The
+  transform is pure -- no clock, no random -- and every value a real
+  Android box got wrong solves correctly on a desktop against a
+  byte-identical player and program, so the ISO-8601 parses it hides its
+  indices behind are the one thing a platform can disagree about. Two logs
+  from two platforms now answer it outright.
+
+2026.8.31.62 - An nsig answer that was not an answer
+- Films failed on Android with an empty-bodied HTTP 403 while live channels
+  played. The cause is in the log: the player's n transform returned
+  "BdHv3wGc_iIzKEBs97-_w8_" followed by the whole input on 4 of 6 solves.
+  Every desktop log across the same player returns a proper 14-character
+  value on all of them.
+- That prefix is the same across runs and across inputs, so it is a
+  constant the transform falls back to when it decides something is wrong,
+  not a result. A url carrying it is answered 403.
+- Only the input handed straight back was recognised as a bail. A constant
+  and then the input now counts too: a runtime is tried instead, and if
+  that also bails the play stops with a reason rather than a 403.
+- The bad value was being written to the on-disk cache and read back for
+  the life of the player release, so one bad solve poisoned every play
+  after it. A cached bail is now dropped and solved again.
+
+2026.8.31.61 - Say which platform and which decrypter
+- Every log this addon has been debugged against says "Platform: Linux x86
+  64-bit". InputStream Adaptive picks its Widevine decrypter by platform,
+  so a finding made on one says nothing about the other. The session line
+  now names the Kodi build, the OS, the ISA version, and Android outright.
+- Nothing about Android playback is changed, because nothing about it has
+  been established: there is no Android log to establish it from.
+
+2026.8.31.60 - The guide keeps everything one level down
+- A guide row had a title, a channel logo and nothing else. The reason is
+  that an airing carries none of it: an epgAiringRenderer has eight keys
+  and not one is a picture, a synopsis, a genre or a rating. Not one of the
+  989 airings in the last guide has a "thumbnail" key at all.
+- The info panel beside it has all four, on 989 of the 989. Now read, the
+  guide gains a 2560x1440 still on every airing, a synopsis on 929, genres
+  on 985 and a rating on 738 -- plus a written runtime ("2 hr") and season
+  and episode numbers where the line carries them.
+- "What is on now" was still a wall of channel logos. It now shows the
+  programme's still and its show's details, the same as a channel's own
+  schedule, and keeps the channel logo as the icon.
+- A show has no rating or runtime in its header -- Rick and Morty's reads
+  "2013 - Present" and that is all of it. Its episodes carry both: "Adult
+  Swim / TV-14 / 13d ago" and a badge holding "24:03". Read from there.
+- An episode's "S9 E10 / Field of Dreams" is three fields in one string.
+  Split, so a skin can sort a season and stops printing the numbers twice.
+- "2013 - Present" and "1994 - 2004" say whether a show is still running,
+  which Kodi has a field for. They were being reported as unreadable.
+- Remembered titles are refetched once, for the fields above.
+
+2026.8.31.59 - A show's genres were being read and then overwritten
+- Rick and Morty's page does carry "Animated, Action, Adventure, Comedy",
+  and the last release said so while still showing none. The reason is the
+  shape they arrive in: this client sends a whole About line as one string
+  where the browser sends it as marked-up parts, and only the parts were
+  being read. A line in one string came back looking unlabelled -- which is
+  how the genres line is told apart -- so every line after the genres
+  replaced them, and the last line on the page won.
+- Now a whole line is read label and all, and only the first unlabelled
+  line is the genres. A second one is reported to the log rather than
+  allowed to overwrite it.
+- Remembered titles are refetched once, since a title read the old way
+  would have kept the wrong genres for good.
+- A wide image is offered as landscape as well as a thumb. A show's page
+  carries no portrait image at all -- every image on Rick and Morty's page
+  is 3840x2160 -- so there is no poster to give and a skin's placeholder is
+  what an empty poster slot looks like.
+- A page with no genres now names what its About did send, even when its
+  cast came through. That check wanted both to be empty, so the one case
+  worth printing was the one case that never printed.
+
+2026.8.31.58 - A programme with no still of its own
+- The guide showed a channel logo where a programme has no still, while
+  its show's artwork sat in what had just been fetched for it. The still
+  first, then the show's artwork, then the logo.
+- The empty fields on some shows are the service having nothing, not a
+  field going unread: "Bathroom Makeover" carries only a list of channels
+  and "Paid Programming" carries nothing at all. Titles that do carry
+  genres, like Rick and Morty, show them.
+
+2026.8.31.57 - The guide has details, and a still is not a poster
+- The guide gave a title and a channel logo and nothing else. A programme
+  names its show, and a show's page is where the synopsis, the cast and
+  the genres are, so a channel's schedule reads them the way every other
+  listing does -- bounded and remembered, so it fills in over a few visits
+  and then costs nothing.
+- A show looked stretched because its tile is a wide still and was being
+  offered as a poster. A film's tile is 2560x3840 and is one; a show's is
+  not. Only the upright ones go in that slot now.
+
+2026.8.31.56 - Production companies, and studios as several
+- Shows do carry genres and always did -- Rick and Morty's page says
+  "Animated, Action, Adventure, Comedy" and this reads it. What was
+  missing was the refetch, which .55 fixed.
+- Films name their production companies, which the log turned up rather
+  than a guess: "Production Companies: Escape Artists, Zhiv, Mace Neufeld
+  Productions". Those are the studio now, ahead of the provider.
+- And a list of them is a list. "Adult Swim, Cartoon Network, HBO Max" was
+  reaching Kodi as one studio with commas in its name; it is three.
+
+2026.8.31.55 - Why the cast photographs never appeared
+- They were read in .54 and stayed blank, because nothing refetches a
+  title it already knows about: every title had been remembered by a build
+  that stored names alone, and a stale answer had no way to say so. What
+  is remembered now names the version it was written by, and an older one
+  is thrown away rather than read.
+- A show's cast is fetched while a listing is being read, not only when
+  the show is opened -- the info panel is read from the listing, and a
+  show was bare in it. Rationed, because it is a second request per title.
+- A film can defer its cast too: The Bob's Burgers Movie has MOVIE and
+  LEAD CAST where Rogue One carried twenty-two people on the page. Either
+  way it is followed when the page has none of its own.
+
+2026.8.31.54 - Cast photographs, artwork, and what a show carries, the page's own artwork, and "Rated: NBC"
+- The cast had names and blank silhouettes: the photograph is on the
+  person beside the name and was not being read. It is now.
+- A title's page carries a 3840x2160 banner its tiles do not. That is the
+  fanart behind it now.
+- Saturday Night Live read "Rated: NBC", because anything that was not a
+  year was taken for a rating. A rating has to look like one now, and a
+  show's network becomes its studio, which is what it is.
+- Shows carry their cast behind a tab where films carry it on the page --
+  Rick and Morty's LEAD CAST is empty until its token is spent, and then
+  holds seven. It is fetched when a show is opened, which is one request,
+  rather than for every title in a listing, which would be two dozen.
+- A show gives a span where a film gives a year -- "2013 - Present" -- and
+  the year it started is still a year.
+- A show has no director. That is the service, not this: three show pages
+  carry genres, a network and a synopsis, and no director line at all.
+
+2026.8.31.52 - Every listing of titles asks now, not just some
+- 60 Minutes came up "Type: video", no plot, no cast. Two things: nothing
+  had fetched its page, and nothing had said it was a show.
+- So every row of titles goes through one path -- a category's, Home's,
+  the Library's, a search's -- because "which screen was it?" kept being
+  the answer to why nothing showed. Airings and teams are still skipped.
+- And a show is listed as a show rather than as video.
+
+2026.8.31.51 - The details are actually fetched now
+- Still empty, and for two reasons. A page was only ever fetched to find
+  out *what* a thing is, so once the kinds were remembered nothing was
+  fetched again and the genres and the cast had nowhere to come from. A
+  page is owed for missing details now, not just for a missing kind.
+- And a category's rows never asked at all, which is where they were being
+  looked at. They ask now, capped at 24 a row and remembered, so a long
+  row fills itself in over a few visits rather than in one long wait.
+- An airing is skipped, being playable already, and so is a team: a team's
+  page has no cast and no genres to go and get.
+
+2026.8.31.50 - The details reach the listing this time
+- Last build read every field correctly and put them on the one screen
+  nobody opens: a film's own page, which films stopped opening the moment
+  they started playing on selection. The details are kept now when a page
+  is fetched -- which already happens, to find out what a thing is -- and
+  a listing shows what is known about each title.
+- So a search fills in as it types its results, and anything played or
+  opened is remembered. A category does not fetch pages, so its titles
+  carry what their tiles carry until something has opened them; 93 films
+  is not worth 93 requests to fill a listing.
+- Films nobody has bought show their suggestions at last. Watch now is
+  dropped for holding nothing, About and Lead cast for naming nowhere to
+  go, and asking for two tabs then threw away the one that was left.
+
+2026.8.31.49 - What a film's page says about it, and films nobody bought
+- On-demand titles carried a year and a rating and nothing else. Their own
+  page carries genres, a real synopsis, the studio, who directed it, and
+  the lead cast with the parts they played -- sixteen of them for Rogue
+  One -- and all of it was already being fetched to find out whether the
+  thing was a film at all. It reaches Kodi now.
+- A label the About tab uses that this does not know is logged rather than
+  dropped, so nothing goes quietly missing.
+- Fixes suggestions on a film nobody has bought. It has no Watch now items
+  at all, so that tab is dropped for holding nothing and Suggested takes
+  its place -- and reading the first tab as the one that plays then hid
+  the only tab there was. The tab that plays is found by what is in it now.
+- And such a film says so plainly rather than just failing: it is one to
+  buy, and what its page does hold is on the context menu.
+
+2026.8.31.48 - Films from search actually play now
+- The typing was landing on the wrong screen. Listing a search types its
+  rows -- folder names and a log line -- and opening a row drew the items
+  straight from the search, still called shows. So all of that work never
+  reached the films: no playing them, no menu beside them.
+- The row you open is typed now, which costs nothing because the listing
+  already remembered it. A film plays on selection and carries "Extras and
+  suggested titles"; a show is still a folder.
+- Checked on the screen rather than in the reader: a listed film must be
+  playable and carry that menu. Every reader was already right when this
+  broke, which is why nothing caught it.
+
+2026.8.31.47 - The suggestions were a browser's answer
+- Asked why we do not just ask YouTube TV, and it turned out it will --
+  but only a browser. Asked by this client, suggest answers with ten plain
+  query strings and no entity suggestions at all, so there is nothing in
+  it naming what a thing is. The call is gone; it cost a request per
+  search and returned nothing.
+- The remembering is what carries this instead, and it is enough: "john"
+  cost 24 lookups the first time and 3 the second, "blues" none at all.
+
+2026.8.31.46 - Why the suggestions typed nothing
+- "john" came back with 24 results still needing a page each and not one
+  typed by suggestion, and the call did not fail -- it answered and said
+  nothing this could read. The reader was written from a browser's
+  suggest, so this client's answer is a different shape. When suggestions
+  type nothing, what they did carry is logged.
+
+2026.8.31.45 - A search that needs nothing asks for nothing
+- The remembering works: "blues" came back fully typed -- 11 films in Top
+  picks -- with no page fetched and nothing asked, where the first time it
+  cost 19. But the suggestions were still being asked for before anything
+  checked whether they were needed, so a search that had every answer
+  already made a request it had no use for. It checks first now.
+
+2026.8.31.44 - Ask YouTube TV what a thing is, in one call
+- It will just tell you. suggest answers with the kind spelled out beside
+  the browse id -- "The Blues Brothers / Movie", "Air Disasters / Show",
+  "St. Louis Blues / Team" -- in one 20 KB call for a whole query, where
+  the last build fetched nineteen pages to learn the same thing.
+- So the cheapest answer is taken first: what is already remembered, then
+  the suggestions, then a page for whatever is left. The 19 fetches that
+  typed "blues" should be a handful now.
+- Suggestions cover the entities matching what was typed, not everything a
+  search returns, so pages still answer for the rest -- and what a page
+  says outranks a suggestion, having come from the title itself.
+
+2026.8.31.43 - Films found by search play again
+- Search calls a film a show, and sending the params a real search sends
+  changed nothing -- the same rows, the same counts, character for
+  character. It is the answer this client gets, not the question it asks.
+- So the page one level down is asked instead. It says MOVIE plainly, in
+  the same header that already makes a film play from a category, and the
+  pages are fetched together rather than one after another.
+- The answers are remembered, because a title does not change what it is
+  and the same searches come back. Nothing playable is asked about,
+  nothing already known is asked again, and at most 24 pages are fetched
+  for one search however many folders it answers with.
+
+2026.8.31.42 - The search call was not the one a real client makes
+- Every search in every capture sends params beside the query -- seven of
+  them, and not one sends the query alone, which is what this addon sent.
+  Scanning the request bodies of all twenty-three captures, search was the
+  only endpoint whose shape here did not match.
+- It now sends the query-independent form, copied verbatim from a plain
+  search rather than rebuilt. Whether that is what makes a film come back
+  typed SHOW is not established -- the browser sent two different forms and
+  typed it MOVIE either way -- but the call is right now, and the search
+  log says what came back typed as what.
+
+2026.8.31.41 - Why a film found by search is not a film
+- Answered, and by neither guess. The renderer is the same one that works
+  everywhere else and it does carry contentType. The value is wrong: this
+  client types The Blues Brothers and Blues Brothers 2000 as SHOW, where a
+  browser types both MOVIE. That is the movies-in-shows report -- the
+  service calling a film a show.
+- The tiles in "On now &amp; upcoming" and "On demand" carry no type at
+  all, and that is not a fault: they are airings rather than titles.
+- So nothing in a search result says "film", and one found there stays a
+  folder. It is not lost -- opening it lands on its page, which says MOVIE
+  and opens on the film. A film found in a category types itself correctly
+  and plays on selection.
+- Nothing changed in what is listed. The diagnostic that settled it is
+  retired and what it found is written down.
+
+2026.8.31.40 - Which renderer a search row is made of
+- A browser answers "blues" with The Blues Brothers typed MOVIE inside
+  "On now &amp; upcoming"; the same row here comes back with nothing typed
+  at all, which is why a film sits among shows and opens as a folder.
+  Either the renderer is a different one or it is the same one with the
+  field left out. Each row's items now log the renderer they came from,
+  and the page logs what every renderer on it carries.
+
+2026.8.31.39 - What is in each search row, by name
+- The counts said this search holds no film at all: 11 SHOW and 3
+  SPORTS_TEAM in Top picks, and nothing typed in the other three rows,
+  where the same query in a browser answers with a Movies row. So either a
+  film is typed SHOW here or it is in one of the untyped rows, and only
+  the titles say which. They are logged now.
+
+2026.8.31.38 - Search says what its rows hold too
+- The same line a category logs, for a search: every row by kind as well
+  as by count. A film under a row called Shows is the thing to find and it
+  can be in either place -- YouTube TV names a search's rows, this addon
+  names a category's -- so both now say what they actually hold.
+
+2026.8.31.37 - Search rows are YouTube TV's again
+- "Top picks" is put back the way it arrives. Splitting it into Movies,
+  Shows and Sports was an invention: those rows do not exist on the
+  service when it answers this client, and the row that does was not the
+  thing that was wrong.
+- Opening a category now logs the params it asked for and the kinds each
+  row came back holding. All five categories are one browse id and differ
+  only in those params, so films listed under Shows are either the wrong
+  category being asked for or what YouTube TV puts in that one, and those
+  two lines say which. No change to what is shown until they do.
+
+2026.8.31.36 - One button fewer
+- "Sign in again" is gone. Signing in again was the answer when a session
+  went wrong; it has not been for a while.
+
+2026.8.31.35 - Networks and the categories are on the front page
+- Networks opens the networks. It was a folder holding a folder of them
+  and a folder of categories, which put a channel two folders down.
+- Sports, Shows, Movies, News and Family are entries on the front page now
+  rather than inside Browse inside Networks. They come off a 712 KB tab, so
+  they are remembered on disk and the menu never waits on a request for
+  them: the service fetches them once a week in the background, and
+  opening Networks refreshes them too.
+
+2026.8.31.34 - Search is rows, and the films are on its second page
+- Search never showed a film because it was read one page deep. "blues"
+  answers with Shows, Sports and "On now &amp; upcoming", and hands back a
+  continuation carrying "From your library", "On demand" and Movies --
+  where The Blues Brothers is, saying MOVIE plainly. Search now follows
+  that, sent to search rather than to browse, and lists the rows YouTube TV
+  grouped its results into rather than one flat list.
+- Fixes "Suggested titles", which in .32 and .33 opened the addon's front
+  page. The entry was there and the route answering it was not: an edit
+  failed and only the label was reapplied. A new check compares every url
+  the addon draws against every action it dispatches, which catches exactly
+  that and nothing else did.
+- The entry is now "Extras and suggested titles" and a title's page expands
+  the shelves it defers, which is where a show keeps its seasons and where
+  extras would be. No capture yet names a trailer or a bonus feature, so
+  every tab is logged: the first title that has any will say where.
+
+2026.8.31.33 - A title's page opens on the title
+- Search calls a film a SHOW -- "blues" answered with 11 SHOW and 3
+  SPORTS_TEAM and no film at all -- so a film found by search is a folder,
+  and what it opens is its page. That page now opens on the film, with
+  Suggested behind it, instead of on two folders. A channel page still
+  opens on its tabs: the two are different renderers in the header, and
+  only one of them is a menu.
+- A film's runtime and synopsis are read: "2:13:57" and the About tab's
+  description, neither of which its tile carries.
+- On a title's page the library entry is the one that applies. The page
+  says which -- its header carries dvrOn -- where a tile cannot, and
+  offering both when the answer is known is how a recording gets cancelled
+  by somebody aiming for the other one.
+
+2026.8.31.32 - Suggested titles, instead of a page you have already used
+- "Go to &lt;title&gt;" on a film is now "Suggested titles" and opens them
+  directly. A film's page is four tabs -- Watch now, About, Lead cast,
+  Suggested -- and this addon reads two: the one that plays, which picking
+  the film already does, and the one that recommends. Harry Potter and the
+  Order of the Phoenix suggests 39, John Wick Chapter 2 suggests 26.
+- Search does carry contentType after all, on the same renderer, and not
+  one of 14 results read as a film -- so the vocabulary is not the same
+  everywhere. The kind is matched on the word now rather than the whole
+  string, and a value with no word in it is logged rather than dropped.
+- Stops keeping a copy of a page when a tab goes unread. It answered what
+  it was written for, and a title's page drops two tabs by design: About
+  and Lead cast name a description and a cast list, not somewhere to go.
+
+2026.8.31.31 - Live stays a tab
+- A network opens on its tabs again. Live is a kind of its own, and folding
+  it into the page put eleven programmes above four folders on AMC, which
+  reads as a listing with some folders lost in it. A page carrying a single
+  tab has no menu to be, so that one is still listed in place.
+- Says what a search result carries, because a film found by search is
+  still drawn as a folder: it has neither the contentType nor the library
+  toast that a film's tile in a category has.
+
+2026.8.31.30 - A page opens on what it is about
+- Picking a film from search still opened its page, because a search tile
+  carries no contentType and was drawn as a folder. The tile's DVR toast
+  names the kind too -- "Movie added to your library..." against "Show
+  added to your library..." -- so that is read when the field is absent.
+- And a page with tabs now opens on the first tab's contents rather than on
+  a menu of tabs, with the rest following as folders. Picking a film only
+  to be shown "Watch now" and "Suggested" put a page, half of it
+  recommendations, in front of the thing that was picked.
+- Picking a film plays the film, not your recording of it: John Wick 3
+  named two, the on-demand copy and an AMC airing from four weeks ago, and
+  the page lists the film first.
+- The other two tabs of a network page read at last. Both are wrapped in
+  something the web client does not use; a tab holding no items holds no
+  shelves either, so whatever continuation is in one is now taken as its
+  own -- except a refresh timer, which only asks for the empty tab back.
+
+2026.8.31.29 - A film plays when you pick it
+- Selecting a film plays it instead of opening its page. A tile carries no
+  video id -- only its page -- so the id is fetched on selection, which is
+  the same one request opening the page cost, spent on watching instead.
+- What tells a film from a series is contentType, which every tile carries:
+  MOVIE, SHOW or EVENT. A series is still a folder, because it is one.
+- The page moves to the context menu as "Go to &lt;title&gt;", beside record
+  and stop recording -- which is where YouTube TV's own tile keeps it.
+- A film's year and rating now show as its plot.
+
+2026.8.31.28 - Say what the unread tabs actually hold
+- Adult Swim still opens on two of its four tabs. Every tab on the page
+  carries [content, title, trackingParams], the two that read and the two
+  that do not alike, so the tab's own keys cannot say why. The log now says
+  what is inside an unread tab's content, and the page itself is kept in
+  the addon's data folder as network-tabs.json, visitor id stripped.
+- No behaviour change otherwise. Two readings of this from a log line have
+  each been wrong about a different thing; this one is meant to be looked
+  at rather than inferred.
+
+2026.8.31.27 - The other tabs, and rows that do not stay put
+- Adult Swim's four tabs are all four sent, and all four carry a content:
+  the two not on screen defer themselves as a continuationCommand, where
+  the web client uses the older nextContinuationData. A tab holding no
+  items holds no shelves either, so any continuation in it is now taken as
+  that tab's own, in either shape.
+- A category is not the same page twice -- two requests for Movies gave
+  "Drama movies" and then "Drama thriller movies" -- so a row folder now
+  carries its own token and spends it when the page comes back reshuffled,
+  instead of reporting a row you can see as gone.
+- A page reached by opening a row expands the shelves it defers. Show pages
+  arrive behind a tab now, and a season list behind one was ten empty
+  shelves.
+
+2026.8.31.26 - The tabs a network page did not show
+- Adult Swim came back with two tabs here and four in a browser. A tab that
+  arrives carrying no content at all was being dropped, so one is now read
+  by whatever it does carry: a bare continuation, or a browse endpoint
+  naming a page of its own, which is opened as that page.
+- Every tab on a network page is logged now, read or not. If the two that
+  are missing were never sent rather than dropped, that is a different fix
+  -- a different request -- and only the log says which.
+
+2026.8.31.25 - A network is tabs, and a category is rows
+- A network page opened on what was on now and nothing else, because that
+  is all it ships: ABC is eight tabs -- LIVE, SERIES, DRAMA, COMEDY, NEWS,
+  REALITY, DAYTIME, LATE NIGHT -- and the seven that are not on screen
+  carry one continuation token each. The tabs are listed as folders and
+  spent when opened: AMC's give 26 series, 60 films, 23 originals.
+- The five categories now open as their rows -- "Picked for you", "On now
+  &amp; upcoming", "Thriller movies" -- with more rows fetched the way Home's are,
+  and the fifteen genre chips under them listed as folders of their own.
+- No longer offers to record a network or a genre. The DVR takes a show's
+  id, and neither of those is a show.
+
+2026.8.31.24 - Networks
+- A Networks folder: every network the account can watch -- 256 of them,
+  against 147 stations in the guide, because a network is a brand and not a
+  channel slot -- under YouTube TV's own Sports, Shows, Movies, News and
+  Family categories.
+- The five categories are one browse id and differ only in their params, so
+  the params now travel with a folder. Without them the five collapsed into
+  one, the way two airings of a show did before start times broke that tie.
+- A recording now reports what YouTube TV says about it. Both DVR calls
+  answer with an actions block, which is where a refusal arrives too -- as a
+  200 with a different sentence in it -- so its words are shown rather than
+  a message this addon made up.
+
+2026.8.31.23 - Recording
+- Record or stop recording a series, from the context menu on any show or on
+  any programme in a channel's schedule. YouTube TV records a series rather
+  than an airing, and every airing names its show in entitiesDvrStatus --
+  including the one on the air, which carries no show id anywhere else.
+- Both "record" and "stop recording" are offered rather than the one that
+  applies: nothing in the responses says which a show is already doing, and
+  a wrong guess would silently cancel a recording.
+
+2026.8.31.22 - No programme claims to be playable
+- Marking only the airing on the air was still wrong, because the guide is
+  built when the merge runs and read hours later: by then the marker is on
+  a programme that has ended and the one actually on has none. No programme
+  carries a play url now. Selecting a live programme in Kodi's guide plays
+  its channel, and the channel url resolves what is on at the moment it is
+  played, which is the one thing here that cannot go stale.
+
+2026.8.31.21 - Only what is on now is marked playable
+- Kodi draws a marker on every guide entry it is given a stream url for,
+  and every one of the 8050 airings was getting one -- a week of schedule
+  claiming to be playable. Only the airing on the air gets a url now, which
+  is the only one that plays: 989 programmes, 143 urls, one per channel.
+
+2026.8.31.20 - The guide's whole schedule, on the TV client
+- Found it. The guide sends 989 airings and the add-on was reading 143.
+  Only the airing currently on the air carries a watchEndpoint; the other
+  846 carry an unpluggedGetSidesheetCommand and no videoId field at all,
+  the same mechanism the Library's tiles use. The programme's id is inside
+  it, alongside the show's, and is now read. 143 airings become 989, a
+  median of 7 per channel.
+
+2026.8.31.19 - Find out why the guide has no schedule
+- On this account the guide comes back with one airing per channel, 143 for
+  148 stations, where the browser capture the reader was written from had
+  953. The continuation adds nothing. Both are now reported and the
+  responses kept, so the difference can be read rather than guessed at.
+- The guide window is asked for on the hour, which is what both captures do
+  and what this was not doing.
+
+2026.8.31.18 - Channel order setting, rebuilt
+- Kodi stopped starting with 2026.8.31.17 installed, on both Kodi 21.3 and
+  22.0, with no stack trace in the crash log. The Channel order setting was
+  the one thing that build added which Kodi itself parses, and it was the
+  only list in settings.xml written as a string with an empty option value
+  and allowempty beside options. It is now an integer with plain numeric
+  values, exactly like every other list in the file.
+
+2026.8.31.17 - Channel order
+- A Channel order setting, offering YouTube TV's own five orderings:
+  default, the custom order arranged on the web, most watched, A-Z and
+  Z-A. Left alone it changes nothing and the account's own choice decides.
+- The guide pages eight deep for the Kodi TV section rather than four.
+  Pagination brings more hours, not more channels: every page carries the
+  same lineup, and eleven pages took one lineup from 962 airings to 6306.
+
+2026.8.31.16 - The guide's later pages
+- A later page of the guide names no channel: each row carries only a
+  stationId and more airings, with no station renderer, so every airing
+  past the first page was dropped. Reading the row's own id and merging
+  takes the guide from 953 airings to 1555, a median of 10 per channel.
+- The Kodi PVR guide asked for one twenty-four hour window, a shape no
+  capture covers. It now asks for four pages of six hours, which is what
+  the web client does, and hands over 1555 programmes where it handed 148.
+
+2026.8.31.15 - The Library reads in full
+- The TV client's Library tiles do not navigate anywhere: each carries an
+  unpluggedGetSidesheetCommand that opens a detail panel, with no browseId
+  field on the tile at all. The id is inside the command's params, base64
+  of a small protobuf, and is now read from it. Nine tabs, 26 tiles.
+- Checked against the web capture: on seven of the eight titles that appear
+  in both, the id read out of the token is the same one the web client
+  navigates to.
+
+2026.8.31.14 - The guide's whole schedule
+- The guide showed what was on and nothing after it, on every channel. Page
+  one holds 953 airings and only 144 were read: every airing carries its id
+  in a plain videoId field, and only the one on the air also gets a
+  watchEndpoint, which was the only place being looked. 953 airings now, a
+  median of 6 per channel.
+- That endpoint is the guide's own word for "which one is on now", so it is
+  recorded and preferred over comparing timestamps. Live channels resolves
+  to the same programme as before on every station that had one.
+
+2026.8.31.13 - Library items
+- The TV client's Library tiles carry a primaryText, a thumbnail and a
+  navigationEndpoint, and were dropped anyway: what sits inside that
+  endpoint is called neither watchEndpoint nor browseEndpoint. Any endpoint
+  naming a videoId or a browseId is now followed, whatever it is called.
+  One level down only, so a dialog's buttons and a tile's menu are still
+  not rows, and an endpoint naming no id -- a buy prompt -- is still
+  nowhere to go.
+
+2026.8.31.12 - Say why a Library tab is empty
+- The diagnostic that was meant to explain an empty tab stayed quiet,
+  twice over: it fired only when the whole page listed nothing, and one
+  item in Scheduled was enough to silence it for the other eight tabs;
+  and it asked for a title and a thumbnail before reporting a renderer,
+  so a client filing those elsewhere reported as nothing at all.
+- Any empty tab now reports, and the fallback sampler asks for nothing:
+  it lists what each renderer in the response actually carries. The page
+  is written to library-shape.json again as well.
+
+2026.8.31.11 - Library tiles
+- The TV client's Library named its nine tabs correctly and every one was
+  empty, though the response holds 26 tiles. A tile's endpoint is now looked
+  for under onSelectCommand, tapCommand and entityPageNavigationEndpoint as
+  well as navigationEndpoint; every capture parses identically to before.
+- When a page answers and holds nothing readable, the keys its tiles carry
+  are logged, which names the key to read next.
+
+2026.8.31.10 - Station names and logos
+- Only 7 of 148 stations carry a name field; the rest are named by the
+  accessibility label on their logo. That label and the logo are now
+  searched for across the whole station renderer instead of under one key,
+  so a client that files the logo elsewhere no longer loses both.
+- Guide and Live channels count nameless and logoless stations apart from
+  dropped ones, and log the fields the stations actually carry.
+
+2026.8.31.9 - The Library reads on the TV client
+- The TV client sends the Library in unpluggedLibraryContinuation with a
+  chip row of nine tabs against nine cells, where the web client sends a
+  section list with filter and sort dropdowns and their cross product. Both
+  are read now, and the pairing is checked against the cell count either way.
+- Asking as the web client instead is not an option: the bearer is refused
+  for it with HTTP 400 INVALID_ARGUMENT. That retry is gone.
+- Guide and Live channels now say what they drop and why: how many stations
+  parsed, how many carried no airings, and how many have a programme with no
+  video id, naming them.
+
+2026.8.31.8 - Library on the TV client
+- The Library grid was read off a web-client capture and the TV client
+  answers with a different container: 0 rows, 0 filters, one item listed.
+  Rows are now also found by shape, with no container name needed, the
+  Library is retried as the web client when the first answer cannot be
+  read, and an unreadable page is written to library-shape.json in the
+  add-on's profile directory so the real shape can be seen.
+
+2026.8.31 - Home and Library
+- Home: the front page YouTube TV builds for the account -- Resume watching,
+  Top picks for you and the twenty genre rows behind them, each row a folder.
+- Library: recordings, purchases and scheduled recordings, with the account's
+  own Shows / Movies / Sports / Events / Purchased filters as folders.
+- A scheduled recording that is on the air now is playable. It carries no
+  watchEndpoint, only a "Join live / Start from beginning" dialog with one
+  inside, so it used to be dropped from the listing altogether.
+- Two airings of one show are two rows again, with the time in front of the
+  title. Deduplicating on destination alone had collapsed them into one.
+
+2026.8.28 - Key ids carried between plays
+- The licence response names a key id per track type; ISA never had one, and
+  opened every session with an unknown KID. Those ids are now recorded and
+  supplied through pre_init_data on the next play of the same title.
+
+2026.8.27 - First cut
+- Live channel list and EPG from browse(FEunplugged_epg), on-demand and search,
+  Widevine playback through a local licence proxy. Playback is unverified
+  pending a check that the DASH manifest actually serves; see
+  docs/youtube-tv-protocol.md.
+		</news>
+	</extension>
+</addon>
 </addons>
