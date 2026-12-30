@@ -272,7 +272,8 @@ class SubtitleFiller(object):
         self._lock = threading.Lock()
         self._dir = None        # this play's subtitle folder
         self._starts = None     # the video's section starts
-        self.origin = 0.0       # the section start the files are timed from
+        self.origin = 0.0       # what the files are timed from
+        self.anchor = 0.0       # where Kodi's subtitle clock counts from
 
     def start(self, player):
         self.stop()
@@ -295,6 +296,7 @@ class SubtitleFiller(object):
             self._dir = sub_dir if inside else None
             self._starts = starts
             self.origin = origin
+            self.anchor = 0.0
         if not tracks:
             return
         self._stop = threading.Event()
@@ -310,43 +312,69 @@ class SubtitleFiller(object):
             self._dir = None
             self._starts = None
 
-    def follow(self, player, position):
-        """Retime this play's subtitles if playback is now in another stream
-        section than the one they are timed from.
-
-        Kodi times an external subtitle by a clock counted from the start of
-        the section the last seek landed in (AppleTVApi._fetch_subtitles), so
-        a seek into the recap or the idents -- or a resume, or Skip recap in
-        a play of the pre-roll -- moves every subtitle by the difference.
-        Each track's file is rewritten from its copy timed from the stream's
-        start (<file>.abs), locally, and the shown track reselected so Kodi
-        reads it again. Tracks not filled in yet are written with the new
-        timing when they are."""
-        with self._lock:
-            starts, sub_dir = self._starts, self._dir
-        if not starts or not sub_dir:
-            return
-        # Which section InputStream Adaptive put playback in: it reports its
-        # sections to Kodi as chapters, so the chapter shown once the seek has
-        # settled is the one, where a guess from the position near a boundary
-        # was not (Skip recap to 154.695 s landed in Tehran S1E2's episode
-        # section, which the guess placed in the recap).
-        xbmc.sleep(1500)
-        chapter = 0
-        try:
-            if xbmc.getInfoLabel("Player.ChapterCount") == str(len(starts)):
-                chapter = int(xbmc.getInfoLabel("Player.Chapter") or 0)
-        except ValueError:
-            chapter = 0
+    def section_start(self, chapter, position):
+        """Where the stream section playback is in starts: from Kodi's chapter
+        (InputStream Adaptive reports its sections as chapters), else a guess
+        from the position. None when this play has no section starts."""
+        starts = self._starts
+        if not starts:
+            return None
         if 1 <= chapter <= len(starts):
-            new = starts[chapter - 1]
-        else:
-            here = [st for st in starts if st + self.SECTION_EDGE <= position]
-            new = here[-1] if here else 0.0
+            return starts[chapter - 1]
+        here = [st for st in starts if st + self.SECTION_EDGE <= position]
+        return here[-1] if here else 0.0
+
+    def anchor_at_start(self, player, jump_to_come):
+        """Set where Kodi's subtitle clock counts from as playback begins.
+
+        Kodi times an external subtitle by a clock that, with InputStream
+        Adaptive and Apple's streams, starts counting from the section a play
+        opens in, and every seek moves it by the start of the section it
+        lands in minus the start of the one it left (playing on into the next
+        section does not), plus Apple's 10 s timestamp base. Measured on Kodi
+        22 with a test file whose cues name their own time: +10 s with no
+        seek; 0 -> recap (58.06 s) -48 s; 0 -> episode (154.5 s) -145 s; then
+        episode -> recap -48 s; recap reached by playing on -> episode -87 s.
+        With the pre-roll jump still to come the files are already timed for
+        after it (the plugin's origin), so only the anchor is set."""
+        if not self._starts:
+            return
+        try:
+            chapter = int(xbmc.getInfoLabel("Player.Chapter") or 0)
+            position = player.getTime()
+        except (ValueError, RuntimeError):
+            return
+        self.anchor = 0.0 if jump_to_come else self.section_start(chapter, position)
+        if not jump_to_come:
+            self._retime(player, self.anchor)
+
+    def after_seek(self, player, left_chapter, left_position):
+        """A seek: move the anchor by where it landed minus where it left, and
+        retime the files to it. The landing section is read once the seek
+        has settled (Kodi's chapter, where a guess from the position near a
+        boundary was wrong: Skip recap to 154.695 s landed in Tehran S1E2's
+        episode section, which the guess placed in the recap)."""
+        if not self._starts:
+            return
+        xbmc.sleep(1500)
+        try:
+            chapter = int(xbmc.getInfoLabel("Player.Chapter") or 0)
+            position = player.getTime()
+        except (ValueError, RuntimeError):
+            return
+        landed = self.section_start(chapter, position)
+        left = self.section_start(left_chapter, left_position)
+        if landed is None or left is None:
+            return
+        self.anchor += landed - left
+        self._retime(player, self.anchor)
+
+    def _retime(self, player, new):
+        """Rewrite this play's tracks timed from new (from their copies timed
+        from the stream's start, locally) and reopen the one shown."""
         with self._lock:
-            if self._dir != sub_dir:
-                return          # the play changed meanwhile
-            if abs(new - self.origin) < 0.5:
+            sub_dir = self._dir
+            if not sub_dir or abs(new - self.origin) < 0.5:
                 return
             self.origin = new
             done = 0
@@ -362,8 +390,8 @@ class SubtitleFiller(object):
                     done += 1
                 except (OSError, ValueError):
                     continue
-        kodiutils.log("Subtitles: playback is now in the section from %.2f s; "
-                      "%d track(s) retimed" % (new, done))
+        kodiutils.log("Subtitles: retimed %d track(s) for Kodi's subtitle clock "
+                      "(%.2f s from the stream's start)" % (done, new))
         self._reselect_current(player)
 
     @staticmethod
@@ -641,6 +669,8 @@ class Player(xbmc.Player):
         self.skip = SkipButtons(self)
         self.subs = SubtitleFiller()
         self._preroll = None
+        self._chapter_seen = 0
+        self._position_seen = 0.0
 
     def onAVStarted(self):
         # Only ours: every other player in Kodi is none of our business.
@@ -649,14 +679,17 @@ class Player(xbmc.Player):
                 return
         except Exception:
             return
+        self._chapter_seen = 0          # this play's, from the first tick
+        self._position_seen = 0.0
         self._preroll_arm()
-        if not self._preroll:
-            # No pre-roll jump to come (a resume, or a play of the pre-roll):
-            # time the subtitles from the section playback started in.
-            threading.Timer(1.0, self._follow_now).start()
         self.history.start(self)
         self.seeker.start(self)
         self.subs.start(self)
+        # Where Kodi's subtitle clock counts from, once playback has settled:
+        # the section a resume opened in, or the start (see anchor_at_start).
+        jump_to_come = bool(self._preroll)
+        threading.Timer(1.0, self.subs.anchor_at_start,
+                        args=(self, jump_to_come)).start()
         # Resume and the pre-roll ident skip are both seeks Kodi makes as the
         # stream opens (resume point / StartOffset set by the plugin); nothing
         # is seeked from here once playback has begun.
@@ -699,15 +732,19 @@ class Player(xbmc.Player):
             kodiutils.log_error("Pre-roll jump failed: %s" % exc)
 
     def onPlayBackSeek(self, time_ms, seek_offset):
-        # Off the callback thread: retiming rewrites up to ~100 files.
-        threading.Thread(target=self.subs.follow, daemon=True,
-                         args=(self, time_ms / 1000.0)).start()
+        # The section the seek left is the one seen at the last tick; off the
+        # callback thread, as retiming rewrites up to ~100 files.
+        threading.Thread(target=self.subs.after_seek, daemon=True,
+                         args=(self, self._chapter_seen, self._position_seen)).start()
 
-    def _follow_now(self):
+    def section_tick(self):
+        """Note the chapter (stream section) and position each second, so a
+        seek knows the section it left."""
         try:
             if self.isPlayingVideo():
-                self.subs.follow(self, self.getTime())
-        except Exception:
+                self._chapter_seen = int(xbmc.getInfoLabel("Player.Chapter") or 0)
+                self._position_seen = self.getTime()
+        except (ValueError, RuntimeError):
             pass
 
     def onPlayBackStopped(self):
@@ -753,6 +790,7 @@ def main():
         seeker.tick(player)
         player.skip.tick(player)
         player.preroll_tick()
+        player.section_tick()
         if monitor.waitForAbort(1):
             break
     history.stop()
