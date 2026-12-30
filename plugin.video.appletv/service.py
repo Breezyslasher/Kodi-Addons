@@ -20,7 +20,8 @@ import xbmc
 from lib import kodiutils
 from lib import license_proxy
 from lib.api import (AppleTVApi, PLAYBACK_REPORT_CACHE, PREROLL_SKIP,
-                     SEEK_CONTEXT, SUBTITLE_FILL, write_vtt)
+                     SEEK_CONTEXT, SUBTITLE_FILL, rebase_vtt, write_track,
+                     write_vtt)
 from lib.auth import AppleAuth
 from lib.license_proxy import LicenseProxy, release_leases
 
@@ -243,9 +244,17 @@ class SubtitleFiller(object):
 
     TRACKS_AT_ONCE = 4      # beside the video's own downloads
     SEGMENTS_AT_ONCE = 12
+    # A seek this close past a section's start is taken to land in the section
+    # before: InputStream Adaptive placed 154.364 s, 0.004 s past Tehran
+    # S1E2's episode section start, in the recap before it.
+    SECTION_EDGE = 0.4
 
     def __init__(self):
         self._stop = None
+        self._lock = threading.Lock()
+        self._dir = None        # this play's subtitle folder
+        self._starts = None     # the video's section starts
+        self.origin = 0.0       # the section start the files are timed from
 
     def start(self, player):
         self.stop()
@@ -255,27 +264,88 @@ class SubtitleFiller(object):
         root = os.path.join(kodiutils.profile_dir(), AppleTVApi.SUBTITLE_DIR)
         # Paths come from the plugin's own file; still, only files inside this
         # play's subtitle folder are ever written.
+        inside = bool(sub_dir) and os.path.abspath(sub_dir).startswith(
+            os.path.abspath(root) + os.sep)
         tracks = [(url, path) for url, path in (job.get("tracks") or [])
-                  if os.path.dirname(os.path.abspath(path)) == os.path.abspath(sub_dir)
-                  and os.path.abspath(sub_dir).startswith(os.path.abspath(root) + os.sep)]
-        if not tracks:
-            return
-        self._stop = threading.Event()
+                  if inside and os.path.dirname(os.path.abspath(path)) == os.path.abspath(sub_dir)]
         try:
             starts = [float(x) for x in (job.get("starts") or [])] or None
             origin = float(job.get("origin") or 0.0)
         except (TypeError, ValueError):
             starts, origin = None, 0.0
+        with self._lock:
+            self._dir = sub_dir if inside else None
+            self._starts = starts
+            self.origin = origin
+        if not tracks:
+            return
+        self._stop = threading.Event()
         threading.Thread(target=self._fill, daemon=True,
                          args=(player, tracks, job.get("headers") or {},
-                               job.get("delay"), self._stop, starts, origin)).start()
+                               job.get("delay"), self._stop, starts)).start()
 
     def stop(self):
         if self._stop is not None:
             self._stop.set()
             self._stop = None
+        with self._lock:
+            self._dir = None
+            self._starts = None
 
-    def _fill(self, player, tracks, headers, delay, stop, starts=None, origin=0.0):
+    def follow(self, player, position):
+        """Retime this play's subtitles if playback is now in another stream
+        section than the one they are timed from.
+
+        Kodi times an external subtitle by a clock counted from the start of
+        the section the last seek landed in (AppleTVApi._fetch_subtitles), so
+        a seek into the recap or the idents -- or a resume, or Skip recap in
+        a play of the pre-roll -- moves every subtitle by the difference.
+        Each track's file is rewritten from its copy timed from the stream's
+        start (<file>.abs), locally, and the shown track reselected so Kodi
+        reads it again. Tracks not filled in yet are written with the new
+        timing when they are."""
+        with self._lock:
+            starts, sub_dir = self._starts, self._dir
+            if not starts or not sub_dir:
+                return
+            here = [st for st in starts if st + self.SECTION_EDGE <= position]
+            new = here[-1] if here else 0.0
+            if abs(new - self.origin) < 0.5:
+                return
+            self.origin = new
+            done = 0
+            try:
+                names = [n for n in os.listdir(sub_dir) if n.endswith(".vtt.abs")]
+            except OSError:
+                names = []
+            for name in names:
+                path = os.path.join(sub_dir, name[:-4])
+                try:
+                    with open(path + ".abs", encoding="utf-8") as fh:
+                        write_vtt(path, rebase_vtt(fh.read(), new))
+                    done += 1
+                except (OSError, ValueError):
+                    continue
+        kodiutils.log("Subtitles: playback is now in the section from %.2f s; "
+                      "%d track(s) retimed" % (new, done))
+        self._reselect_current(player)
+
+    @staticmethod
+    def _reselect_current(player):
+        """Reopen the subtitle shown, so Kodi reads its retimed file."""
+        try:
+            res = json.loads(xbmc.executeJSONRPC(json.dumps({
+                "jsonrpc": "2.0", "id": 1, "method": "Player.GetProperties",
+                "params": {"playerid": 1,
+                           "properties": ["currentsubtitle", "subtitleenabled"]}})))
+            props = res.get("result") or {}
+            cur = props.get("currentsubtitle") or {}
+            if props.get("subtitleenabled") and "index" in cur:
+                player.setSubtitleStream(int(cur["index"]))
+        except Exception as exc:
+            kodiutils.log("Subtitles: reselect after retiming failed: %s" % exc)
+
+    def _fill(self, player, tracks, headers, delay, stop, starts=None):
         import concurrent.futures
         started = time.monotonic()
         api = AppleTVApi(AppleAuth())
@@ -285,8 +355,7 @@ class SubtitleFiller(object):
             with concurrent.futures.ThreadPoolExecutor(
                     max_workers=self.TRACKS_AT_ONCE) as pool:
                 futures = {pool.submit(api._subtitle_vtt, url, headers, delay,
-                                       pool=seg_pool, stop=stop, starts=starts,
-                                       origin=origin): path
+                                       pool=seg_pool, stop=stop, starts=starts): path
                            for url, path in tracks}
                 for fut in concurrent.futures.as_completed(futures):
                     if stop.is_set():
@@ -299,7 +368,8 @@ class SubtitleFiller(object):
                     if not vtt:
                         continue
                     try:
-                        write_vtt(path, vtt)
+                        with self._lock:
+                            write_track(path, vtt, self.origin)
                     except Exception:
                         continue        # folder gone: a newer play replaced it
                     done += 1
@@ -356,9 +426,9 @@ class SubtitleFiller(object):
 # first tick (a wait was tried; it does not change Kodi's subtitle timing,
 # which follows the section the jump lands in, see default.apply_preroll_skip)
 PREROLL_DELAY = 0.0
-# Past the pre-roll's end, so the jump lands in the feature's own section:
-# exactly at the end it landed in the recap before it (Tehran S1E2).
-PREROLL_MARGIN = 0.5
+# Past the feature's first section start, so the jump lands in it: exactly
+# at Apple's stated pre-roll end it landed in the recap before (Tehran S1E2).
+PREROLL_MARGIN = 1.0
 
 UPNEXT_ID = "service.upnext"
 
@@ -544,6 +614,10 @@ class Player(xbmc.Player):
         except Exception:
             return
         self._preroll_arm()
+        if not self._preroll:
+            # No pre-roll jump to come (a resume, or a play of the pre-roll):
+            # time the subtitles from the section playback started in.
+            threading.Timer(1.0, self._follow_now).start()
         self.history.start(self)
         self.seeker.start(self)
         self.subs.start(self)
@@ -587,6 +661,18 @@ class Player(xbmc.Player):
                           % (now, start + PREROLL_MARGIN))
         except Exception as exc:
             kodiutils.log_error("Pre-roll jump failed: %s" % exc)
+
+    def onPlayBackSeek(self, time_ms, seek_offset):
+        # Off the callback thread: retiming rewrites up to ~100 files.
+        threading.Thread(target=self.subs.follow, daemon=True,
+                         args=(self, time_ms / 1000.0)).start()
+
+    def _follow_now(self):
+        try:
+            if self.isPlayingVideo():
+                self.subs.follow(self, self.getTime())
+        except Exception:
+            pass
 
     def onPlayBackStopped(self):
         self._preroll = None

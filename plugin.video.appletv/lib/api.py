@@ -195,6 +195,48 @@ SUBTITLE_FILL = "subtitle_fill.json"
 EMPTY_VTT = "WEBVTT\n"
 
 
+def rebase_vtt(text, origin):
+    """A merged WebVTT (cues timed from the stream's start) timed from origin
+    instead: every cue moved origin seconds earlier, and the cues that then
+    end at or before 0 dropped. Kodi times external subtitles from the start
+    of the section the last seek landed in (see AppleTVApi._fetch_subtitles),
+    so the service retimes the files when a seek changes section."""
+    import re
+    if not origin:
+        return text
+    ts_re = re.compile(r"((?:\d{2}:)?\d{2}:\d{2}\.\d{3})")
+
+    def to_sec(ts):
+        bits = ts.split(":")
+        h, m, sec = (bits if len(bits) == 3 else ["0"] + bits)
+        return int(h) * 3600 + int(m) * 60 + float(sec)
+
+    def fmt(sec):
+        return "%02d:%02d:%06.3f" % (sec // 3600, (sec % 3600) // 60, sec % 60)
+    out = []
+    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
+        lines = block.split("\n")
+        keep = True
+        for i, line in enumerate(lines):
+            if "-->" in line:
+                times = [to_sec(t) - origin for t in ts_re.findall(line)[:2]]
+                if len(times) < 2 or times[1] <= 0:
+                    keep = False
+                else:
+                    lines[i] = ts_re.sub(
+                        lambda mt: fmt(max(0.0, to_sec(mt.group(1)) - origin)), line)
+        if keep and any(ln.strip() for ln in lines):
+            out.append("\n".join(lines))
+    return "\n\n".join(out) + "\n"
+
+
+def write_track(path, timeline_text, origin):
+    """A subtitle track: kept as timed from the stream's start beside it
+    (<path>.abs, which Kodi is never given) and written timed from origin."""
+    write_vtt(path + ".abs", timeline_text)
+    write_vtt(path, rebase_vtt(timeline_text, origin))
+
+
 def write_vtt(path, text):
     """Write a subtitle file whole: to a temporary name, then renamed over the
     real one, so Kodi never reads it half-written."""
@@ -1449,6 +1491,7 @@ class AppleTVApi(object):
         empty when the stream has no WebVTT subtitles (a live event's captions
         are CEA-608 inside the video and cannot be fetched as a file).
         """
+        self.feature_start = None
         import os
         import re
         from urllib.parse import urljoin
@@ -1610,8 +1653,7 @@ class AppleTVApi(object):
 
         def build(key):
             return self._subtitle_vtt(renditions[key], headers, delay,
-                                      pool=seg_pool, stop=stop, starts=starts,
-                                      origin=origin)
+                                      pool=seg_pool, stop=stop, starts=starts)
         fetched = {}
         try:
             futures = {track_pool.submit(build, key): path for key, path in now}
@@ -1631,7 +1673,10 @@ class AppleTVApi(object):
         for key, path in tracks:
             vtt = fetched.get(path)
             try:
-                write_vtt(path, vtt or EMPTY_VTT)
+                if vtt:
+                    write_track(path, vtt, origin)
+                else:
+                    write_vtt(path, EMPTY_VTT)
             except Exception as exc:
                 kodiutils.log_error("Could not write subtitle %s: %s"
                                     % (os.path.basename(path), exc))
@@ -1639,8 +1684,13 @@ class AppleTVApi(object):
             out.append(path)
             if not vtt:
                 fill.append([renditions[key], path])
-        # What the service needs to fill the rest in: written even when empty,
-        # so a fill left from the last play is never resumed for this one.
+        # Where the feature starts, for the service's pre-roll jump to land in
+        # its section (default.apply_preroll_skip).
+        self.feature_start = origin or None
+        # What the service needs to fill the rest in, and to retime them all
+        # when a seek moves playback to another section: written even when
+        # there is nothing to fill, so a fill left from the last play is
+        # never resumed for this one.
         kodiutils.write_json(SUBTITLE_FILL, {
             "dir": sub_dir, "headers": headers, "delay": delay, "tracks": fill,
             "starts": starts, "origin": origin})
@@ -2036,6 +2086,9 @@ class AppleTVApi(object):
             # WebVTT subtitle tracks fetched to local files (on-demand only),
             # so Kodi renders them itself where ISA lists but blanks them.
             "subtitles": subtitles,
+            # The feature's first section, when the subtitles are timed from
+            # it: the pre-roll jump aims just past it.
+            "feature_start": getattr(self, "feature_start", None) if subtitles else None,
             "pre_init_data": pre_init,
             # Trailers and some extras are served in the clear. Asking
             # InputStream Adaptive for a Widevine session on an unencrypted

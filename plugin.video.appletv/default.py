@@ -1048,8 +1048,12 @@ def apply_preroll_skip(play_item, playback):
     pre = (playback.get("start_markers") or {}).get("pre_roll_end") or 0.0
     if pre < 2:
         return
-    kodiutils.write_json(PREROLL_SKIP, {"start": pre})
-    kodiutils.log("Pre-roll: the service jumps to %.1fs once playback runs" % pre)
+    # Aim at the feature's first section as the video playlist has it, which
+    # the subtitles are timed from; Apple's stated pre-roll end can fall a
+    # little short of it (Tehran S1E2: 154.364 s landed in the recap).
+    target = playback.get("feature_start") or pre
+    kodiutils.write_json(PREROLL_SKIP, {"start": target})
+    kodiutils.log("Pre-roll: the service jumps past %.1fs once playback runs" % target)
 
 
 def apply_title_info(item, info):
