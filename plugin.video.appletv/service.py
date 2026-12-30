@@ -334,9 +334,9 @@ class SubtitleFiller(object):
             if (cur.get("language") or "").lower() not in langs:
                 return
             external = xbmc.getLocalizedString(21602)
-            name = (cur.get("name") or "").replace("(%s)" % external, "")
-            name = " ".join(name.replace(external, "").split())
-            if name != words:
+            label = (cur.get("name") or "").replace("(%s)" % external, "")
+            label = " ".join(label.replace(external, "").split())
+            if label != words:
                 return
             if "isforced" in cur and bool(cur.get("isforced")) != forced:
                 return
