@@ -176,7 +176,8 @@ jobs:
             'plugin.video.ted.talks',
             'plugin.video.jafc',
             'plugin.program.netflixgames',
-            'plugin.video.youtubetv'
+            'plugin.video.youtubetv',
+            'plugin.audio.tunein'
         ]
         
         addons_xml_content = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<addons>\n'
