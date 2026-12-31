@@ -111,11 +111,31 @@ def skipMarkers(content):
     return marks
 
 
+def _version_parts(raw):
+    """(major, minor, patch) from a version string.
+
+    Some builds put a number in front of the real version: CoreELEC 21.3
+    community builds call 21.5.26 "666.21.5.26-p3i.2" (#206). Real versions
+    follow Kodi's (19-23), so a leading number of 100 or more is dropped, and
+    each part is read up to its first non-digit ("26-p3i" is 26)."""
+    parts = []
+    for token in str(raw).split("."):
+        num = ""
+        for ch in token:
+            if not ch.isdigit():
+                break
+            num += ch
+        parts.append(int(num) if num else 0)
+    while len(parts) > 1 and parts[0] >= 100:
+        parts = parts[1:]
+    return tuple((parts + [0, 0, 0])[:3])
+
+
 def inputstreamMajor():
     """Major version of the installed inputstream.adaptive, 0 if unknown."""
     try:
         version = xbmcaddon.Addon('inputstream.adaptive').getAddonInfo('version')
-        return int(version.split('.')[0])
+        return _version_parts(version)[0]
     except Exception:
         return 0
 
