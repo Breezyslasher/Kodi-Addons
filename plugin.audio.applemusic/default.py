@@ -5,7 +5,7 @@ import os
 import re
 import sys
 import time
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse
 
 import xbmc
 import xbmcaddon
@@ -712,6 +712,16 @@ def eac3_passthrough():
     return bool(kodi_setting("audiooutput.passthrough")) and bool(kodi_setting("audiooutput.eac3passthrough"))
 
 
+def plain_audio_item(asset):
+    """Your own uploaded or iTunes Match file: Apple serves it as plain audio (no DRM) from a signed
+    https URL that expires after 24 hours, so Kodi can play it directly."""
+    url = asset["URL"]
+    li = xbmcgui.ListItem(path=url)
+    li.setMimeType(parse_qs(urlparse(url).query).get("response-content-type", ["audio/mpeg"])[0])
+    li.setContentLookup(False)
+    return li
+    
+
 def full_track(api, item_id, catalog_id, lib):
     use_lib = lib and not catalog_id
     adam = item_id if use_lib else catalog_id
@@ -738,6 +748,9 @@ def full_track(api, item_id, catalog_id, lib):
     song = data["songList"][0]
     flavors = [a.get("flavor") for a in song.get("assets", [])]
     kodiutils.log("webPlayback OK: song keys %s, flavors %s" % (sorted(song), flavors))
+    assets = song.get("assets", [])
+    if use_lib and assets and not any(flavors) and assets[0].get("URL"):
+        return plain_audio_item(assets[0])
     asset = next((a for a in song.get("assets", []) if a.get("flavor") == FLAVOR), None)
     if not asset or not asset.get("URL"):
         raise AppleMusicError("no %s asset (have %s)" % (FLAVOR, flavors))
@@ -1640,7 +1653,8 @@ def defer_from_music_player(p):
 
 
 def play(api, p):
-    if defer_from_music_player(p):
+    uploaded = p.get("lib") == "1" and not p.get("cid")   # your own file: plain audio, no hand-over needed
+    if not uploaded and defer_from_music_player(p):
         return
     # selftest: Test connection's few-second play of the full track. No
     # preview in its place (that would hide a failed licence), no lyrics and
