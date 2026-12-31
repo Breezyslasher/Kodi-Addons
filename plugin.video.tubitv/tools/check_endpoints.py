@@ -337,7 +337,8 @@ def main():
     # same check: the skip buttons, the 2026-11-22 audit's six fixes, and
     # Settings -> Test connection, signed in and out.
     failed = 0
-    for test in ('test_skipbuttons.py', 'test_audit_fixes.py', 'test_selftest.py'):
+    for test in ('test_skipbuttons.py', 'test_audit_fixes.py', 'test_selftest.py',
+                 'test_playback.py'):
         print('\n===== offline: tools/%s' % test, flush=True)
         code = subprocess.call([sys.executable, '-I', '-u', os.path.join(ADDON, 'tools', test)])
         print('===== offline: %s' % ('passed' if code == 0 else 'FAILED (exit %d)' % code), flush=True)
