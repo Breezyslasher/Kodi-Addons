@@ -347,6 +347,17 @@ if check(bool(upd), "Search asks, then opens results", upd[0] if upd else ""):
     found = step("  search 'history'", q(upd[0][len("Container.Update("):-1]))
     check(any(f for _u, _l, f in found) and any(not f for _u, _l, f in found), "  stations and podcasts found")
 
+# iHeart's CDN shares the nearest-city answer between listeners unless each
+# request has an address of its own.
+urls = []
+_api = default.get_api()
+_get = _api.s.request
+_api.s.request = lambda *a, **k: (urls.append(str(k.get("params"))), _get(*a, **k))[1]
+_api.markets(nearby=True)
+time.sleep(0.01)
+_api.markets(nearby=True)
+check(len(set(urls)) == 2, "nearest city is asked anew each time")
+
 # -- IPTV Manager -------------------------------------------------------------
 
 def iptv_call(route, source):
