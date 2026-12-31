@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.audio.tunein" name="TuneIn Radio" version="2026.12.31" provider-name="Breezyslasher">
+<addon id="plugin.audio.tunein" name="TuneIn Radio" version="2026.12.31.1" provider-name="Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.1"/>
         <import addon="script.module.requests" version="2.31.0"/>
@@ -17,7 +17,12 @@
         <license>GPL-2.0-or-later</license>
         <source>https://github.com/Breezyslasher/Kodi-Addons/tree/main/plugin.audio.tunein</source>
         <website>https://tunein.com</website>
-        <news>2026.12.31
+        <news>2026.12.31.1
+- IPTV Manager and IPTV Merge: your favourites (and local radio, if you like)
+  as channels in Kodi's Radio section, with the shows of stations that have a
+  schedule on TuneIn
+
+2026.12.31
 - Lyrics: with Lyrics View, the player's Lyrics button shows the song on air's
   lyrics, in time with the music when the station's stream names its songs
 - Settings shows the account you signed in to with a code; signing in or out

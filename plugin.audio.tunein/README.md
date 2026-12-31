@@ -42,6 +42,18 @@ plain sheet. Stations differ in how exactly they change the line; Settings >
 Lyrics moves the lyrics earlier or later. Talk, podcasts and stations that do
 not name their songs have no lyrics.
 
+## IPTV Manager (Kodi's Radio section)
+
+With [IPTV Manager](https://github.com/add-ons/service.iptv.manager) or IPTV
+Merge installed, the add-on offers stations as **radio** channels:
+
+- **Radio channels** (Settings > IPTV Manager): My Favourites (default), My
+  Favourites and local radio, or local radio only. With no favourites, the
+  default gives no channels.
+- Channels play through the add-on, so the song on air and lyrics work too.
+- Guide: the station's shows, for today and the next two days, when TuneIn has
+  its schedule (mostly talk, news and sports). The others show as the station.
+
 ## Reporting a problem
 
 Run Settings > Account > **Test connection** and add its report to the bug

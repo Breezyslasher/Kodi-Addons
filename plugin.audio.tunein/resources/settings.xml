@@ -17,4 +17,11 @@
         <setting id="lyrics_delay" type="slider" label="30059" default="0" range="-10,0.5,10" option="float" />
         <setting id="lyricsbutton" type="action" label="30060" action="RunScript(plugin.audio.tunein,lyricsbutton)" enable="System.HasAddon(script.module.lyricsview)" />
     </category>
+    <category label="30070">
+        <setting id="iptv.enabled" type="bool" label="30071" default="true" />
+        <setting id="iptv_source" type="enum" label="30072" lvalues="30073|30074|30075" default="0" />
+        <setting id="iptv.channels_uri" type="text" default="plugin://plugin.audio.tunein/iptv/channels" visible="false" />
+        <setting id="iptv.epg_uri" type="text" default="plugin://plugin.audio.tunein/iptv/epg" visible="false" />
+        <setting id="iptv.refresh" type="action" label="30076" action="RunScript(service.iptv.manager,refresh)" enable="System.HasAddon(service.iptv.manager)" />
+    </category>
 </settings>

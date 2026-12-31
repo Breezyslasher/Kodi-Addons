@@ -325,6 +325,85 @@ def check_lyrics():
     SETTINGS["lyrics_delay"] = "0"
 
 
+def iptv_call(route, source):
+    """Do what IPTV Manager does: listen on a port, call the route with it,
+    read the JSON the add-on writes back."""
+    import socket
+    import threading
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    srv.settimeout(40)
+    got = {}
+
+    def accept():
+        conn, _ = srv.accept()
+        data = b""
+        for chunk in iter(lambda: conn.recv(65536), b""):
+            data += chunk
+        conn.close()
+        got.update(json.loads(data.decode("utf-8")) if data else {})
+
+    t = threading.Thread(target=accept)
+    t.start()
+    SETTINGS["iptv_source"], real = source, default.BASE
+    default.BASE = "plugin://plugin.audio.tunein" + route
+    try:
+        run("port=%d" % srv.getsockname()[1])
+    finally:
+        default.BASE = real
+    t.join(45)
+    srv.close()
+    return got
+
+
+def check_iptv(found):
+    """IPTV Manager's channels and guide: local radio, favourites kept on
+    this Kodi, a station with a schedule, and a sign-in that has ended."""
+    from datetime import datetime, timezone
+    local = iptv_call("/iptv/channels", "2").get("streams") or []
+    check(len(local) > 3 and all(c["radio"] is True and "action=play" in c["stream"] for c in local),
+          "IPTV Manager: local radio channels", "%d, e.g. %s" % (len(local), ", ".join(c["name"] for c in local[:3])))
+    check(iptv_call("/iptv/channels", "0").get("streams") == [], "  no favourites: no channels")
+    news = next((b for b in default.get_api().search("fox news radio")[1] if b.get("guide_id") == "s20431"), None) \
+        or {"type": "audio", "guide_id": "s20431", "text": "FOX News Radio"}
+    own = {"type": "link", "item": "url", "text": "My stream", "URL": "https://example.com/live.mp3"}
+    show = {"type": "link", "item": "show", "guide_id": "p5", "text": "A show", "URL": "http://opml.radiotime.com/x"}
+    default.ku.write_json(default.FAVOURITES, [news, own, show])
+    mine = iptv_call("/iptv/channels", "0").get("streams") or []
+    check(len(mine) == 2 and "action=play_url" in mine[1]["stream"], "  favourites: stations and own streams, no shows",
+          [c["name"] for c in mine])
+    both = iptv_call("/iptv/channels", "1").get("streams") or []
+    check(len(both) >= len(local) + 1 and len(set(c["id"] for c in both)) == len(both), "  both together, none twice",
+          "%d channels" % len(both))
+    if mine:
+        check_play("  play channel %s" % mine[0]["name"], q(mine[0]["stream"]))
+    epg = iptv_call("/iptv/epg", "1").get("epg") or {}
+    check(set(epg) == set(c["id"] for c in both), "  guide for every channel", "%d channels" % len(epg))
+    broken = [c for c, v in epg.items() if not v or any(a["stop"] != b["start"] for a, b in zip(v, v[1:]))
+              or any(p["start"] >= p["stop"] for p in v)]
+    check(not broken, "  guide: no gaps or overlaps", broken[:3])
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    shows = [p for p in epg.get("tunein.s20431") or [] if p["title"] != mine[0]["name"]]
+    check(len(shows) > 5 and shows[-1]["start"] > now, "  guide: a station's schedule, days ahead",
+          "%d shows, e.g. %s" % (len(shows), shows[0]["title"] if shows else ""))
+    default.ku.delete_file(default.FAVOURITES)
+
+    # The sign-in has ended: no dialog from the background, still signed in
+    # (asked when they open their favourites); local radio still lists.
+    default.ku.write_json(default.AUTH, {"access": "x", "method": "code"})
+    real, n = default.TuneIn.presets, len(DIALOGS)
+
+    def ended(self, username=""):
+        raise default.AuthError("ended")
+    default.TuneIn.presets = ended
+    left = iptv_call("/iptv/channels", "1").get("streams") or []
+    default.TuneIn.presets = real
+    check(len(left) == len(local) and len(DIALOGS) == n and default.signed_in(),
+          "  sign-in ended: local radio, no dialog", "%d channels" % len(left))
+    default.forget_sign_in()
+
+
 def main():
     root = step("root", "")
     labels = [li.label for _u, li, _f in root]
@@ -409,6 +488,8 @@ def main():
             check(any(param(u, "id") == param(tu, "id") for u, _l, _f in favs), "favourite listed")
             run("action=fav_remove&id=%s" % param(tu, "id"))
             check(not default.favourites(), "favourite removed")
+
+    check_iptv(found)
 
     # sign in with a code: TuneIn hands out a code (the dialog is cancelled)
     SELECTS.append(0)

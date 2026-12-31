@@ -153,3 +153,31 @@ msgstr ""
 msgctxt "#30063"
 msgid "The player's Lyrics button now opens Lyrics View"
 msgstr ""
+
+msgctxt "#30070"
+msgid "IPTV Manager"
+msgstr ""
+
+msgctxt "#30071"
+msgid "Offer stations to IPTV Manager as radio channels"
+msgstr ""
+
+msgctxt "#30072"
+msgid "Radio channels"
+msgstr ""
+
+msgctxt "#30073"
+msgid "My Favourites"
+msgstr ""
+
+msgctxt "#30074"
+msgid "My Favourites and local radio"
+msgstr ""
+
+msgctxt "#30075"
+msgid "Local radio"
+msgstr ""
+
+msgctxt "#30076"
+msgid "Refresh channels in IPTV Manager now"
+msgstr ""

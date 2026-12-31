@@ -127,7 +127,9 @@ def run():
         if not gid or not gid.startswith("s") or not player.isPlayingAudio():
             continue
         playing = xbmc.getInfoLabel("Player.Filenameandpath")
-        if station.get("url") and playing and playing != station["url"] and "plugin.audio.tunein" not in playing:
+        # From IPTV Manager's channels the address is pvr://...
+        if station.get("url") and playing and playing != station["url"] and "plugin.audio.tunein" not in playing \
+                and not playing.startswith("pvr://"):
             clear()                                  # something else is playing now
             continue
         on_screen = xbmc.getInfoLabel("MusicPlayer.Title")

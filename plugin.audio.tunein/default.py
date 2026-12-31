@@ -11,6 +11,7 @@ import xbmc
 import xbmcgui
 import xbmcplugin
 
+from lib import iptv
 from lib import kodiutils as ku
 from lib import lyrics
 from lib.api import OPML, ApiError, AuthError, TuneIn, flatten, guide_id_of
@@ -240,10 +241,11 @@ def search(api, query=None):
     end(cache=False)
 
 
-def with_account(api, call):
+def with_account(api, call, ask=True):
     """Run call() on the account; when TuneIn says the sign-in is no longer
     valid, sign in again with the saved password (if that is how this Kodi
-    signed in), else ask the listener to sign in again."""
+    signed in), else ask the listener to sign in again (ask=False: not from
+    the background; the next time they open their favourites)."""
     try:
         return call()
     except AuthError:
@@ -251,6 +253,8 @@ def with_account(api, call):
         if auth().get("method") == "password" and user and password:
             save_sign_in(api, api.login(user, password), "password")
             return call()
+        if not ask:
+            raise
         forget_sign_in()
         ku.ok_dialog(ku.localize(30035))
         raise
@@ -275,6 +279,13 @@ def list_favourites(api):
     for f in favs:
         add_outline(f)
     end(cache=False)
+
+
+def iptv_favourites(api):
+    """The favourites' outlines, for IPTV Manager's channels."""
+    if not signed_in():
+        return favourites()
+    return [o for _s, o in flatten(with_account(api, api.presets, ask=False))]
 
 
 def fav_add(api, data):
@@ -524,6 +535,15 @@ def router(paramstring):
     params = dict(urllib.parse.parse_qsl(paramstring))
     action = params.get("action")
     api = get_api()
+    # IPTV Manager calls /iptv/channels and /iptv/epg with ?port=N and wants
+    # the answer on that socket, not a directory listing.
+    try:
+        source = ("mine", "both", "local")[ku.get_setting_int("iptv_source", 0) % 3]
+        if iptv.handle(BASE, params.get("port"), api, source, lambda: iptv_favourites(api), ku.log):
+            return
+    except Exception as exc:  # noqa: BLE001  TuneIn down, or the sign-in ended
+        ku.log_error("IPTV Manager: %r" % exc)
+        return
     try:
         if action is None:
             root(api)

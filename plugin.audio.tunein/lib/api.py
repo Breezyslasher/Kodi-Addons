@@ -20,6 +20,7 @@ search alike.
 
 import re
 import urllib.parse
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -94,6 +95,22 @@ class TuneIn(object):
 
     def search(self, query):
         return self._get(OPML + "Search.ashx", {"query": query})
+
+    def schedule(self, guide_id, start, stop):
+        """A station's shows between two UTC times: [{title, start, stop,
+        image}]; empty for the many stations TuneIn has no schedule of."""
+        _, body = self._get(OPML + "Browse.ashx", {"c": "schedule", "id": guide_id,
+                                                   "start": start.strftime("%Y%m%d"), "stop": stop.strftime("%Y%m%d")})
+        out = []
+        for b in body:
+            m = re.match(r"(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)$", b.get("start_utc") or "")
+            if not m or not str(b.get("duration") or "").isdigit():
+                continue
+            at = datetime(*[int(x) for x in m.groups()], tzinfo=timezone.utc)
+            image = b.get("image") or ""
+            out.append({"title": b.get("text") or "", "start": at, "stop": at + timedelta(seconds=int(b["duration"])),
+                        "image": "" if image.endswith("/s0q.png") else image})     # TuneIn's blank logo
+        return out
 
     # -- account ----------------------------------------------------------------
 
