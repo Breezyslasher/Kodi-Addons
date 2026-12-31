@@ -890,16 +890,26 @@ class myAddon(t1mAddon):
         self.rememberPlaying(url, content)
         liz = xbmcgui.ListItem(path=manifest, offscreen=True)
         liz.setSubtitles([sub['url'] for sub in content.get('subtitles') or [] if sub.get('url')])
-        if licenseUrl is not None:
-            # Tubi encrypts some titles, which needs inputstream.adaptive and a
-            # working Widevine CDM. Clear streams play without either.
+        if licenseUrl is not None or self.addon.getSetting('isa_clear') != 'false':
+            # An encrypted title needs inputstream.adaptive and a working
+            # Widevine CDM. A clear one goes through it too unless the setting
+            # says otherwise: Kodi's own player fetches HLS with ffmpeg, which
+            # on a Galaxy S26 with Kodi 22 stalls three seconds into Tubi's
+            # clear 720p streams (fMP4 served as byte ranges of one file) and
+            # then ends with a TLS error (issue #198), and which downloads
+            # every quality's playlist and first segment before it starts -
+            # 14 s on that phone, 7.5 s on a PC. inputstream.adaptive fetches
+            # with Kodi's own network code, starts at once, and lets its
+            # stream selection setting (Ask quality and the rest) apply to
+            # every title rather than only the encrypted ones.
             liz.setMimeType('application/x-mpegURL')
             liz.setContentLookup(False)
             liz.setProperty('inputstream', 'inputstream.adaptive')
             for key, value in manifestProperties():
                 liz.setProperty(key, value)
-            for key, value in self.drmProperties(licenseUrl):
-                liz.setProperty(key, value)
+            if licenseUrl is not None:
+                for key, value in self.drmProperties(licenseUrl):
+                    liz.setProperty(key, value)
         xbmcplugin.setResolvedUrl(int(sys.argv[1]), True, liz)
 
     @staticmethod
