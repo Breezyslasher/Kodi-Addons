@@ -41,8 +41,27 @@ def text(value):
     return re.sub(r"\s+", " ", html.unescape(value)).strip()
 
 
+IMAGE_WIDTH = 960
+
+
+def small(url):
+    """A NASA image scaled down by NASA's own server (?w=). The originals run
+    to 16000x9000: Kodi unpacks a whole image to make its thumbnail, 549 MB for
+    one of those, which a 2 GB box cannot spare (#146)."""
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname or ""
+    if not (host == "nasa.gov" or host.endswith(".nasa.gov")) or "/wp-content/uploads/" not in parts.path:
+        return url
+    return urllib.parse.urlunsplit(parts._replace(query="w=%d" % IMAGE_WIDTH))
+
+
 def image(item):
-    """The poster URL of a video or event, whatever shape the field has."""
+    """The poster URL of a video or event, scaled down (see small)."""
+    return small(_image(item))
+
+
+def _image(item):
+    """The poster URL, whatever shape the field has."""
     fi = item.get("featured_image")
     if isinstance(fi, dict):
         fi = fi.get("url") or fi.get("source_url") or fi.get("full") or ""
