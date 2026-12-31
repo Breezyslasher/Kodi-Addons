@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="plugin.audio.tunein" name="TuneIn Radio" version="2026.12.31" provider-name="Breezyslasher">
+    <requires>
+        <import addon="xbmc.python" version="3.0.1"/>
+        <import addon="script.module.requests" version="2.31.0"/>
+        <import addon="script.module.lyricsview" version="2026.12.6"/>
+    </requires>
+    <extension point="xbmc.python.pluginsource" library="default.py">
+        <provides>audio</provides>
+    </extension>
+    <extension point="xbmc.service" library="service.py"/>
+    <extension point="xbmc.addon.metadata">
+        <summary lang="en_GB">Live radio and podcasts from around the world with TuneIn</summary>
+        <description lang="en_GB">Listen to over 100,000 live radio stations from around the world, and podcasts, from TuneIn's directory: local radio, music by genre, talk, sports, by country or language, and search. Sign in with your TuneIn account (with a code or with your username and password) for your TuneIn favourites, or keep favourites on this Kodi.[CR][CR]Unofficial: not made or supported by TuneIn.</description>
+        <disclaimer lang="en_GB">Streams include the stations' own ads. Some stations and TuneIn Premium content are not available.</disclaimer>
+        <platform>all</platform>
+        <license>GPL-2.0-or-later</license>
+        <source>https://github.com/Breezyslasher/Kodi-Addons/tree/main/plugin.audio.tunein</source>
+        <website>https://tunein.com</website>
+        <news>2026.12.31
+- Lyrics: with Lyrics View, the player's Lyrics button shows the song on air's
+  lyrics, in time with the music when the station's stream names its songs
+- Settings shows the account you signed in to with a code; signing in or out
+  from Settings is no longer undone when the window closes
+- BBC stations (and other HLS streams behind a redirect) play again
+- Going back to search results no longer asks for the words again
+- Favourites that are your own stream addresses play; the station logo is no
+  longer stretched over the screen
+
+2026.12.30
+- The song on air shows with its artist and the station: the stream's own
+  song line no longer replaces it (Kodi 22), and a new song shows at once
+
+2026.12.29
+- Settings: Test connection checks that the add-on works here and shows a
+  report for bug reports (no private data)
+
+2026.12.19 - First release
+- Local radio, music, talk, sports, places, languages and podcasts.
+- Search stations, shows and podcasts.
+- Sign in with a code (tunein.com/auto) or username and password for your
+  TuneIn favourites; add and remove from any list.
+- Favourites kept on this Kodi when signed out.
+- The song on air with cover art while a station plays.
+        </news>
+        <assets>
+            <icon>icon.png</icon>
+            <fanart>fanart.jpg</fanart>
+        </assets>
+    </extension>
+</addon>

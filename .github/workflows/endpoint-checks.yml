@@ -24,6 +24,7 @@ on:
       - 'plugin.video.appletv/**'
       - 'plugin.audio.applemusic/**'
       - 'plugin.audio.iheart/**'
+      - 'plugin.audio.tunein/**'
       - 'plugin.video.shoutfactorytv/**'
       - 'plugin.video.starz/**'
       - 'plugin.video.fawesome/**'
