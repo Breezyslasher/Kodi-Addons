@@ -213,13 +213,7 @@ def check_widevine():
     # function both questions makes it agree with itself and prove nothing.
     # Put the threshold back to 21 as it first shipped and that version of
     # this step still passes. 22.1.5 is the boundary two Kodi logs settled.
-    parts = []
-    for token in str(kodiutils.isa_version()).split("."):
-        digits = "".join(ch for ch in token if ch.isdigit())
-        parts.append(int(digits) if digits else 0)
-    while len(parts) < 3:
-        parts.append(0)
-    wants_json = tuple(parts[:3]) >= (22, 1, 5)
+    wants_json = kodiutils.isa_version_parts() >= (22, 1, 5)
 
     as_json = item.getProperty("inputstream.adaptive.drm")
     as_pair = item.getProperty("inputstream.adaptive.license_type")
