@@ -577,13 +577,28 @@ def artist(api, artist_id, section=None):
 
 # -- playback ---------------------------------------------------------------
 
-def isa_json_drm():
+def isa_version():
+    """inputstream.adaptive's version as (major, minor, patch).
+
+    Some builds put a number in front of the real version: CoreELEC 21.3
+    community builds call 21.5.26 "666.21.5.26-p3i.2" (#206). Real versions
+    follow Kodi's (19-23), so a leading number of 100 or more is dropped.
+    (0, 0, 0) when it cannot be read."""
     try:
         raw = xbmcaddon.Addon("inputstream.adaptive").getAddonInfo("version")
-        parts = [int("".join(c for c in t if c.isdigit()) or 0) for t in raw.split(".")][:3]
-        return tuple(parts + [0] * (3 - len(parts))) >= (22, 1, 5)
+        # Each part's leading digits ("26-p3i" is 26)
+        parts = [int(re.match(r"\d*", t).group() or 0) for t in str(raw).split(".")]
     except Exception:
-        return False
+        return (0, 0, 0)
+    while len(parts) > 1 and parts[0] >= 100:
+        parts = parts[1:]
+    return tuple((parts + [0, 0, 0])[:3])
+
+
+def isa_json_drm():
+    # The JSON inputstream.adaptive.drm property from 22.1.5; before it the
+    # legacy license properties (21.x ignores the JSON one: no decrypter).
+    return isa_version() >= (22, 1, 5)
 
 
 def ensure_widevine():
