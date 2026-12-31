@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.nasa" name="NASA+" version="2026.12.29.1" provider-name="Breezyslasher">
+<addon id="plugin.video.nasa" name="NASA+" version="2026.12.31" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -25,7 +25,10 @@ This add-on reads NASA+'s public website API (plus.nasa.gov) and may need updati
 			<icon>icon.png</icon>
 			<fanart>fanart.jpg</fanart>
 		</assets>
-		<news>
+		<news>2026.12.31
+- Posters are fetched scaled down: some of NASA's are 16000x9000, about
+  550 MB of memory each in Kodi, too much for 2 GB boxes
+
 2026.12.29.1
 - Test connection can also play a title for a few seconds (asked first)
 
