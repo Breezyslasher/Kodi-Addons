@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.nasa" name="NASA+" version="2026.12.31" provider-name="Breezyslasher">
+<addon id="plugin.video.nasa" name="NASA+" version="2027.1.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -25,7 +25,14 @@ This add-on reads NASA+'s public website API (plus.nasa.gov) and may need updati
 			<icon>icon.png</icon>
 			<fanart>fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.31
+		<news>
+2027.1.1
+- Search words stay out of Kodi's log
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
+2026.12.31
 - Posters are fetched scaled down: some of NASA's are 16000x9000, about
   550 MB of memory each in Kodi, too much for 2 GB boxes
 
@@ -40,6 +47,7 @@ This add-on reads NASA+'s public website API (plus.nasa.gov) and may need updati
 - The TV-guide channels are gone: NASA publishes no schedule for the 24/7
   NASA+ channel and few events ahead, so the guide rows were empty. The
   Live folder has the channel, what is on now and what is coming up.
+
 2026.11.30 - Working again, on NASA+
 - Rebuilt on NASA+ (plus.nasa.gov). Version 3.0.3 (from the Kodi
   repository) only wrapped YouTube: its live streams were five fixed

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.ted.talks" name="TED Talks" version="2026.12.29.1" provider-name="Breezyslasher">
+<addon id="plugin.video.ted.talks" name="TED Talks" version="2027.1.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -24,7 +24,14 @@ TED is a nonprofit devoted to spreading ideas, usually in the form of short, pow
 		<assets>
 			<icon>icon.png</icon>
 		</assets>
-		<news>2026.12.29.1
+		<news>
+2027.1.1
+- Search words stay out of Kodi's log
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
+2026.12.29.1
 - Test connection can also play a title for a few seconds (asked first)
 
 2026.12.29

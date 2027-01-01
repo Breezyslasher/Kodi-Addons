@@ -116,7 +116,7 @@
         <license>MIT</license>
     </extension>
 </addon>
-<addon id="plugin.audio.audiobookshelf" name="Audiobookshelf" version="2026.12.29.1" provider-name="Breezyslasher">
+<addon id="plugin.audio.audiobookshelf" name="Audiobookshelf" version="2027.1.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0" />
@@ -145,6 +145,12 @@
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.1
+- The Test connection play can no longer overwrite your listening progress
+- Server logins, private feed addresses and server answers stay out of the log
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
 2026.12.29.1 - Test connection
 - Settings: Test connection checks that the add-on works here and shows a
   report for bug reports (no private data)
@@ -157,21 +163,37 @@
 - FIXED: Progress saved offline no longer overwrites newer progress
   from other devices when Kodi reconnects.
 - FIXED: Closing Kodi no longer waits for a download to finish merging.
-- FIXED: Server tokens kept out of the log on download errors.
+- FIXED: Server tokens kept out of the log on download errors.</news>
+	</extension>
+</addon>
+<addon id="plugin.audio.audiobookshelf" name="Audiobookshelf" version="2026.12.29.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0" />
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>audio</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Audiobookshelf client for Kodi</summary>
+		<description lang="en_GB">Stream audiobooks and podcasts from your Audiobookshelf server. Features include:
 
-2026.12.8 - Sync, offline and download fixes
-- FIXED: Progress no longer jumps back; rewinds and un-finishes from
-  other devices are kept.
-- FIXED: Offline mode checks your server, not google.com.
-- FIXED: Autoplay plays the newest episode; multi-part downloads keep
-  every part (ffmpeg merges them when installed).
-- FIXED: Error pages no longer saved as audio; faster listings; lists
-  no longer show stale progress after going back.
-- FIXED: Resuming deep into files over 3 hours (Kodi player limit).
-- FIXED: Book and podcast author shows on the now-playing screen;
-  downloads show their cover offline.
-- FIXED: Chapter lists no longer show twice after stopping.
-- NEW: Now playing shows the current chapter as the title.</news>
+* Stream audiobooks (M4B, MP3, multi-file)
+* Stream podcasts with episode management
+* Progress sync with server
+* Download for offline playback
+* Chapter navigation
+* Resume playback
+* Search and add new podcasts
+* Find new episodes (from RSS)
+* API Key or Username/Password authentication</description>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.audio.audiobookshelf" name="Audiobookshelf" version="2026.12.29" provider-name="Breezyslasher">
@@ -569,6 +591,73 @@
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.appletv" name="Apple TV" version="2027.1.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="21.0.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+		<import addon="script.module.skipbuttons" version="1.0.1" optional="true"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Apple TV+ and iTunes client for Kodi (experimental)</summary>
+		<description lang="en_GB">Sign in with your Apple ID and browse Apple TV+ originals, live sports and your iTunes movie and TV library, playing back through InputStream Adaptive with Widevine DRM.
+
+EXPERIMENTAL: Apple provides no public API. This addon mimics the Apple TV web/Android client to receive Widevine-protected streams (the only DRM Kodi can decrypt). On a software Widevine L3 CDM -- every desktop, and L3 Android -- Apple's output-protected HD tiers are refused, so playback is standard definition (about 540p); a hardware Widevine L1 Android device (on Kodi 22) plays HD up to 1080p through the secure decoder. 4K and Dolby Vision need output protection Apple grants only its own clients. iTunes purchase playback additionally needs a device keybag Apple only issues to its own hardware. Apple ID sign-in, 2FA and the playback endpoints depend on Apple's private, undocumented services and may need updating whenever Apple changes them.
+
+Features:
+* Apple ID sign-in with two-factor authentication
+* Browse Apple TV+ Originals (shows and movies)
+* Live sports: MLS, Formula 1 and MLB
+* Browse your iTunes purchased/rented movie and TV library
+* Search the Apple TV catalogue
+* Widevine playback via InputStream Adaptive</description>
+		<disclaimer lang="en_GB">Not affiliated with or endorsed by Apple Inc. Apple, Apple TV and iTunes are trademarks of Apple Inc. Use with your own account and content only.</disclaimer>
+		<language></language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>
+2027.1.1
+- Quitting Kodi no longer waits for every subtitle track
+- Stream addresses and account tokens stay out of the log
+- The add-on no longer reads Kodi's log
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
+2026.12.29.1
+- Test connection asks before it plays a title for the licence test
+
+2026.12.29
+- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
+
+2026.12.8
+- Release notes shortened; ready for Kodi's official repository
+
+2026.12.4 - Fixes
+- Signing out or switching account is picked up by the background service.
+- Resume uses Kodi's own Resume / Play from beginning, from Apple's exact
+  watched position (setting); stopping in the first seconds keeps it.
+- Apple's intro ident is skipped as the stream opens (setting).
+- Playback from other add-ons is no longer reported to Apple's history.
+- Fixed an intermittent no-key failure on L1 Widevine and a licence error
+  during live key rotation.
+
+2026.11.19 - Skip Intro / Recap and Next Episode buttons from Apple's own
+  markers (optional script.module.skipbuttons).
+
+2026.11.18 - Sign-in works when the keyboard capitalised the Apple ID.
+    </news>
+	</extension>
+</addon>
 <addon id="plugin.video.appletv" name="Apple TV" version="2026.12.31" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -603,37 +692,6 @@ Features:
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.29.1
-- Test connection asks before it plays a title for the licence test
-
-2026.12.29
-- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
-
-2026.12.8
-- Release notes shortened; ready for Kodi's official repository
-
-2026.12.4 - Fixes
-- Signing out or switching account is picked up by the background service.
-- Resume uses Kodi's own Resume / Play from beginning, from Apple's exact
-  watched position (setting); stopping in the first seconds keeps it.
-- Apple's intro ident is skipped as the stream opens (setting).
-- Playback from other add-ons is no longer reported to Apple's history.
-- Fixed an intermittent no-key failure on L1 Widevine and a licence error
-  during live key rotation.
-
-2026.11.19 - Skip Intro / Recap and Next Episode buttons from Apple's own
-  markers (optional script.module.skipbuttons).
-
-2026.11.18 - Sign-in works when the keyboard capitalised the Apple ID.
-
-2026.8 - First releases
-- Apple ID sign-in with two-factor authentication.
-- Apple TV+ originals, live sports (MLS, Formula 1, MLB), your iTunes movie
-  and TV library, and search.
-- Widevine playback through InputStream Adaptive: standard definition on
-  software Widevine (L3), HD on hardware (L1) Android; subtitles in every
-  language Apple has.
-    </news>
 	</extension>
 </addon>
 <addon id="plugin.video.appletv" name="Apple TV" version="2026.12.30" provider-name="Breezyslasher">
@@ -3288,6 +3346,60 @@ Streaming addons (YouTube, Disney+ and friends) follow by plugin path, so every 
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.starz" name="Starz" version="2027.1.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="script.module.skipbuttons" version="1.0.1"/>
+		<import addon="inputstream.adaptive" version="21.0.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+		<import addon="service.upnext" version="1.1.0" optional="true"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<!-- Licence relay (localhost) and play progress/stop reporting. -->
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Starz client for Kodi (experimental)</summary>
+		<description lang="en_GB">Sign in with your Starz account, browse the full catalogue and play movies and series through InputStream Adaptive with Widevine DRM.
+
+EXPERIMENTAL: Starz provides no public API; this add-on uses the same calls as the Starz website and may need updating when Starz changes them. Movies and series play up to 1080p, also with the software Widevine L3 CDM on desktop (InputStream Adaptive caps the stream at the screen's size); live STARZ is up to 576p.
+
+Features:
+* Movies, series, episodes, trailers and extras; English and Spanish audio and subtitles
+* Continue Watching, My List, resume points and watched marks shared with Starz's apps
+* Genres, categories, filters and sort; search; cast and crew; recommendations
+* TV Schedule for the STARZ, Encore and Plex channels, and Kodi's TV guide through IPTV Manager
+* Up Next support and next-episode autoplay
+* Profiles with parental-control limits; manage devices</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Starz. Use only with your own subscription; third-party clients may be against the service's terms.</disclaimer>
+		<platform>all</platform>
+		<license>GPL-3.0-only</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+			<clearlogo>resources/clearlogo.png</clearlogo>
+			<banner>resources/banner.png</banner>
+		</assets>
+		<news>
+v2027.1.1
+- The parental PIN, device id and licence token stay out of the log
+- Test connection only plays a movie you have no saved position in
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
+v2026.12.29.2
+- Test connection can test playback: a movie plays muted for a few seconds to check the Widevine licence, then the Starz session is closed (nothing saved to Continue Watching)
+
+v2026.12.29.1
+- Test connection also checks the background service, your location (VPN), that the chosen profile still exists, account access, devices, My List, watch history and recommendations; the stream test skips Coming Soon titles, treats a parental-PIN title as working, and closes the play session it opens
+
+v2026.12.29
+- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)</news>
+	</extension>
+</addon>
 <addon id="plugin.video.starz" name="Starz" version="2026.12.29.2" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -3325,23 +3437,6 @@ Features:
 			<clearlogo>resources/clearlogo.png</clearlogo>
 			<banner>resources/banner.png</banner>
 		</assets>
-		<news>v2026.12.29.2
-- Test connection can test playback: a movie plays muted for a few seconds to check the Widevine licence, then the Starz session is closed (nothing saved to Continue Watching)
-
-v2026.12.29.1
-- Test connection also checks the background service, your location (VPN), that the chosen profile still exists, account access, devices, My List, watch history and recommendations; the stream test skips Coming Soon titles, treats a parental-PIN title as working, and closes the play session it opens
-
-v2026.12.29
-- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
-
-v2026.11.19
-- First release: sign in with email and password or an activation code
-- Movies and series in Widevine DRM with English and Spanish audio and subtitles, trailers and extras
-- Home, Series, Movies, Browse, Genres and Categories with sort and filters, search, cast &amp; crew, "If you like"
-- Continue Watching, My List, watched marks and resume points shared with Starz's apps
-- Skip recap, Skip intro and Next episode buttons; Up Next support
-- TV Schedule with live STARZ, and Kodi's TV guide through IPTV Manager
-- Profiles, parental controls with the PIN asked at play time, and device management</news>
 	</extension>
 </addon>
 <addon id="plugin.video.starz" name="Starz" version="2026.12.29.1" provider-name="Breezyslasher">
@@ -3699,7 +3794,7 @@ v1.0.2
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.audio.applemusic" name="Apple Music" version="2026.12.31.1" provider-name="Breezyslasher">
+<addon id="plugin.audio.applemusic" name="Apple Music" version="2027.1.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -3725,6 +3820,12 @@ EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses t
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.1
+- Kodi's log no longer gets the path of another playing song, which can hold
+  a network share's password
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
 2026.12.29.1
 - Test connection asks before it plays a title for the licence test
 
@@ -3741,6 +3842,33 @@ EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses t
 2026.12.5 - Add your Apple Music library to Kodi's music library (Library menu), with artwork; Kodi's library updates keep the songs, and Remove takes out only what was added. Security and reliability fixes.
 
 2026.12.4 - First release: catalogue and library browsing, full-track Widevine playback, radio (live, personal and song stations), search, playlists (create, rename, reorder, add and remove), love / dislike, music videos, Friends, synced lyrics, Recently Played, autoplay when the queue ends, and Apple's live radio in Kodi's TV guide through IPTV Manager.</news>
+	</extension>
+</addon>
+<addon id="plugin.audio.applemusic" name="Apple Music" version="2026.12.31.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="21.0.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+		<import addon="script.module.lyricsview" version="2026.12.5"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>audio</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Apple Music client for Kodi (experimental test build)</summary>
+		<description lang="en_GB">Browse the Apple Music catalogue (search, charts, albums, playlists, artists) and your library, and play songs through InputStream Adaptive with Widevine.
+
+EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses the music.apple.com web player's endpoints. Full tracks need an Apple Music subscription: sign in with your Apple ID in the addon (or it uses the Apple TV addon's sign-in). Without one, songs play as Apple's 30-second previews. Over Widevine the quality is AAC 256 kbps.</description>
+		<disclaimer lang="en_GB">Not affiliated with or endorsed by Apple Inc. Apple and Apple Music are trademarks of Apple Inc. Use with your own account only.</disclaimer>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.audio.applemusic" name="Apple Music" version="2026.12.31" provider-name="Breezyslasher">
@@ -4015,6 +4143,72 @@ EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses t
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2027.1.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="21.0.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+		<import addon="script.module.skipbuttons" version="1.0.2"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Plex's free, ad-supported Movies &amp; Shows and Live TV (unofficial)</summary>
+		<description lang="en_GB">Browse and play the free on-demand movies and TV shows Plex streams from its own cloud. No Plex Media Server and no account needed; signing in with plex.tv/link is optional and only syncs watch progress to your Plex account.
+
+Live TV: Plex's free live channels (about 700 in the US) by genre, with what's on now and next, and in Kodi's TV guide through IPTV Manager (optional).
+
+Clear titles play as HLS; Widevine-protected titles play as DASH through InputStream Adaptive (SD on most L3 devices).
+
+The catalogue is region-limited (mainly the US). Plex refuses some titles from VPN or datacenter addresses. This add-on does not play Plex's ads. Rentals and purchases made on Plex's own apps or site play here once you sign in; renting is not possible from Kodi.
+
+Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
+		<disclaimer lang="en_GB">Unofficial client. Plex is a trademark of Plex, Inc. Content availability is decided by Plex and its licensors.</disclaimer>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>
+v2027.1.1
+- Test connection no longer freezes Kodi when its title is slow to start
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
+v2026.12.29.2
+- Test connection can also play a title for a few seconds (asked first)
+
+v2026.12.29.1
+- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
+
+v2026.12.29
+- More from cast &amp; crew says when there are none, instead of opening an empty list
+
+v2026.12.23
+- The TV guide no longer fails for every channel with "Unknown addon id"
+  (it is fetched in background threads, which now reuse the profile folder)
+
+v2026.12.8
+- Release notes shortened; ready for Kodi's official repository
+
+v2026.11.24
+- A title whose playback never started is no longer reported to Plex (or counted down) when the next, unrelated video plays
+- Pausing at the credits pauses the Next episode countdown (Skip Buttons 1.0.2)
+- Paused playback is reported to Plex as paused
+- No connection: an error message instead of a broken menu
+- A revoked Plex sign-in falls back to anonymous with a notice instead of failing every call
+- Android on Kodi 21: Widevine titles ask for the secure decoder the way InputStream Adaptive 21 expects
+- Live TV: a channel without an id no longer breaks IPTV Manager
+
+</news>
+	</extension>
+</addon>
 <addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.12.31" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -4046,36 +4240,6 @@ Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>v2026.12.29.2
-- Test connection can also play a title for a few seconds (asked first)
-
-v2026.12.29.1
-- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
-
-v2026.12.29
-- More from cast &amp; crew says when there are none, instead of opening an empty list
-
-v2026.12.23
-- The TV guide no longer fails for every channel with "Unknown addon id"
-  (it is fetched in background threads, which now reuse the profile folder)
-
-v2026.12.8
-- Release notes shortened; ready for Kodi's official repository
-
-v2026.11.24
-- A title whose playback never started is no longer reported to Plex (or counted down) when the next, unrelated video plays
-- Pausing at the credits pauses the Next episode countdown (Skip Buttons 1.0.2)
-- Paused playback is reported to Plex as paused
-- No connection: an error message instead of a broken menu
-- A revoked Plex sign-in falls back to anonymous with a notice instead of failing every call
-- Android on Kodi 21: Widevine titles ask for the secure decoder the way InputStream Adaptive 21 expects
-- Live TV: a channel without an id no longer breaks IPTV Manager
-
-v2026.11.20.12
-- Live TV channels are never marked as watched (no resume prompt either)
-- What's on later: a channel's context menu lists the next 24 hours
-
-</news>
 	</extension>
 </addon>
 <addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.12.29.2" provider-name="Breezyslasher">
@@ -4309,6 +4473,68 @@ Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.fawesome" name="Fawesome" version="2027.1.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="script.module.skipbuttons" version="1.0.2"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free movies and TV shows from Fawesome (unofficial)</summary>
+		<description lang="en_GB">Browse and play Fawesome's free, on-demand catalogue of movies and TV shows: Home, Collections, Shows, Movies, En Español and Handpicked rows, with search, seasons and episodes, and subtitles where Fawesome has them. Live TV: the free live channels from Fawesome's TV apps, also in Kodi's TV guide through IPTV Manager. No account or sign-up -- Fawesome has none.
+
+Streams are plain HLS played through InputStream Adaptive; no DRM module is needed.
+
+Known gaps: Fawesome is ad-supported and its web player requests ads separately from the video (client-side VMAP). This add-on plays the programme stream only and does not insert those ads. Fawesome is US-centric; its catalogue may differ or be unavailable elsewhere.
+
+This add-on uses Fawesome's undocumented website API and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Future Today Inc. Fawesome is a trademark of Future Today Inc.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>
+2027.1.1
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
+2026.12.29.1
+- Test connection can also play a title for a few seconds (asked first)
+
+2026.12.29
+- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
+
+2026.12.8
+- Solid icon (no transparent corners)
+- Release notes shortened; ready for Kodi's official repository
+
+2026.12.3 - Popular, More like this, trailers
+- Popular in the main menu: the most watched titles.
+- More like this in a title's context menu (the website's "You may also
+  like" row).
+- Play trailer in the context menu, and as Kodi's trailer, where a title
+  has one.
+- The website's overlays in the label: COMING with the date, LEAVING SOON,
+  NEW. A title that is coming soon says when, instead of failing.
+- Portrait posters, genre, mood tags and cast.
+- A title with only a Widevine stream plays the way the website plays it.
+- Subtitles with accents show correctly (they were decoded as Latin-1).
+- Subtitles in several languages download together, so titles start
+  sooner.
+- Needs Skip Buttons 1.0.2 (the paused countdown fix).
+		</news>
+	</extension>
+</addon>
 <addon id="plugin.video.fawesome" name="Fawesome" version="2026.12.29.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -4338,38 +4564,6 @@ This add-on uses Fawesome's undocumented website API and may need updating when 
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.29.1
-- Test connection can also play a title for a few seconds (asked first)
-
-2026.12.29
-- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
-
-2026.12.8
-- Solid icon (no transparent corners)
-- Release notes shortened; ready for Kodi's official repository
-
-2026.12.3 - Popular, More like this, trailers
-- Popular in the main menu: the most watched titles.
-- More like this in a title's context menu (the website's "You may also
-  like" row).
-- Play trailer in the context menu, and as Kodi's trailer, where a title
-  has one.
-- The website's overlays in the label: COMING with the date, LEAVING SOON,
-  NEW. A title that is coming soon says when, instead of failing.
-- Portrait posters, genre, mood tags and cast.
-- A title with only a Widevine stream plays the way the website plays it.
-- Subtitles with accents show correctly (they were decoded as Latin-1).
-- Subtitles in several languages download together, so titles start
-  sooner.
-- Needs Skip Buttons 1.0.2 (the paused countdown fix).
-
-2026.11.29 - Live TV
-- Live TV: Fawesome's ~190 free live channels (the line-up its TV apps
-  show), by genre, with what is on now.
-- IPTV Manager: the channels and a two-day guide in Kodi's TV guide
-  (install IPTV Manager and PVR IPTV Simple Client; on by default, see the
-  add-on's Live TV settings).
-		</news>
 	</extension>
 </addon>
 <addon id="plugin.video.fawesome" name="Fawesome" version="2026.12.29" provider-name="Breezyslasher">
@@ -4556,6 +4750,69 @@ This add-on uses Fawesome's undocumented website API and may need updating when 
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.ifoodtv" name="iFood.tv" version="2027.1.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="script.module.skipbuttons" version="1.0.2"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free recipe and cooking videos from iFood.tv (unofficial)</summary>
+		<description lang="en_GB">Browse and play iFood.tv's free cooking catalogue: Home, Top Youtubers, Movies &amp; Shows, Dish, Fun With Food, Ingredients, Cuisine, Healthy, Method, Speciality and Taste, with search and My List. Videos are plain MP4 or HLS; no DRM module is needed.
+
+No account or sign-up -- the service has none. iFood.tv runs on Future Today's platform (the same one as Fawesome); this add-on uses its undocumented website API and may need updating when the site changes.
+
+Known gaps: the service is ad-supported and its web player requests ads separately from the video (client-side VMAP). This add-on plays the programme stream only and does not insert those ads. It is US-centric; the catalogue may differ or be unavailable elsewhere.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Future Today Inc. iFood.tv is a trademark of Future Today Inc.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>
+2027.1.1
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
+2026.12.29.2
+- Test connection can also play a title for a few seconds (asked first)
+
+2026.12.29.1
+- Home no longer shows 'My Videos': its rows were Fawesome's, which iFood.tv
+  cannot play
+
+2026.12.29
+- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
+
+2026.12.8
+- Release notes shortened; ready for Kodi's official repository
+
+2026.12.3 - Popular, More like this, trailers
+- Popular in the main menu: the most watched titles.
+- More like this in a title's context menu (the website's "You may also
+  like" row).
+- Play trailer in the context menu, and as Kodi's trailer, where a title
+  has one.
+- The website's overlays in the label: COMING with the date, LEAVING SOON,
+  NEW. A title that is coming soon says when, instead of failing.
+- Portrait posters, genre, mood tags and cast.
+- A title with only a Widevine stream plays the way the website plays it.
+- Subtitles with accents show correctly (they were decoded as Latin-1).
+- Subtitles in several languages download together, so titles start
+  sooner.
+- Needs Skip Buttons 1.0.2 (the paused countdown fix).
+		</news>
+	</extension>
+</addon>
 <addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.12.29.2" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -4583,39 +4840,6 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.29.2
-- Test connection can also play a title for a few seconds (asked first)
-
-2026.12.29.1
-- Home no longer shows 'My Videos': its rows were Fawesome's, which iFood.tv
-  cannot play
-
-2026.12.29
-- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
-
-2026.12.8
-- Release notes shortened; ready for Kodi's official repository
-
-2026.12.3 - Popular, More like this, trailers
-- Popular in the main menu: the most watched titles.
-- More like this in a title's context menu (the website's "You may also
-  like" row).
-- Play trailer in the context menu, and as Kodi's trailer, where a title
-  has one.
-- The website's overlays in the label: COMING with the date, LEAVING SOON,
-  NEW. A title that is coming soon says when, instead of failing.
-- Portrait posters, genre, mood tags and cast.
-- A title with only a Widevine stream plays the way the website plays it.
-- Subtitles with accents show correctly (they were decoded as Latin-1).
-- Subtitles in several languages download together, so titles start
-  sooner.
-- Needs Skip Buttons 1.0.2 (the paused countdown fix).
-
-2026.11.22 (.1) - Faster start for episodes
-- Next episode no longer delays the start of an episode: it is looked up
-  after playback has begun, and only from the episode's own season on (long
-  shows used to page through every season first).
-		</news>
 	</extension>
 </addon>
 <addon id="plugin.video.ifoodtv" name="iFood.tv" version="2026.12.29.1" provider-name="Breezyslasher">
@@ -4792,6 +5016,62 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.popcornflix" name="Popcornflix" version="2027.1.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="script.module.skipbuttons" version="1.0.2"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free movies and TV shows from Popcornflix (unofficial)</summary>
+		<description lang="en_GB">Browse and play Popcornflix's free catalogue of movies and TV shows: Home, Movies and TV shows, with their rows, shows by season, search and My List. Skip intro and a Next episode countdown from Popcornflix's own intro and credits times, and subtitles where Popcornflix has them. Streams are plain HLS played through InputStream Adaptive; no DRM module is needed.
+
+No account or sign-up -- the service has none. Popcornflix now runs on Future Today's platform (the same one as Fawesome); this add-on uses its undocumented website API and may need updating when the site changes.
+
+Known gaps: the service is ad-supported and its web player requests ads separately from the video (client-side VMAP). This add-on plays the programme stream only and does not insert those ads. It is US-centric; the catalogue may differ or be unavailable elsewhere.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Future Today Inc. Popcornflix is a trademark of Future Today Inc.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
+		<news>
+2027.1.1
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
+2026.12.29.1
+- Test connection can also play a title for a few seconds (asked first)
+
+2026.12.29
+- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
+
+2026.12.3 - Popular, More like this, trailers
+- Popular in the main menu: the most watched titles.
+- More like this in a title's context menu (the website's "You may also
+  like" row).
+- Play trailer in the context menu, and as Kodi's trailer, where a title
+  has one.
+- The website's overlays in the label: COMING with the date, LEAVING SOON,
+  NEW. A title that is coming soon says when, instead of failing.
+- Portrait posters, genre, mood tags and cast.
+- A title with only a Widevine stream plays the way the website plays it.
+- Subtitles with accents show correctly (they were decoded as Latin-1).
+- Subtitles in several languages download together, so titles start
+  sooner.
+- Needs Skip Buttons 1.0.2 (the paused countdown fix).
+		</news>
+	</extension>
+</addon>
 <addon id="plugin.video.popcornflix" name="Popcornflix" version="2026.12.29.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -4819,28 +5099,6 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.29.1
-- Test connection can also play a title for a few seconds (asked first)
-
-2026.12.29
-- Settings: Test connection checks that the add-on works here and shows a report for bug reports (no private data)
-
-
-2026.12.3 - Popular, More like this, trailers
-- Popular in the main menu: the most watched titles.
-- More like this in a title's context menu (the website's "You may also
-  like" row).
-- Play trailer in the context menu, and as Kodi's trailer, where a title
-  has one.
-- The website's overlays in the label: COMING with the date, LEAVING SOON,
-  NEW. A title that is coming soon says when, instead of failing.
-- Portrait posters, genre, mood tags and cast.
-- A title with only a Widevine stream plays the way the website plays it.
-- Subtitles with accents show correctly (they were decoded as Latin-1).
-- Subtitles in several languages download together, so titles start
-  sooner.
-- Needs Skip Buttons 1.0.2 (the paused countdown fix).
-		</news>
 	</extension>
 </addon>
 <addon id="plugin.video.popcornflix" name="Popcornflix" version="2026.12.29" provider-name="Breezyslasher">
@@ -4930,7 +5188,7 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.video.aswim" name="Adult Swim" version="2027.1.1.1" provider-name="Breezyslasher">
+<addon id="plugin.video.aswim" name="Adult Swim" version="2027.1.2" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -4956,6 +5214,12 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.2
+- TV provider tokens and sign-in codes stay out of the log
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
 2027.1.1
 - Search: find shows and episodes by name, with full episode details
 - On TV: what's on the Adult Swim live channel now and next, with
@@ -4978,6 +5242,33 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 - An episode Adult Swim still lists but has removed says it is no longer
   available, instead of a generic error
 		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.aswim" name="Adult Swim" version="2027.1.1.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free Adult Swim episodes and the 24/7 live streams (unofficial)</summary>
+		<description lang="en_GB">Browse Adult Swim's shows and play the episodes it offers free on adultswim.com, plus its 24/7 live marathon streams (Rick and Morty, Aqua Teen Hunger Force, The Venture Bros., Robot Chicken, Samurai Jack and more). Streams are AES-128 HLS through InputStream Adaptive; no DRM module is needed.
+
+Without an account the free episodes are listed. Sign in with your TV provider (YouTube TV, DIRECTV, Xfinity, Spectrum and about 400 more) from the main menu to unlock the rest: Kodi shows a QR code, you scan it with your phone and sign in there, so no password is typed into Kodi. Adult Swim's site is US-only.
+
+This add-on uses Adult Swim's undocumented website API and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Adult Swim or Warner Bros. Discovery.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.aswim" name="Adult Swim" version="2027.1.1" provider-name="Breezyslasher">
@@ -5196,7 +5487,7 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.12.29.1" provider-name="Breezyslasher">
+<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2027.1.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -5222,6 +5513,13 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.1
+- Kodi's log no longer gets the path of another playing video, which can hold
+  a network share's password
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
 2026.12.29.1
 - Test connection can also play a title for a few seconds (asked first)
 
@@ -5250,12 +5548,34 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
   the service is down.
 - Signing out forgets which account owns the lists, so another account's
   lists can be deleted after switching.
-
-2026.11.30 - Working again
-- Rebuilt for Shout! TV (watch.shout-tv.com): home rows, genres, shows,
-  live channels and IPTV Manager, search, resume and progress sync, My List.
-  Needs a free Shout! TV account.
 		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.12.29.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Shout! TV (formerly Shout! Factory TV): cult films, classic TV and live channels (unofficial)</summary>
+		<description lang="en_GB">Browse and play Shout! TV's catalogue -- films and TV shows by row and genre, shows by season, and its live channels, also in Kodi's TV guide through IPTV Manager. Streams are clear HLS through InputStream Adaptive, with subtitles; no DRM module is needed.
+
+Shout! TV's free, ad-supported tier needs a free account: enter its email and password in the add-on settings (sign up at watch.shout-tv.com). A paid account works too.
+
+This add-on uses Shout! TV's undocumented web API and may need updating when the service changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Shout! Studios or Endeavor Streaming.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.12.29" provider-name="Breezyslasher">
@@ -5420,6 +5740,67 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
 		</assets>
 	</extension>
 </addon>
+<addon id="plugin.video.nasa" name="NASA+" version="2027.1.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">NASA+: NASA's free live TV and on-demand videos</summary>
+		<description lang="en_GB">NASA+ in Kodi: the 24/7 NASA+ channel and live events (launches, dockings, spacewalks), with what is coming up, and NASA's on-demand library -- latest videos, series, topics and search. Free, no account, no ads. Streams are clear HLS, played by Kodi's own player; no DRM module is needed.
+
+NASA's YouTube channels are listed too (they play through the YouTube add-on).
+
+This add-on reads NASA+'s public website API (plus.nasa.gov) and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by NASA. NASA content is generally not subject to copyright in the United States.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-only</license>
+		<website>https://plus.nasa.gov/</website>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>icon.png</icon>
+			<fanart>fanart.jpg</fanart>
+		</assets>
+		<news>
+2027.1.1
+- Search words stay out of Kodi's log
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
+2026.12.31
+- Posters are fetched scaled down: some of NASA's are 16000x9000, about
+  550 MB of memory each in Kodi, too much for 2 GB boxes
+
+2026.12.29.1
+- Test connection can also play a title for a few seconds (asked first)
+
+2026.12.29
+- Settings: Test connection checks that the add-on works here and shows a
+  report for bug reports (no private data)
+
+2026.11.30 (.1) - No IPTV Manager
+- The TV-guide channels are gone: NASA publishes no schedule for the 24/7
+  NASA+ channel and few events ahead, so the guide rows were empty. The
+  Live folder has the channel, what is on now and what is coming up.
+
+2026.11.30 - Working again, on NASA+
+- Rebuilt on NASA+ (plus.nasa.gov). Version 3.0.3 (from the Kodi
+  repository) only wrapped YouTube: its live streams were five fixed
+  YouTube videos from 2022 (some now gone), and it needed xbmcswift2.
+- Live: the 24/7 NASA+ channel and NASA's live events, with upcoming
+  events and their start times.
+- On demand: latest videos, series, topics and search, played directly
+  from NASA's servers (no YouTube add-on needed).
+- NASA's YouTube channels are still listed.
+		</news>
+	</extension>
+</addon>
 <addon id="plugin.video.nasa" name="NASA+" version="2026.12.31" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -5446,31 +5827,6 @@ This add-on reads NASA+'s public website API (plus.nasa.gov) and may need updati
 			<icon>icon.png</icon>
 			<fanart>fanart.jpg</fanart>
 		</assets>
-		<news>2026.12.31
-- Posters are fetched scaled down: some of NASA's are 16000x9000, about
-  550 MB of memory each in Kodi, too much for 2 GB boxes
-
-2026.12.29.1
-- Test connection can also play a title for a few seconds (asked first)
-
-2026.12.29
-- Settings: Test connection checks that the add-on works here and shows a
-  report for bug reports (no private data)
-
-2026.11.30 (.1) - No IPTV Manager
-- The TV-guide channels are gone: NASA publishes no schedule for the 24/7
-  NASA+ channel and few events ahead, so the guide rows were empty. The
-  Live folder has the channel, what is on now and what is coming up.
-2026.11.30 - Working again, on NASA+
-- Rebuilt on NASA+ (plus.nasa.gov). Version 3.0.3 (from the Kodi
-  repository) only wrapped YouTube: its live streams were five fixed
-  YouTube videos from 2022 (some now gone), and it needed xbmcswift2.
-- Live: the 24/7 NASA+ channel and NASA's live events, with upcoming
-  events and their start times.
-- On demand: latest videos, series, topics and search, played directly
-  from NASA's servers (no YouTube add-on needed).
-- NASA's YouTube channels are still listed.
-		</news>
 	</extension>
 </addon>
 <addon id="plugin.video.nasa" name="NASA+" version="2026.12.29.1" provider-name="Breezyslasher">
@@ -5557,7 +5913,7 @@ This add-on reads NASA+'s public website API (plus.nasa.gov) and may need updati
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.12.29.1" provider-name="piejanssens, Breezyslasher">
+<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2027.1.1" provider-name="piejanssens, Breezyslasher">
   <requires>
     <import addon="script.module.dateutil" version="2.8.0"/>
     <import addon="script.module.routing" version="0.2.0"/>
@@ -5588,6 +5944,13 @@ This add-on reads NASA+'s public website API (plus.nasa.gov) and may need updati
       <screenshot>resources/media/screenshot04.jpg</screenshot>
     </assets>
     <news>
+2027.1.1
+- Quitting Kodi during a video no longer waits for the network
+- A video started as another one closes keeps its progress
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
 2026.12.29.1
 - Test connection can also play a title for a few seconds (asked first)
 
@@ -5607,6 +5970,39 @@ This add-on reads NASA+'s public website API (plus.nasa.gov) and may need updati
 - An error notice no longer fails on Kodi 21 (the OK dialog's old arguments)
 - Kodi 20's video info calls replace the deprecated ones; needs Kodi 20 or later
     </news>
+    <reuselanguageinvoker>true</reuselanguageinvoker>
+  </extension>
+</addon>
+<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.12.29.1" provider-name="piejanssens, Breezyslasher">
+  <requires>
+    <import addon="script.module.dateutil" version="2.8.0"/>
+    <import addon="script.module.routing" version="0.2.0"/>
+    <import addon="inputstream.adaptive" version="20.0.0"/>
+    <import addon="xbmc.python" version="3.0.1"/>
+  </requires>
+  <extension point="xbmc.python.pluginsource" library="resources/lib/addon_entry.py">
+    <provides>video</provides>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Watch Red Bull TV, live and on demand.</summary>
+    <description lang="en_GB">Red Bull TV gives you front-row access to live events, the best inaction sports, new music and entertainment, and thrilling videos from world adventurers.</description>
+    <disclaimer lang="en_GB">This add-on is not endorsed by Red Bull GmbH and is provided 'as is' without any warranty of any kind.</disclaimer>
+    <summary lang="nl_NL">Bekijk Red Bull TV, live en op aanvraag.</summary>
+    <description lang="nl_NL">Red Bull TV geeft je toegang vanop de eerste rij voor live evenementen, de beste actie sporten, muziek en entertainment, en spannende videos van avonturiers.</description>
+    <disclaimer lang="nl_NL">Deze add-on wordt niet herkend door Red Bull GmbH en wordt zonder enige garantie van welke aard dan ook aangeboden.</disclaimer>
+    <license>GPL-2.0-only</license>
+    <forum>https://forum.kodi.tv/showthread.php?tid=355054</forum>
+    <website>https://www.redbull.tv/en</website>
+    <platform>all</platform>
+    <source>https://github.com/Breezyslasher/Kodi-Addons</source>
+    <assets>
+      <icon>resources/media/icon.png</icon>
+      <fanart>resources/media/fanart.jpg</fanart>
+      <screenshot>resources/media/screenshot01.jpg</screenshot>
+      <screenshot>resources/media/screenshot02.jpg</screenshot>
+      <screenshot>resources/media/screenshot03.jpg</screenshot>
+      <screenshot>resources/media/screenshot04.jpg</screenshot>
+    </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
   </extension>
 </addon>
@@ -6062,7 +6458,7 @@ v0.2.5
         </assets>
     </extension>
 </addon>
-<addon id="plugin.video.frndlytv" name="Friendly TV" version="2026.12.31" provider-name="Breezyslasher">
+<addon id="plugin.video.frndlytv" name="Friendly TV" version="2027.1.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -6100,6 +6496,11 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.1
+- Quitting Kodi waits less when Friendly TV does not answer
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
 2026.12.29.2
 - Test connection asks before it plays a title for the licence test
 
@@ -6133,6 +6534,45 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 - Solid icon (no transparent corners); fanart as JPEG
 - Release notes shortened; ready for Kodi's official repository
 </news>
+	</extension>
+</addon>
+<addon id="plugin.video.frndlytv" name="Friendly TV" version="2026.12.31" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.3.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Friendly TV live channels, guide and on-demand for Kodi</summary>
+		<description lang="en_GB">Watch the live channel lineup, the programme guide and the on-demand catalogue from your own Friendly TV subscription, playing back through InputStream Adaptive with Widevine DRM.
+
+Friendly TV runs on Revlet, and this addon speaks the same private endpoints as the web player at watch.frndlytv.com. Sign in with the email address and password you already use.
+
+Features:
+* Live TV: every channel in your lineup, each showing what is on right now
+* Guide: a day of schedule per channel
+* Search across the channel lineup and the next twelve hours of guide
+* Record an episode or a whole series, and stop or delete a recording
+* The service's own Home, Movies, TV and My Stuff pages
+* Widevine playback through InputStream Adaptive, with no licence proxy -- Friendly TV's licence server speaks raw Widevine, so Kodi talks to it directly
+* Concurrent-stream slots are released when playback stops, so the account does not lock itself out
+* Optional IPTV Manager integration, putting the lineup and guide in Kodi's own TV section
+
+Your subscription, your account, your lineup. Nothing is proxied through a third party.</description>
+		<disclaimer lang="en_GB">Not affiliated with or endorsed by Friendly Technologies or Frndly TV. This addon uses private, undocumented endpoints; use it with your own subscription.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.frndlytv" name="Friendly TV" version="2026.12.29.2" provider-name="Breezyslasher">
@@ -6369,7 +6809,7 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.audio.iheart" name="iHeartRadio" version="2026.12.31" provider-name="Breezyslasher">
+<addon id="plugin.audio.iheart" name="iHeartRadio" version="2027.1.1" provider-name="Breezyslasher">
     <requires>
         <import addon="xbmc.python" version="3.0.1"/>
         <import addon="script.module.requests" version="2.31.0"/>
@@ -6392,7 +6832,12 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
         <license>GPL-2.0-or-later</license>
         <source>https://github.com/Breezyslasher/Kodi-Addons/tree/main/plugin.audio.iheart</source>
         <website>https://www.iheart.com</website>
-        <news>2026.12.31
+        <news>
+2027.1.1
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
+2026.12.31
 - Live radio near you and IPTV Manager's channels no longer come up empty, or
   with another listener's city, when no city is chosen
 
@@ -6423,6 +6868,35 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 - Lyrics of the song on air in Lyrics View (the player's Lyrics button).
 - New icon and fanart.
         </news>
+        <assets>
+            <icon>icon.png</icon>
+            <fanart>fanart.jpg</fanart>
+        </assets>
+    </extension>
+</addon>
+<addon id="plugin.audio.iheart" name="iHeartRadio" version="2026.12.31" provider-name="Breezyslasher">
+    <requires>
+        <import addon="xbmc.python" version="3.0.1"/>
+        <import addon="script.module.requests" version="2.31.0"/>
+        <import addon="script.module.lyricsview" version="2026.12.6"/>
+    </requires>
+    <extension point="xbmc.python.pluginsource" library="default.py">
+        <provides>audio</provides>
+    </extension>
+    <extension point="xbmc.service" library="service.py"/>
+    <!-- Run as a script by Lyrics View (RunScript) for this add-on's stations,
+         and by the settings' Lyrics-button entry. xbmc.python.library rather
+         than xbmc.python.lyrics, so it is not offered as a lyrics add-on. -->
+    <extension point="xbmc.python.library" library="default.py"/>
+    <extension point="xbmc.addon.metadata">
+        <summary lang="en_GB">Live radio and podcasts from iHeartRadio</summary>
+        <description lang="en_GB">Listen to thousands of live radio stations from across the US, by city or genre, and iHeartRadio's podcasts. Sign in with your iHeartRadio account for your followed stations and podcasts.[CR][CR]Unofficial: not made or supported by iHeartMedia.</description>
+        <disclaimer lang="en_GB">US service. Streams include the stations' own ads.</disclaimer>
+        <platform>all</platform>
+        <language>en</language>
+        <license>GPL-2.0-or-later</license>
+        <source>https://github.com/Breezyslasher/Kodi-Addons/tree/main/plugin.audio.iheart</source>
+        <website>https://www.iheart.com</website>
         <assets>
             <icon>icon.png</icon>
             <fanart>fanart.jpg</fanart>
@@ -6545,6 +7019,58 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
         </assets>
     </extension>
 </addon>
+<addon id="plugin.video.ted.talks" name="TED Talks" version="2027.1.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="script.module.certifi" version="2026.11.20"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="plugin.video.youtube" version="7.0.0" optional="true"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Watch talks from TED.com, ideas worth spreading</summary>
+		<description lang="en_GB">TED talks in Kodi: the newest talks, every topic, TED's playlists, the speaker directory and search. Talks play in HD with subtitles in every language TED has for them.
+
+TED is a nonprofit devoted to spreading ideas, usually in the form of short, powerful talks. This add-on reads the public API ted.com's own website uses; no account is needed.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by TED Conferences LLC.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<website>https://www.ted.com/talks</website>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>icon.png</icon>
+		</assets>
+		<news>
+2027.1.1
+- Search words stay out of Kodi's log
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
+2026.12.29.1
+- Test connection can also play a title for a few seconds (asked first)
+
+2026.12.29
+- Settings: Test connection checks that the add-on works here and shows a
+  report for bug reports (no private data)
+
+2026.12.21
+- Uses Kodi's certificate list (script.module.certifi 2026.11.20, which
+  has the root ted.com's API uses) instead of bundling the certificate
+
+2026.12.9
+- New talks TED has only on YouTube so far play through the YouTube add-on (when installed)
+
+2026.12.8 - Audio-only talks (TED podcasts) play again. TED dropped the
+  separate MP3 download, so the "Listen (audio)" option is gone; the
+  audio-only talks themselves play through their normal HLS stream.
+		</news>
+	</extension>
+</addon>
 <addon id="plugin.video.ted.talks" name="TED Talks" version="2026.12.29.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
@@ -6570,24 +7096,6 @@ TED is a nonprofit devoted to spreading ideas, usually in the form of short, pow
 		<assets>
 			<icon>icon.png</icon>
 		</assets>
-		<news>2026.12.29.1
-- Test connection can also play a title for a few seconds (asked first)
-
-2026.12.29
-- Settings: Test connection checks that the add-on works here and shows a
-  report for bug reports (no private data)
-
-2026.12.21
-- Uses Kodi's certificate list (script.module.certifi 2026.11.20, which
-  has the root ted.com's API uses) instead of bundling the certificate
-
-2026.12.9
-- New talks TED has only on YouTube so far play through the YouTube add-on (when installed)
-
-2026.12.8 - Audio-only talks (TED podcasts) play again. TED dropped the
-  separate MP3 download, so the "Listen (audio)" option is gone; the
-  audio-only talks themselves play through their normal HLS stream.
-		</news>
 	</extension>
 </addon>
 <addon id="plugin.video.ted.talks" name="TED Talks" version="2026.12.29" provider-name="Breezyslasher">
@@ -6695,7 +7203,7 @@ TED is a nonprofit devoted to spreading ideas, usually in the form of short, pow
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.video.jafc" name="Japanese Animated Film Classics" version="2026.12.29.1" provider-name="Breezyslasher">
+<addon id="plugin.video.jafc" name="Japanese Animated Film Classics" version="2027.1.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -6719,6 +7227,11 @@ Browse them all, the films with sound or the silent ones, by genre, by character
 			<fanart>fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.1
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
 2026.12.29.1
 - Test connection can also play a title for a few seconds (asked first)
 
@@ -6742,6 +7255,31 @@ Browse them all, the films with sound or the silent ones, by genre, by character
   motion, techniques, experts' choice (with each expert's reasons) and
   search.
 		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.jafc" name="Japanese Animated Film Classics" version="2026.12.29.1" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Early Japanese animation, restored by the National Film Archive of Japan</summary>
+		<description lang="en_GB">64 Japanese animated films from 1917 to 1941, digitally restored by the National Film Archive of Japan: the oldest surviving Japanese animation, fables, musicals, period dramas, and cutout, silhouette and cel animation by Yasuji Murata, Noburo Ofuji, Sanae Yamamoto, Shigeji Ogino, Mitsuyo Seo, Kenzo Masaoka, Junichi Kouchi and others.
+
+Browse them all, the films with sound or the silent ones, by genre, by character, by type of motion or by technique, or by the picks of critics, curators and animators. Films play in HD with English subtitles where the archive has them. No account needed.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with the National Film Archive of Japan.</disclaimer>
+		<language>en ja</language>
+		<platform>all</platform>
+		<license>MIT</license>
+		<website>https://animation.filmarchives.jp/en/</website>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>icon.png</icon>
+			<fanart>fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.jafc" name="Japanese Animated Film Classics" version="2026.12.29" provider-name="Breezyslasher">

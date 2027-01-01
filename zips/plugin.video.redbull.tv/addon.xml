@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2026.12.29.1" provider-name="piejanssens, Breezyslasher">
+<addon id="plugin.video.redbull.tv" name="Red Bull TV" version="2027.1.1" provider-name="piejanssens, Breezyslasher">
   <requires>
     <import addon="script.module.dateutil" version="2.8.0"/>
     <import addon="script.module.routing" version="0.2.0"/>
@@ -30,6 +30,13 @@
       <screenshot>resources/media/screenshot04.jpg</screenshot>
     </assets>
     <news>
+2027.1.1
+- Quitting Kodi during a video no longer waits for the network
+- A video started as another one closes keeps its progress
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
 2026.12.29.1
 - Test connection can also play a title for a few seconds (asked first)
 
