@@ -4930,7 +4930,7 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.video.aswim" name="Adult Swim" version="2026.12.29.2" provider-name="Breezyslasher">
+<addon id="plugin.video.aswim" name="Adult Swim" version="2027.1.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -4956,6 +4956,17 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.1
+- Search: find shows and episodes by name, with full episode details
+- On TV: what's on the Adult Swim live channel now and next, with
+  episode, synopsis, rating and cast
+- Live: the Adult Swim East/West live channels (needs a TV-provider
+  sign-in), alongside the free 24/7 marathons
+- Shows with more than one season are split into season folders
+- IPTV Manager: the live and marathon channels can appear in Kodi's
+  Live TV, with a guide, if the IPTV Manager add-on is installed
+- A live stream's media id no longer breaks the connection check
+
 2026.12.29.2
 - Test connection can also play a title for a few seconds (asked first)
 
@@ -4984,6 +4995,33 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
   locked ones play. No password is typed into Kodi.
 - A provider account without Adult Swim says so.
 		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.aswim" name="Adult Swim" version="2026.12.29.2" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free Adult Swim episodes and the 24/7 live streams (unofficial)</summary>
+		<description lang="en_GB">Browse Adult Swim's shows and play the episodes it offers free on adultswim.com, plus its 24/7 live marathon streams (Rick and Morty, Aqua Teen Hunger Force, The Venture Bros., Robot Chicken, Samurai Jack and more). Streams are AES-128 HLS through InputStream Adaptive; no DRM module is needed.
+
+Without an account the free episodes are listed. Sign in with your TV provider (YouTube TV, DIRECTV, Xfinity, Spectrum and about 400 more) from the main menu to unlock the rest: Kodi shows a QR code, you scan it with your phone and sign in there, so no password is typed into Kodi. Adult Swim's site is US-only.
+
+This add-on uses Adult Swim's undocumented website API and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Adult Swim or Warner Bros. Discovery.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.aswim" name="Adult Swim" version="2026.12.29.1" provider-name="Breezyslasher">

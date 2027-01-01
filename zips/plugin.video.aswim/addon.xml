@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.aswim" name="Adult Swim" version="2026.12.29.2" provider-name="Breezyslasher">
+<addon id="plugin.video.aswim" name="Adult Swim" version="2027.1.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -25,6 +25,17 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.1
+- Search: find shows and episodes by name, with full episode details
+- On TV: what's on the Adult Swim live channel now and next, with
+  episode, synopsis, rating and cast
+- Live: the Adult Swim East/West live channels (needs a TV-provider
+  sign-in), alongside the free 24/7 marathons
+- Shows with more than one season are split into season folders
+- IPTV Manager: the live and marathon channels can appear in Kodi's
+  Live TV, with a guide, if the IPTV Manager add-on is installed
+- A live stream's media id no longer breaks the connection check
+
 2026.12.29.2
 - Test connection can also play a title for a few seconds (asked first)
 
