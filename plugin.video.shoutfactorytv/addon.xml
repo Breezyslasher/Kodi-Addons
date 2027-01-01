@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2026.12.29.1" provider-name="Breezyslasher">
+<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2027.1.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -25,6 +25,13 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.1
+- Kodi's log no longer gets the path of another playing video, which can hold
+  a network share's password
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
 2026.12.29.1
 - Test connection can also play a title for a few seconds (asked first)
 
@@ -53,11 +60,6 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
   the service is down.
 - Signing out forgets which account owns the lists, so another account's
   lists can be deleted after switching.
-
-2026.11.30 - Working again
-- Rebuilt for Shout! TV (watch.shout-tv.com): home rows, genres, shows,
-  live channels and IPTV Manager, search, resume and progress sync, My List.
-  Needs a free Shout! TV account.
 		</news>
 	</extension>
 </addon>

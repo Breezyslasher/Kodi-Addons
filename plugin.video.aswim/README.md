@@ -28,7 +28,7 @@ updates over the old one. See [docs/recon.md](docs/recon.md).
 - **TV provider sign-in:** main menu -> Sign in with your TV provider ->
   pick yours (YouTube TV, DIRECTV, Xfinity, Spectrum and about 400 more) ->
   scan the QR code Kodi shows and sign in on your phone (the link is also
-  shown as text and written to the Kodi log). Signed in, every episode is
+  shown as text). Signed in, every episode is
   listed and the locked ones play. No password is typed into Kodi; the
   provider's own page takes it. Signing out is on the main menu too.
 

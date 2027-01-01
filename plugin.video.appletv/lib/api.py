@@ -322,7 +322,7 @@ class AppleTVApi(object):
                 self.auth.tokens["media_user_token"] = m.group(1)
                 self.auth.save()
         except Exception as exc:
-            kodiutils.log_error("Bootstrap scrape failed: %s" % exc)
+            kodiutils.log_error("Bootstrap scrape failed: %s" % type(exc).__name__)
         # The pasted token wins over the scrape: if it is set, use it even when
         # the scrape found one, since the point of overriding is to replace a
         # token the scrape can no longer be trusted to read.
@@ -380,11 +380,13 @@ class AppleTVApi(object):
                 kodiutils.log("Obtained utsk from /configurations")
                 return props["utsk"]
         except Exception as exc:
-            kodiutils.log_error("configurations request failed: %s" % exc)
+            kodiutils.log_error("configurations request failed: %s" % type(exc).__name__)
         return None
 
     def _media_user_token(self):
-        tok = (kodiutils.get_setting("media_user_token")
+        # Stripped: a pasted line break makes the request fail, with the token
+        # in the error
+        tok = ((kodiutils.get_setting("media_user_token") or "").strip()
                or self._bootstrap().get("user_token")
                or self.auth.tokens.get("media_user_token"))
         if tok:
@@ -453,7 +455,7 @@ class AppleTVApi(object):
                 return None
             return resp.json()
         except Exception as exc:
-            kodiutils.log_error("UTS request error %s: %s" % (path, exc))
+            kodiutils.log_error("UTS request error %s: %s" % (path, type(exc).__name__))
             return None
 
     # -- catalogue -------------------------------------------------------
@@ -577,7 +579,7 @@ class AppleTVApi(object):
             tabs = (((resp.json().get("data") or {})
                      .get("applicationProps") or {}).get("tabs")) or []
         except Exception as exc:
-            kodiutils.log_error("Channels fetch failed: %s" % exc)
+            kodiutils.log_error("Channels fetch failed: %s" % type(exc).__name__)
             return []
         out, seen = [], set()
         for tab in tabs:
@@ -759,7 +761,7 @@ class AppleTVApi(object):
                     timeout=30)
                 ok = ok or resp.status_code in (200, 204)
             except Exception as exc:
-                kodiutils.log_error("logout %s failed: %s" % (path, exc))
+                kodiutils.log_error("logout %s failed: %s" % (path, type(exc).__name__))
         return ok
 
     def subscription_status(self):
@@ -780,7 +782,7 @@ class AppleTVApi(object):
                 return None
             return resp.json()
         except Exception as exc:
-            kodiutils.log_error("subscription status failed: %s" % exc)
+            kodiutils.log_error("subscription status failed: %s" % type(exc).__name__)
             return None
 
     def _list_request(self, path, item_id, add=True):
@@ -813,7 +815,7 @@ class AppleTVApi(object):
                 resp = self.session.delete(url, params=params, headers=headers,
                                            timeout=30)
         except Exception as exc:
-            kodiutils.log_error("%s request failed: %s" % (path, exc))
+            kodiutils.log_error("%s request failed: %s" % (path, type(exc).__name__))
             return False
         if resp.status_code != 200:
             kodiutils.log_error("%s -> %s %s"
@@ -844,7 +846,7 @@ class AppleTVApi(object):
                 return None
             cid = (resp.json() or {}).get("pldfltcid")
         except Exception as exc:
-            kodiutils.log_error("account infoRefresh failed: %s" % exc)
+            kodiutils.log_error("account infoRefresh failed: %s" % type(exc).__name__)
             return None
         if cid:
             self.auth.tokens["consumer_id"] = cid
@@ -893,7 +895,7 @@ class AppleTVApi(object):
                 return None
             return ((resp.json().get("data") or {}).get("nowPlayingPassThrough"))
         except Exception as exc:
-            kodiutils.log_error("play-metadata failed: %s" % exc)
+            kodiutils.log_error("play-metadata failed: %s" % type(exc).__name__)
             return None
 
     def report_now_playing(self, token, position_secs, duration_secs, finished=False):
@@ -942,7 +944,7 @@ class AppleTVApi(object):
                          "Origin": WEB_HOME},
                 data=json.dumps(body, separators=(",", ":")), timeout=30)
         except Exception as exc:
-            kodiutils.log_error("now-playing report failed: %s" % exc)
+            kodiutils.log_error("now-playing report failed: %s" % type(exc).__name__)
             return False
         if resp.status_code not in (200, 202, 204):
             kodiutils.log_error("now-playing -> %s %s"
@@ -1356,7 +1358,7 @@ class AppleTVApi(object):
             m = re.search(r'#EXT-X-PROGRAM-DATE-TIME:(\S+)', vresp.text)
             return self._parse_pdt_ms(m.group(1)) if m else None
         except Exception as exc:
-            kodiutils.log_error("Could not read stream start time: %s" % exc)
+            kodiutils.log_error("Could not read stream start time: %s" % type(exc).__name__)
             return None
 
     def get_playback(self, content_id, item_type="Movie", external_id=None,
@@ -1501,7 +1503,7 @@ class AppleTVApi(object):
                 return []
             lines = resp.text.splitlines()
         except Exception as exc:
-            kodiutils.log_error("Subtitle master fetch failed: %s" % exc)
+            kodiutils.log_error("Subtitle master fetch failed: %s" % type(exc).__name__)
             return []
         # The player is served this same master (license_proxy.share_master),
         # so the subtitles and the video share one pre-roll and one timeline.
@@ -1748,8 +1750,10 @@ class AppleTVApi(object):
         playlist's own positions are used.
         """
         from urllib.parse import urljoin
+        if stop is not None and stop.is_set():      # a track still queued
+            return None
         try:
-            resp = self.session.get(playlist_url, headers=headers, timeout=30)
+            resp = self.session.get(playlist_url, headers=headers, timeout=10)
             if resp.status_code != 200:
                 return None
         except Exception:
@@ -1861,7 +1865,7 @@ class AppleTVApi(object):
             except ValueError:
                 pass
         try:
-            resp = self.session.get(url, headers=h, timeout=30)
+            resp = self.session.get(url, headers=h, timeout=10)
             if resp.status_code in (200, 206):
                 return resp.text
         except Exception:
@@ -2019,7 +2023,7 @@ class AppleTVApi(object):
                     assets["manifest"], stream_headers, wanted,
                     from_feature=from_feature and not (seek_plays or seek_seconds))
             except Exception as exc:
-                kodiutils.log_error("Subtitle fetch failed: %s" % exc)
+                kodiutils.log_error("Subtitle fetch failed: %s" % type(exc).__name__)
         wv_keys = self._collect_widevine_keys(
             assets["manifest"], stream_headers, live=live)
         # None means the manifest could not be fetched to check for keys, not
@@ -2617,7 +2621,7 @@ class AppleTVApi(object):
             resp = self.session.get(UTS_STORE_BASE + path, params=params,
                                     headers=headers, timeout=20)
         except Exception as exc:
-            kodiutils.log_error("Android UTS request %s failed: %s" % (path, exc))
+            kodiutils.log_error("Android UTS request %s failed: %s" % (path, type(exc).__name__))
             return None
         # Apple states whether it accepted the session in a response header;
         # a false here with an empty shelf means the cookie, not the request.
@@ -2710,7 +2714,7 @@ class AppleTVApi(object):
                     positions[cid] = {"position": resume["position"],
                                       "total": resume["total"]}
         except Exception as exc:
-            kodiutils.log("Continue Watching positions unavailable: %s" % exc)
+            kodiutils.log("Continue Watching positions unavailable: %s" % type(exc).__name__)
         self._cw_pos_cache = (now, positions)
         return positions
 
@@ -2729,7 +2733,7 @@ class AppleTVApi(object):
                     if hit:
                         item["resume"] = dict(hit)
         except Exception as exc:
-            kodiutils.log("Resume stamp skipped: %s" % exc)
+            kodiutils.log("Resume stamp skipped: %s" % type(exc).__name__)
         return items
 
     def _enrich_cw_posters(self, items):
@@ -2756,7 +2760,7 @@ class AppleTVApi(object):
                 data = self._get_json(
                     "/movies/%s" % cid, {"ctx_brand": APPLE_TV_PLUS_CHANNEL})
             except Exception as exc:
-                kodiutils.log_error("CW poster fetch %s failed: %s" % (cid, exc))
+                kodiutils.log_error("CW poster fetch %s failed: %s" % (cid, type(exc).__name__))
                 continue
             images = (((data or {}).get("data") or {}).get("content")
                       or {}).get("images") or {}
@@ -2793,7 +2797,7 @@ class AppleTVApi(object):
             owned = self.media_purchases("movie", max_pages=max_pages,
                                          sort="mostRecent")
         except Exception as exc:
-            kodiutils.log_error("iTunes Continue Watching lookup failed: %s" % exc)
+            kodiutils.log_error("iTunes Continue Watching lookup failed: %s" % type(exc).__name__)
             return []
         in_progress = []
         for entry in owned:
@@ -3174,7 +3178,7 @@ class AppleTVApi(object):
             try:
                 info = self.get_title_info(cid, "Show")
             except Exception as exc:
-                kodiutils.log_error("Show info %s failed: %s" % (cid, exc))
+                kodiutils.log_error("Show info %s failed: %s" % (cid, type(exc).__name__))
                 continue
             if not info:
                 continue
@@ -3384,7 +3388,7 @@ class AppleTVApi(object):
             resp = self.session.get("https://%s%s" % (host, path),
                                     params=params, headers=headers, timeout=30)
         except Exception as exc:
-            kodiutils.log_error("MediaAPI %s failed: %s" % (path, exc))
+            kodiutils.log_error("MediaAPI %s failed: %s" % (path, type(exc).__name__))
             return None
         if resp.status_code != 200:
             kodiutils.log_error("MediaAPI %s -> %s %s"
@@ -3444,7 +3448,7 @@ class AppleTVApi(object):
                              " (finished)" if finished else ""))
             return True
         except Exception as exc:
-            kodiutils.log_error("iTunes position report failed: %s" % exc)
+            kodiutils.log_error("iTunes position report failed: %s" % type(exc).__name__)
             return False
 
     def _purchase_entry(self, row, kind, included=None):
@@ -3969,7 +3973,7 @@ class AppleTVApi(object):
             resp = self.session.get(UTS_STORE_BASE + path, params=params,
                                     headers=headers, timeout=20)
         except Exception as exc:
-            kodiutils.log_error("Store request %s failed: %s" % (path, exc))
+            kodiutils.log_error("Store request %s failed: %s" % (path, type(exc).__name__))
             return None
         if resp.status_code != 200:
             # A caller sweeping many ids expects some to be absent and says so
@@ -3993,7 +3997,7 @@ class AppleTVApi(object):
                 return None
             return resp.text
         except Exception as exc:
-            kodiutils.log_error("UTS request error %s: %s" % (path, exc))
+            kodiutils.log_error("UTS request error %s: %s" % (path, type(exc).__name__))
             return None
 
     def _collect_widevine_keys(self, manifest_url, headers=None, live=False):
@@ -4095,7 +4099,7 @@ class AppleTVApi(object):
                 try:
                     vresp = self.session.get(url, headers=plain, timeout=30)
                 except Exception as exc:
-                    kodiutils.log_error("Variant fetch failed: %s" % exc)
+                    kodiutils.log_error("Variant fetch failed: %s" % type(exc).__name__)
                     continue
                 if vresp.status_code != 200:
                     kodiutils.log_error("Variant -> %s during key collection"
@@ -4121,7 +4125,7 @@ class AppleTVApi(object):
             # the stream having no keys. Returning an empty map here makes the
             # caller play in the clear and fail with "DRM license server not
             # configured"; signal "could not determine" so it assumes DRM.
-            kodiutils.log_error("Widevine key collection failed: %s" % exc)
+            kodiutils.log_error("Widevine key collection failed: %s" % type(exc).__name__)
             return None
         return keys
 
@@ -4163,7 +4167,7 @@ class AppleTVApi(object):
                 import base64
                 return base64.b64encode(resp.content).decode("ascii")
         except Exception as exc:
-            kodiutils.log_error("Widevine cert fetch failed: %s" % exc)
+            kodiutils.log_error("Widevine cert fetch failed: %s" % type(exc).__name__)
         return None
 
     @staticmethod

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.spectrum" name="Spectrum TV" version="2027.1.1" provider-name="Breezyslasher">
+<addon id="plugin.video.spectrum" name="Spectrum TV" version="2027.1.2" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -25,7 +25,13 @@ EXPERIMENTAL: Spectrum has no public API; the add-on uses the calls of its websi
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>2027.1.1
+		<news>
+2027.1.2
+- A save that is cut off no longer signs you out
+- Quitting Kodi waits less when Spectrum does not answer
+- Test connection stops when Kodi quits
+
+2027.1.1
 - Username and password sign-in using Spectrum's TV client, works away from home
 - Automatic sign-in on Spectrum home internet (or home via VPN)</news>
 	</extension>

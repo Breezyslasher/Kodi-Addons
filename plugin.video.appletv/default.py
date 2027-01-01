@@ -579,7 +579,7 @@ def do_sign_in(auth, api):
             if not api._media_user_token():
                 kodiutils.log_error("Signed in but could not mint media-user-token")
         except Exception as exc:
-            kodiutils.log_error("Token mint error after sign-in: %s" % exc)
+            kodiutils.log_error("Token mint error after sign-in: %s" % type(exc).__name__)
         kodiutils.notify(L("sign_in_ok"))
     else:
         kodiutils.ok_dialog(L("sign_in_failed"))
@@ -594,7 +594,7 @@ def do_sign_out(auth, api):
         if not api.logout():
             kodiutils.log("Apple did not acknowledge the sign-out")
     except Exception as exc:
-        kodiutils.log_error("Sign-out request failed: %s" % exc)
+        kodiutils.log_error("Sign-out request failed: %s" % type(exc).__name__)
     auth.clear()
     # Playback left the account's bearer / media-user-token in these caches;
     # a sign-out must not leave them on disk for the licence proxy or the
@@ -1411,17 +1411,22 @@ def test_connection():
     with_playback = bool(xbmcgui.Dialog().yesno(name, kodiutils.localize(32122)))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
-    steps = []
+    steps, monitor = [], xbmc.Monitor()
+
+    def stopped():
+        return monitor.abortRequested() or progress.iscanceled()
 
     def on_step(step):
         steps.append(step)
         progress.update(min(95, len(steps) * 9), step)
-        return not progress.iscanceled()
+        return not stopped()
 
     try:
         failed, report = selftest.run(on_step, with_playback)
     finally:
         progress.close()
+    if monitor.abortRequested():            # Kodi is quitting: no report window
+        return
     kodiutils.log("test, %d failed:\n%s" % (failed, report))
     xbmcgui.Dialog().textviewer(name, report, usemono=True)
 

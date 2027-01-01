@@ -727,17 +727,32 @@ def test_connection():
     with_playback = xbmcgui.Dialog().yesno(name, L("test_playback"))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
-    steps = []
+    steps, monitor = [], xbmc.Monitor()
+
+    def stopped():
+        return monitor.abortRequested() or progress.iscanceled()
 
     def on_step(step):
         steps.append(step)
         progress.update(min(95, len(steps) * 12), step)
-        return not progress.iscanceled()
+        if stopped():
+            return False
+        if step == "Playback":
+            # Kodi must not wait for the play route behind this dialog: it
+            # would draw only the dialog, and a message of the route's own
+            # could never be answered. Gone means faded out too.
+            progress.close()
+            while xbmc.getCondVisibility("Window.IsVisible(progressdialog)"):
+                if monitor.waitForAbort(0.1):
+                    return False
+        return True
 
     try:
         failed, report = selftest.run(on_step, with_playback=with_playback)
     finally:
         progress.close()
+    if monitor.abortRequested():            # Kodi is quitting: no report window
+        return
     xbmc.log("[%s] test, %d failed:\n%s" % (kodiutils.ADDON_ID, failed, report), xbmc.LOGINFO)
     xbmcgui.Dialog().textviewer(name, report, usemono=True)
 

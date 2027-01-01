@@ -13,7 +13,6 @@ the station's own show schedule, which TuneIn has for some stations (mostly
 talk, news and sports); the others, and the gaps, show as the station itself.
 """
 
-import hashlib
 import json
 import re
 import socket
@@ -22,6 +21,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
+from lib import kodiutils as ku
 from lib.api import OPML, ApiError, flatten, guide_id_of
 
 VERSION = 1
@@ -47,7 +47,8 @@ def _channel(outline, group):
     if outline.get("type") == "audio" and gid.startswith("s"):
         cid, params = gid, {"action": "play", "id": gid}
     elif outline.get("item") == "url" and url.startswith(("http://", "https://")):
-        cid, params = "url" + hashlib.md5(url.encode("utf-8")).hexdigest()[:12], {"action": "play_url", "url": url}
+        key = ku.url_key(url)
+        cid, params = "url" + key, {"action": "play_url", "key": key}
     else:
         return None
     params.update({"name": name, "image": image})
@@ -154,6 +155,7 @@ def handle(base, port, api, source, favourites, log):
     route = "/" + base.split("://", 1)[-1].partition("/")[2].rstrip("/")
     if route not in (CHANNELS_ROUTE, EPG_ROUTE):
         return False
+    api.timeout = (3, 5)      # in the background: Kodi's exit waits for a running request
     if not port:
         log("IPTV Manager call without a port")
         return True

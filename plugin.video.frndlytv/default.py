@@ -2086,17 +2086,22 @@ def route_test_connection():
     with_playback = bool(xbmcgui.Dialog().yesno(name, kodiutils.localize(30054)))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
-    steps = []
+    steps, monitor = [], xbmc.Monitor()
+
+    def stopped():
+        return monitor.abortRequested() or progress.iscanceled()
 
     def on_step(step):
         steps.append(step)
         progress.update(min(95, len(steps) * 12), step)
-        return not progress.iscanceled()
+        return not stopped()
 
     try:
         failed, report = selftest.run(on_step, with_playback)
     finally:
         progress.close()
+    if monitor.abortRequested():            # Kodi is quitting: no report window
+        return
     kodiutils.log("test, %d failed:\n%s" % (failed, report))
     xbmcgui.Dialog().textviewer(name, report, usemono=True)
 

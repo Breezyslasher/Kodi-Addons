@@ -82,7 +82,7 @@ msgid "This episode needs a TV provider sign-in: choose 'Sign in with your TV pr
 msgstr ""
 
 msgctxt "#32128"
-msgid "No camera? Type this link into a browser (it is also in the Kodi log):"
+msgid "No camera? Type this link into a browser:"
 msgstr ""
 
 msgctxt "#32129"

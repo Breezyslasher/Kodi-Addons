@@ -5,14 +5,14 @@ It uses the add-on's own server functions and changes nothing on the server
 (no progress, no playback session, no downloads). Only an expired saved
 session is renewed and kept, as the add-on does when it opens. When chosen
 (the add-on asks first), it also plays the item of the stream step for a few
-seconds, muted, through the add-on's own play route, from the start; while it
-plays, the home window property SELFTEST_PLAY is set and the play route then
+seconds, muted, through the add-on's own play route, from the start; its
+address is marked as the test's and the play route then
 syncs nothing with the server (no playback session, no progress, no resume
 lookup, no startup sync) and saves no local progress (see default.py,
 selftest_playing). The report
 holds counts, HTTP codes and the type names of errors only: no server
-address, library names, titles, user names or tokens. The full errors go to
-Kodi's log. No dialogs here."""
+address, library names, titles, user names or tokens, and neither does what it
+writes to Kodi's log. No dialogs here."""
 
 import platform
 import time
@@ -22,16 +22,14 @@ import xbmc
 import xbmcaddon
 import xbmcgui
 
-from library_service import AudioBookShelfLibraryService, redact
+from library_service import AudioBookShelfLibraryService
 from login_service import AudioBookShelfService
-# Set on the home window while the test plays (check_playback); default.py
-# and playback_monitor.py read it.
-from playback_monitor import SELFTEST_PLAY
 
 ADDON_ID = 'plugin.audio.audiobookshelf'
-# The add-on's own play routes (default.py's build_url): a book, an episode
-BOOK_URL = 'plugin://plugin.audio.audiobookshelf/?action=play&item_id=%s'
-EPISODE_URL = 'plugin://plugin.audio.audiobookshelf/?action=play_episode&item_id=%s&episode_id=%s'
+# The add-on's own play routes (default.py's build_url): a book, an episode.
+# test=1 marks the play as the test's (playback_monitor.selftest_playing).
+BOOK_URL = 'plugin://plugin.audio.audiobookshelf/?action=play&item_id=%s&test=1'
+EPISODE_URL = 'plugin://plugin.audio.audiobookshelf/?action=play_episode&item_id=%s&episode_id=%s&test=1'
 START_WAIT = 30     # seconds for the item to start playing
 PLAY_SECONDS = 4    # of audio, from the lowest position seen
 STOP_WAIT = 5
@@ -48,6 +46,14 @@ class Problem(Exception):
 
 class Skipped(Exception):
     """A step that could not run here (not a failure): its text is shown."""
+
+
+def _detail(exc):
+    """What the log may hold of an error: the test's own text, or the HTTP status.
+    A request's own text can hold signed addresses, tokens and logins."""
+    if isinstance(exc, Problem):
+        return str(exc)
+    return getattr(getattr(exc, 'response', None), 'status_code', None) or ''
 
 
 class Report:
@@ -71,7 +77,7 @@ class Report:
             return None
         except Exception as exc:  # every failure is a line of the report
             # The full error goes to the log only (it can hold the address); tokens in URLs are hidden
-            xbmc.log(f'[{ADDON_ID}] test, {name}: {type(exc).__name__} {redact(str(exc))}', xbmc.LOGWARNING)
+            xbmc.log(f'[{ADDON_ID}] test, {name}: {type(exc).__name__} {_detail(exc)}', xbmc.LOGWARNING)
             self.failed += 1
             self.lines.append(f'[COLOR red]FAIL[/COLOR]  {name}: {reason(exc)}')
             return None
@@ -298,11 +304,9 @@ def check_playback(stream, on_step=None):
     if player.isPlaying():
         raise Skipped('skipped, Kodi is playing something')
     monitor = xbmc.Monitor()
-    home = xbmcgui.Window(10000)
     muted = xbmc.getCondVisibility('Player.Muted')
     if not muted:
         xbmc.executebuiltin('Mute')
-    home.setProperty(SELFTEST_PLAY, '1')
     url = EPISODE_URL % (item_id, episode_id) if episode_id else BOOK_URL % item_id
     try:
         # A typed item: Kodi 22 refuses an untyped one ("ListItem type must
@@ -322,7 +326,6 @@ def check_playback(stream, on_step=None):
             _wait(monitor, STOP_WAIT, lambda: not player.isPlaying())
         except Canceled:
             pass
-        home.clearProperty(SELFTEST_PLAY)
         if not muted:
             xbmc.executebuiltin('Mute')
     return True, f'played {PLAY_SECONDS} s ({kind}, {"episode" if episode_id else "book"})'

@@ -77,7 +77,7 @@ ORIGINALS = "/datum/vod/v1/spectrum-originals.json"
 REGION_AGE = 86400                           # look the lineup up once a day
 WIDEVINE_LICENCE = DRM + "/drm/licenseServer/widevine/v2"
 
-TIMEOUT = 30
+TIMEOUT = 10        # Kodi's exit waits for a request the service still has running
 REFRESH_MARGIN = 300                         # renew the access token this many seconds early
 
 
@@ -101,6 +101,10 @@ class TooManyStreams(ApiError):
     """The account already has as many streams open as Spectrum allows."""
 
 
+class NoAnswer(ApiError):
+    """Spectrum did not answer, or Kodi is closing: worth keeping the sign-in."""
+
+
 class NeedsHomeNetwork(AuthError):
     """Spectrum will sign in this way only on the account's own home internet
     (it wants a captcha token otherwise, which the add-on does not forge)."""
@@ -121,7 +125,7 @@ def image(uri, width=400, logo=False):
 
 class SpectrumTV(object):
 
-    def __init__(self, signin=None, save=None, log=None, session=None, load=None):
+    def __init__(self, signin=None, save=None, log=None, session=None, load=None, timeout=TIMEOUT, stop=None):
         # signin: {access, refresh, expires, device, client, version} as the
         # automatic sign-in builds it. save(signin): persist it, because
         # Spectrum rotates the refresh token on each renewal.
@@ -131,6 +135,9 @@ class SpectrumTV(object):
         # are separate scripts; whichever renews first, the other reads it.
         self.load = load
         self.log = log or (lambda m: None)
+        self.timeout = timeout
+        # stop(): True once Kodi is closing, so a loop of requests can give up
+        self.stop = stop or (lambda: False)
         self.s = session or requests.Session()
         self.s.headers.update({"Accept": "application/json"})
         self._location = self._parental = self._rights = None
@@ -168,12 +175,14 @@ class SpectrumTV(object):
         if not refresh:
             raise AuthError("no refresh token; sign in again")
         try:
+            # TIMEOUT, not self.timeout: a renewal cut short loses the rotated
+            # refresh token, so it is never the request that is shortened.
             r = self.s.post(AUTH + "/auth/oauth/v2/token", timeout=TIMEOUT,
                             headers=self._client_headers(),
                             data={"client_id": self._client(), "grant_type": "refresh_token",
                                   "refresh_token": refresh})
         except requests.RequestException as exc:
-            raise ApiError("token: no answer (%s)" % type(exc).__name__)
+            raise NoAnswer("token: no answer (%s)" % type(exc).__name__)
         if r.status_code in (400, 401, 403):
             if not force and self._reload():   # the other script renewed it just now
                 return
@@ -226,11 +235,13 @@ class SpectrumTV(object):
         one is refused (expired, or blacklisted after a new sign-in)."""
         r = None
         for attempt in (0, 1):
+            if self.stop():
+                raise NoAnswer("Kodi is closing")
             headers = dict(self._client_headers(), Authorization="Bearer " + self._access())
             try:
-                r = self.s.request(method, url, headers=headers, timeout=TIMEOUT, **kw)
+                r = self.s.request(method, url, headers=headers, timeout=self.timeout, **kw)
             except requests.RequestException as exc:
-                raise ApiError("no answer (%s)" % type(exc).__name__)
+                raise NoAnswer("no answer (%s)" % type(exc).__name__)
             if attempt or not self._token_rejected(r):
                 break
             self._renew(force=True)
@@ -579,6 +590,7 @@ class SpectrumTV(object):
         kept = self.signin.get("region") or {}
         if not kept.get("division") or time.time() - float(kept.get("at") or 0) > REGION_AGE:
             j = self._get(VID + "/lantern/api/smarttv/lineup/v1")
+            self._reload()          # keep a token the service renewed meanwhile
             kept = {"lineup": j.get("lineupId") or "", "vodId": j.get("vodId") or ""}
             front = self._get(NNS + FRONT, params=dict(kept, profile=NNS_PROFILE))
             links = [dict(parse_qsl(urlsplit(r.get("uri") or "").query)) for r in front.get("results") or []]

@@ -103,8 +103,9 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             status, body = _forward(challenge)
         except Exception as exc:
-            kodiutils.log_error("Licence relay failed: %s" % exc)
-            status, body = 502, str(exc).encode("utf-8", "replace")
+            # Not the text: it holds the licence address and its token
+            kodiutils.log_error("Licence relay failed: %s" % type(exc).__name__)
+            status, body = 502, b"Licence relay failed"
         self.send_response(status)
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(len(body)))

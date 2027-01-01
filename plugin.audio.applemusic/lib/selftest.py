@@ -63,6 +63,14 @@ def _code(exc):
     return "%s, HTTP %s" % (type(exc).__name__, m.group(1)) if m else type(exc).__name__
 
 
+def _detail(exc):
+    """What the log may hold of an error: the test's own text, or the HTTP status.
+    A request's own text can hold signed addresses, tokens and logins."""
+    if isinstance(exc, Problem):
+        return str(exc)
+    return getattr(getattr(exc, "response", None), "status_code", None) or ""
+
+
 class Report:
     def __init__(self, on_step):
         self.lines, self.failed, self.on_step = [], 0, on_step
@@ -83,8 +91,8 @@ class Report:
             self.lines.append("--  %s: %s" % (name, exc))
             return None
         except Exception as exc:  # pylint: disable=broad-except
-            # The full error goes to the log only: it can hold private data
-            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, exc), xbmc.LOGWARNING)
+            # An error's own text can hold addresses and tokens: neither shown nor logged
+            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, _detail(exc)), xbmc.LOGWARNING)
             self.failed += 1
             self.lines.append("[COLOR red]FAIL[/COLOR]  %s: %s" % (name, _code(exc)))
             return None

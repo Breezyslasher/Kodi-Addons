@@ -13,7 +13,7 @@ import xbmc
 import xbmcgui
 
 from lib import kodiutils as ku
-from lib.api import ApiError, SpectrumTV
+from lib.api import ApiError, NoAnswer, SpectrumTV
 
 PLAYING = "spectrum.playing"         # set by default.py for each stream it opens
 START = 45                           # seconds a stream may take to start
@@ -23,8 +23,10 @@ SAVE_FROM = 30                       # and none in the first ones: only looked a
 
 
 def get_api():
+    # timeout 5: this runs in the background, and Kodi's exit waits for a
+    # request it still has open.
     return SpectrumTV(ku.read_json("signin.json", {}) or {}, save=lambda s: ku.write_json("signin.json", s),
-                      load=lambda: ku.read_json("signin.json", {}) or {}, log=ku.log)
+                      load=lambda: ku.read_json("signin.json", {}) or {}, log=ku.log, timeout=5)
 
 
 class Session(object):
@@ -79,13 +81,22 @@ class Session(object):
         try:
             get_api().save_position(self.asset, self.at, self.length)
             self.saved = self.at
+            return True
+        except NoAnswer as exc:
+            ku.log("position not saved (%s)" % exc)
+            return False
         except ApiError as exc:
             ku.log_error("position not saved: %s" % exc)
 
-    def finish(self):
-        self.save()
-        if self.aegis:
-            ku.log("stream session given back: %s" % get_api().release(self.aegis))
+    def finish(self, closing=False):
+        answered = self.save() is not False
+        # Don't open a new connection at exit when the save already got no
+        # answer: Kodi would wait for it.
+        if self.aegis and (answered or not closing):
+            try:
+                ku.log("stream session given back: %s" % get_api().release(self.aegis))
+            except NoAnswer as exc:
+                ku.log("stream session not given back (%s)" % exc)
         self.aegis = self.asset = ""
 
 
@@ -107,7 +118,7 @@ def run():
             session.tick(wanted, address, time.time(), at, length)
         except Exception as exc:  # noqa: BLE001  the service must go on
             ku.log_error("service: %r" % exc)
-    session.finish()
+    session.finish(closing=True)
 
 
 if __name__ == "__main__":

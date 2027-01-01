@@ -63,6 +63,14 @@ def reason(exc):
     return ", ".join(parts)
 
 
+def _detail(exc):
+    """What the log may hold of an error: the test's own text, or the HTTP status.
+    A request's own text can hold signed addresses, tokens and logins."""
+    if isinstance(exc, Problem):
+        return str(exc)
+    return getattr(getattr(exc, "response", None), "status_code", None) or ""
+
+
 class Report(object):
     """The lines of the result"""
 
@@ -85,8 +93,8 @@ class Report(object):
             self.lines.append("--  %s: %s" % (name, exc))
             return None
         except Exception as exc:
-            # The full error goes to the log only: it can hold private data
-            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, exc), xbmc.LOGWARNING)
+            # An error's own text can hold addresses and tokens: neither shown nor logged
+            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, _detail(exc)), xbmc.LOGWARNING)
             self.failed += 1
             self.lines.append("[COLOR red]FAIL[/COLOR]  %s: %s" % (name, reason(exc)))
             return None
@@ -126,12 +134,19 @@ def run(on_step, auth, api, with_stream=False):
         if signed_in:
             report.step("Account access", lambda: check_access(auth))
             report.step("Devices", lambda: check_devices(api))
-            report.step("Continue Watching", lambda: check_continue(api))
+            watching = report.step("Continue Watching", lambda: check_continue(api))
             report.step("My List", lambda: check_my_list(auth))
-            report.step("Watch history", lambda: check_history(auth))
+            seen = report.step("Watch history", lambda: check_history(auth))
             report.step("Recommended For You", lambda: check_recommended(api, auth))
-            if movies and with_stream:
-                report.step("Playback and licence", lambda: check_playback(api, movies[0]))
+            # Ending the play sets the title's position on the account, so only
+            # a movie without one is played.
+            untouched = []
+            if watching is not None and seen is not None:
+                untouched = [m for m in movies or [] if m not in watching and m not in seen]
+            if untouched and with_stream:
+                report.step("Playback and licence", lambda: check_playback(api, untouched[0]))
+            elif movies and with_stream:
+                report.note("--  Playback and licence: not tested (no movie without a saved position found)")
             elif movies:
                 # A play opens a Starz play session, which counts as one of
                 # the account's streams while it lasts: asked first.
@@ -228,8 +243,9 @@ def check_details(api, content_id):
 
 
 def check_continue(api):
-    """Only read: an empty list is normal for a new account"""
-    return True, "%d titles" % len(api.continue_watching())
+    """Only read: an empty list is normal for a new account. Returns the ids"""
+    items = api.continue_watching()
+    return {str(i.get("id") or i.get("contentId")) for i in items}, "%d titles" % len(items)
 
 
 def check_my_list(auth):
@@ -242,7 +258,7 @@ def check_history(auth):
     """User/history, read directly: StarzApi.history() hides its errors so a
     listing never breaks, which would hide them here too"""
     entries = auth.request("GET", AUTH_API + "User/history").json() or []
-    return True, "%d entries (the watched marks)" % len(entries)
+    return {str(e.get("contentId")) for e in entries}, "%d entries (the watched marks)" % len(entries)
 
 
 def check_recommended(api, auth):
@@ -313,7 +329,7 @@ def _close_unstarted(api):
     try:
         api.report_play("stop", info.get("report_id") or info["content_id"], info["session_id"], 0)
     except Exception as exc:
-        xbmc.log("[%s] test, Play/stop: %s %s" % (ADDON_ID, type(exc).__name__, exc), xbmc.LOGWARNING)
+        xbmc.log("[%s] test, Play/stop: %s %s" % (ADDON_ID, type(exc).__name__, _detail(exc)), xbmc.LOGWARNING)
 
 
 def check_playback(api, content_id):

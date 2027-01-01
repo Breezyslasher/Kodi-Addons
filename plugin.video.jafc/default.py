@@ -198,17 +198,22 @@ def test_connection():
     with_playback = xbmcgui.Dialog().yesno(name, ku.localize(32005))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
-    steps = []
+    steps, monitor = [], xbmc.Monitor()
+
+    def stopped():
+        return monitor.abortRequested() or progress.iscanceled()
 
     def on_step(step):
         steps.append(step)
         progress.update(min(95, len(steps) * 20), step)
-        return not progress.iscanceled()
+        return not stopped()
 
     try:
-        failed, report = selftest.run(on_step, with_playback, progress.iscanceled)
+        failed, report = selftest.run(on_step, with_playback, stopped)
     finally:
         progress.close()
+    if monitor.abortRequested():            # Kodi is quitting: no report window
+        return
     ku.log("test, %d failed:\n%s" % (failed, report))
     xbmcgui.Dialog().textviewer(name, report, usemono=True)
 
