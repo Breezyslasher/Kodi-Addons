@@ -265,7 +265,7 @@ def share_master(url, text):
     try:
         kodiutils.write_json(SHARED_MASTER, {"url": url, "text": text, "t": time.time()})
     except Exception as exc:
-        kodiutils.log_error("Could not keep the master for the player: %s" % exc)
+        kodiutils.log_error("Could not keep the master for the player: %s" % type(exc).__name__)
 
 
 def _shared_master(url):
@@ -374,7 +374,7 @@ def release_leases(timeout=15):
                              resp.status_code))
             results.append("HTTP %s" % resp.status_code)
         except Exception as exc:
-            kodiutils.log_error("Lease release failed: %s" % exc)
+            kodiutils.log_error("Lease release failed: %s" % type(exc).__name__)
             results.append(type(exc).__name__)
     if results:
         # One note for the play's slots (video and audio have one each)
@@ -613,7 +613,7 @@ class _Handler(BaseHTTPRequestHandler):
                                   % pre_roll_total(text))
             body = self._rewrite(text, target, is_clear).encode("utf-8")
         except Exception as exc:
-            kodiutils.log_error("Manifest proxy error: %s" % exc)
+            kodiutils.log_error("Manifest proxy error: %s" % type(exc).__name__)
             self.send_response(502)
             self.end_headers()
             return
@@ -655,7 +655,7 @@ class _Handler(BaseHTTPRequestHandler):
             kodiutils.log("Init segment %s: patched %d tenc KID(s) -> %s"
                           % (target.rsplit("/", 1)[-1][:48], patched, kid_hex))
         except Exception as exc:
-            kodiutils.log_error("Init segment proxy error: %s" % exc)
+            kodiutils.log_error("Init segment proxy error: %s" % type(exc).__name__)
             self.send_response(502)
             self.end_headers()
             return
@@ -761,7 +761,7 @@ class _Handler(BaseHTTPRequestHandler):
                               % (_SKIP_MARKERS, _START_MARKERS))
         except Exception as exc:
             _SKIP_MARKERS, _START_MARKERS = {}, {}
-            kodiutils.log("Master marker parse failed: %s" % exc)
+            kodiutils.log("Master marker parse failed: %s" % type(exc).__name__)
         # Two of the three limits exist to keep the Widevine CDM happy: it
         # refuses the higher tiers' keys and cannot decode HEVC. An unencrypted
         # stream never reaches the CDM, so it plays at whatever quality and
@@ -936,7 +936,7 @@ class _Handler(BaseHTTPRequestHandler):
             except (ConnectionResetError, BrokenPipeError):
                 pass
         except Exception as exc:
-            kodiutils.log_error("License proxy error: %s" % exc)
+            kodiutils.log_error("License proxy error: %s" % type(exc).__name__)
             try:
                 self.send_response(500)
                 self.end_headers()

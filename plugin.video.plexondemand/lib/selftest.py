@@ -18,7 +18,9 @@ import xbmcaddon
 import xbmcgui
 
 ADDON_ID = "plugin.video.plexondemand"
-PLAY_URL = "plugin://plugin.video.plexondemand/?action=play&rk=%s"
+# selftest=1 gives the test play an address of its own: Kodi keeps resume points
+# per address, and this short play must not clear the one of the title itself.
+PLAY_URL = "plugin://plugin.video.plexondemand/?action=play&rk=%s&selftest=1"
 START_WAIT = 30     # seconds for the play route to resolve and the picture to start
 PLAY_SECONDS = 4    # of picture, moving on
 GUIDE_CHANNELS = 8          # enough to use the worker threads, quick enough to wait for
@@ -35,6 +37,14 @@ class Problem(RuntimeError):
 
 class Skipped(Exception):
     """A step that could not run here (not a failure): its text is shown."""
+
+
+def _detail(exc):
+    """What the log may hold of an error: the test's own text, or the HTTP status.
+    A request's own text can hold signed addresses, tokens and logins."""
+    if isinstance(exc, Problem):
+        return str(exc)
+    return getattr(getattr(exc, "response", None), "status_code", None) or ""
 
 
 class Report(object):
@@ -58,8 +68,8 @@ class Report(object):
             self.lines.append("--  %s: %s" % (name, exc))
             return None
         except Exception as exc:
-            # The full error goes to the log only: it can hold private data
-            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, exc), xbmc.LOGWARNING)
+            # An error's own text can hold addresses and tokens: neither shown nor logged
+            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, _detail(exc)), xbmc.LOGWARNING)
             self.failed += 1
             # A Problem's reason is a fixed text; anything else shows its type only
             reason = str(exc) if isinstance(exc, Problem) else type(exc).__name__
@@ -107,7 +117,7 @@ def run(on_step, with_playback=False):
         if not with_playback:
             report.note("--  Playback: not tested (not chosen)")
         elif stream:
-            report.step("Playback", lambda: check_playback(meta, on_step))
+            report.step("Playback", lambda: check_playback(meta))
         else:
             report.note("--  Playback: not tested (no stream address)")
     except Canceled:

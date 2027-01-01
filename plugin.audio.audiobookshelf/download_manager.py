@@ -140,7 +140,7 @@ class DownloadManager:
                 self.downloads.update(on_disk)
                 self._saved = copy.deepcopy(on_disk)
         except Exception as e:
-            xbmc.log(f"Error saving download metadata: {str(e)}", xbmc.LOGERROR)
+            xbmc.log(f"Error saving download metadata: {redact(e)}", xbmc.LOGERROR)
     
     def _load_resume_positions(self):
         """Load locally saved resume positions"""
@@ -158,7 +158,7 @@ class DownloadManager:
             with open(self.resume_file, 'w') as f:
                 json.dump(self.resume_positions, f, indent=2)
         except Exception as e:
-            xbmc.log(f"Error saving resume positions: {str(e)}", xbmc.LOGERROR)
+            xbmc.log(f"Error saving resume positions: {redact(e)}", xbmc.LOGERROR)
     
     def save_resume_position(self, item_id, episode_id, current_time, duration, is_finished=False):
         """Save resume position locally for offline use"""
@@ -207,7 +207,7 @@ class DownloadManager:
                 self.mark_position_synced(pos['item_id'], pos.get('episode_id'))
                 synced_count += 1
             except Exception as e:
-                xbmc.log(f"Error syncing position for {key}: {str(e)}", xbmc.LOGERROR)
+                xbmc.log(f"Error syncing position for {key}: {redact(e)}", xbmc.LOGERROR)
         
         if synced_count > 0:
             xbmc.log(f"Synced {synced_count} resume positions to server", xbmc.LOGINFO)
@@ -389,7 +389,7 @@ class DownloadManager:
             self._record_single(key, item_id, item_data, episode_id, file_path, cover_path)
             xbmc.log(f"Download completed: {os.path.basename(file_path)}", xbmc.LOGINFO)
         except Exception as e:
-            xbmc.log(f"Download error: {redact(str(e))}", xbmc.LOGERROR)
+            xbmc.log(f"Download error: {redact(e)}", xbmc.LOGERROR)
             raise
         finally:
             self.active_downloads.pop(key, None)
@@ -411,7 +411,7 @@ class DownloadManager:
             progress.close()
             xbmcgui.Dialog().notification('Download Complete', title, xbmcgui.NOTIFICATION_INFO, 3000)
         except Exception as e:
-            xbmc.log(f"Download error: {redact(str(e))}", xbmc.LOGERROR)
+            xbmc.log(f"Download error: {redact(e)}", xbmc.LOGERROR)
             progress.close()
             xbmcgui.Dialog().notification('Download Failed', redact(str(e))[:50], xbmcgui.NOTIFICATION_ERROR)
         finally:
@@ -524,7 +524,7 @@ class DownloadManager:
 
         except Exception as e:
             self._cleanup_temp_files(parts)
-            xbmc.log(f"Download error: {redact(str(e))}", xbmc.LOGERROR)
+            xbmc.log(f"Download error: {redact(e)}", xbmc.LOGERROR)
             progress.close()
             xbmcgui.Dialog().notification('Download Failed', redact(str(e))[:50], xbmcgui.NOTIFICATION_ERROR)
         finally:
@@ -554,7 +554,7 @@ class DownloadManager:
             progress.close()
             xbmcgui.Dialog().notification('Download Complete', item_data['title'], xbmcgui.NOTIFICATION_INFO, 3000)
         except Exception as e:
-            xbmc.log(f"Download error: {redact(str(e))}", xbmc.LOGERROR)
+            xbmc.log(f"Download error: {redact(e)}", xbmc.LOGERROR)
             progress.close()
             xbmcgui.Dialog().notification('Download Failed', redact(str(e))[:50], xbmcgui.NOTIFICATION_ERROR)
         finally:
@@ -612,7 +612,7 @@ class DownloadManager:
                 os.remove(output_path)
             return False
         except Exception as e:
-            xbmc.log(f"Combining failed: {e}", xbmc.LOGWARNING)
+            xbmc.log(f"Combining failed: {redact(e)}", xbmc.LOGWARNING)
             if os.path.exists(output_path):
                 os.remove(output_path)
             return False
@@ -646,7 +646,7 @@ class DownloadManager:
             return metadata_path
 
         except Exception as e:
-            xbmc.log(f"Failed to create chapter metadata: {str(e)}", xbmc.LOGERROR)
+            xbmc.log(f"Failed to create chapter metadata: {redact(e)}", xbmc.LOGERROR)
             return None
 
     def _embed_cover_in_file(self, audio_path, cover_path, item_data):
@@ -680,7 +680,7 @@ class DownloadManager:
         except FileNotFoundError:
             pass  # No ffmpeg on this system; the cover is still kept next to the file
         except Exception as e:
-            xbmc.log(f"Cover embedding error: {str(e)}", xbmc.LOGWARNING)
+            xbmc.log(f"Cover embedding error: {redact(e)}", xbmc.LOGWARNING)
         finally:
             if os.path.exists(temp_output):
                 os.remove(temp_output)
@@ -714,7 +714,7 @@ class DownloadManager:
 
             return cover_path
         except Exception as e:
-            xbmc.log(f"Error downloading cover: {redact(str(e))}", xbmc.LOGWARNING)
+            xbmc.log(f"Error downloading cover: {redact(e)}", xbmc.LOGWARNING)
             return None
 
     def delete_download(self, item_id, episode_id=None):
@@ -781,7 +781,7 @@ class DownloadManager:
                 
                 deleted_count += 1
             except Exception as e:
-                xbmc.log(f"Error deleting download {key}: {str(e)}", xbmc.LOGERROR)
+                xbmc.log(f"Error deleting download {key}: {redact(e)}", xbmc.LOGERROR)
                 failed_count += 1
         
         # Clear metadata

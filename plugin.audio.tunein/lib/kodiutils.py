@@ -1,7 +1,9 @@
 """Small helpers around the Kodi Python API: settings, logging, storage."""
 
+import hashlib
 import json
 import os
+import uuid
 
 import xbmc
 import xbmcaddon
@@ -117,14 +119,42 @@ def read_json(filename, default=None):
 
 
 def write_json(filename, data):
+    """Written to a second file and swapped in when complete: a save that is
+    cut off leaves the old file whole."""
     path = os.path.join(profile_dir(), _safe_name(filename))
+    temp = "%s.%s" % (path, uuid.uuid4().hex)
     try:
-        with open(path, "w", encoding="utf-8") as handle:
+        with open(temp, "w", encoding="utf-8") as handle:
             json.dump(data, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
         return True
     except Exception as exc:
         log_error("Failed writing %s: %s" % (filename, exc))
+        try:
+            os.remove(temp)
+        except OSError:
+            pass
         return False
+
+
+URLS = "urls.json"      # the listener's own stream addresses, by key
+
+
+def url_key(url):
+    """A key for the listener's own stream address, kept in the profile
+    folder: the address can hold a login, and Kodi logs plugin URLs."""
+    key = hashlib.md5(url.encode("utf-8")).hexdigest()[:12]
+    urls = read_json(URLS, {}) or {}
+    if urls.get(key) != url:
+        urls[key] = url
+        write_json(URLS, urls)
+    return key
+
+
+def url_of(key):
+    return (read_json(URLS, {}) or {}).get(key or "", "")
 
 
 def delete_file(filename):

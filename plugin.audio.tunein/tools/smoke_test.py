@@ -536,6 +536,44 @@ def main():
     # no station names or addresses, a broken step shows FAIL and skips what
     # depends on it, and Cancel stops it.
     from lib import selftest
+    from lib.api import ApiError
+    Monitor.abortRequested = lambda self: False
+
+    # Favourites that fail to copy to the account after signing in are kept.
+    ku, api = default.ku, default.get_api()
+    kept = [{"guide_id": "s1", "text": "One"}, {"guide_id": "s2", "text": "Two"}]
+    ku.write_json(default.FAVOURITES, kept)
+
+    def copy(gid, on):
+        if gid == "s2":
+            raise ApiError("no answer")
+    fake = type("Api", (), {"set_favourite": staticmethod(copy), "presets": lambda self: []})()
+    yesno = g.Dialog.yesno if hasattr(g.Dialog, "yesno") else None
+    g.Dialog.yesno = lambda self, *a, **k: True
+    default.signed_in_done(fake)
+    if yesno:
+        g.Dialog.yesno = yesno
+    check([f["guide_id"] for f in default.favourites()] == ["s2"], "a favourite that did not copy is kept")
+
+    # A save that is cut off leaves the old file whole.
+    dump = json.dump
+
+    def cut_off(data, handle):
+        handle.write("[")
+        raise OSError("disk full")
+    ku.json.dump = cut_off
+    saved = ku.write_json(default.FAVOURITES, [])
+    ku.json.dump = dump
+    check(not saved and len(default.favourites()) == 1
+          and not [f for f in os.listdir(PROFILE) if f.startswith(default.FAVOURITES + ".")],
+          "a failed save keeps the favourites")
+    ku.delete_file(default.FAVOURITES)
+    LOG[:] = [x for x in LOG if "disk full" not in x]
+
+    # The listener's own address (it can hold a login) is in no plugin URL.
+    own = "http://user:secret@example.com:8000/live"
+    key = ku.url_key(own)
+    check(ku.url_of(key) == own and "secret" not in key, "own stream address kept by key")
     shown = []
     g.Dialog.textviewer = lambda self, heading, text, usemono=False: shown.append(text)
     DialogProgress.iscanceled = lambda self: False

@@ -42,6 +42,14 @@ class Skipped(Exception):
     """A step that could not run here (not a failure): its text is shown."""
 
 
+def _detail(exc):
+    """What the log may hold of an error: the test's own text, or the HTTP status.
+    A request's own text can hold signed addresses, tokens and logins."""
+    if isinstance(exc, Problem):
+        return str(exc)
+    return getattr(getattr(exc, "response", None), "status_code", None) or ""
+
+
 class Report(object):
     def __init__(self, on_step):
         self.lines, self.failed, self.on_step = [], 0, on_step
@@ -63,8 +71,8 @@ class Report(object):
             self.lines.append("--  %s: %s" % (name, exc))
             return None
         except Exception as exc:  # noqa: BLE001  every failure is a line of the report
-            # The full error goes to the log only: it can hold private data.
-            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, exc), xbmc.LOGWARNING)
+            # An error's own text can hold addresses and tokens: neither shown nor logged.
+            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, _detail(exc)), xbmc.LOGWARNING)
             self.failed += 1
             shown = str(exc) if isinstance(exc, Problem) else type(exc).__name__
             self.lines.append("[COLOR red]FAIL[/COLOR]  %s: %s" % (name, shown))

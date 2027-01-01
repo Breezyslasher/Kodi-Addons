@@ -15,7 +15,11 @@ import time
 
 import xbmc
 
-from lib import api, auth, kodiutils, parse, playback, progress
+from lib import api, auth, hosts, kodiutils, parse, playback, progress
+
+# Kodi's exit waits for a request this service still has running: short limits
+# here. The plugin runs on its own and keeps the longer ones.
+api.TIMEOUT = auth.TIMEOUT = hosts.TIMEOUT = 5
 
 # How long to let the player settle before believing its clock,
 # and how many times to look. Kept short: this is a log line, and

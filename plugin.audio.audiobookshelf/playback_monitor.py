@@ -1,3 +1,4 @@
+import sys
 import xbmc
 import xbmcaddon
 import xbmcgui
@@ -5,17 +6,19 @@ import time
 import threading
 
 ACTIVE_MONITOR_PROPERTY = 'audiobookshelf.active_monitor'
-# Set on the home window while Settings > Test connection plays an item for a
-# few seconds (selftest.check_playback). While it is set the play routes
-# start at 0 without asking or looking up progress, and nothing is synced to
-# the server or saved as local progress (default.py; and below, as a last
-# guard, no PlaybackMonitor runs: it opens the playback session, syncs it and
-# the progress, and closes it).
-SELFTEST_PLAY = 'plugin.audio.audiobookshelf.selftest_play'
 
 
 def selftest_playing():
-    return bool(xbmcgui.Window(10000).getProperty(SELFTEST_PLAY))
+    """Whether this run of the add-on is Test connection's play
+    (selftest.check_playback marks its address). The play routes then start
+    at 0 without asking or looking up progress, and nothing is synced to the
+    server or saved as local progress (default.py; and below, as a last guard,
+    no PlaybackMonitor runs). The mark is in the address, not in a window
+    property the test clears: an item that starts only after the test gave up
+    must not be synced either."""
+    return '&test=1' in ''.join(sys.argv[2:3])
+
+
 _kodi_monitor = None
 
 
@@ -38,6 +41,7 @@ def chapter_title(chapters, position):
             return f'Chapter {title}' if title.isdigit() else title
     return None
 
+from library_service import redact
 # Import from sync_manager for all progress operations
 from sync_manager import (
     get_sync_manager, 
@@ -168,7 +172,7 @@ class PlaybackMonitor:
                         self.session_id = session.get('id')
                         xbmc.log(f"[MONITOR] Started session: {self.session_id}", xbmc.LOGINFO)
                 except Exception as e:
-                    xbmc.log(f"[MONITOR] Session start error: {str(e)}", xbmc.LOGDEBUG)
+                    xbmc.log(f"[MONITOR] Session start error: {redact(e)}", xbmc.LOGDEBUG)
             
             # Bind this monitor to the file that is now playing.
             try:
@@ -239,7 +243,7 @@ class PlaybackMonitor:
                         last_sync_time = time.time()
                     
                 except Exception as e:
-                    xbmc.log(f"[MONITOR] Loop error: {str(e)}", xbmc.LOGERROR)
+                    xbmc.log(f"[MONITOR] Loop error: {redact(e)}", xbmc.LOGERROR)
                 
                 if kodi_closing(0.5):  # Short, so the stop position is saved before lists refresh
                     break
@@ -278,7 +282,7 @@ class PlaybackMonitor:
             xbmc.log("[MONITOR] Stopped", xbmc.LOGINFO)
             
         except Exception as e:
-            xbmc.log(f"[MONITOR] Worker error: {str(e)}", xbmc.LOGERROR)
+            xbmc.log(f"[MONITOR] Worker error: {redact(e)}", xbmc.LOGERROR)
     
     def _seek_to_start(self, attempts=3):
         """Seek to start_position and confirm the player got there, retrying if not."""
@@ -310,7 +314,7 @@ class PlaybackMonitor:
             try:
                 self.player.seekTime(target)
             except Exception as e:
-                xbmc.log(f"[MONITOR] Seek error: {e}", xbmc.LOGWARNING)
+                xbmc.log(f"[MONITOR] Seek error: {redact(e)}", xbmc.LOGWARNING)
             for _ in range(10):  # Up to 5s for the seek to land
                 if kodi_closing(0.5):
                     return False
@@ -348,7 +352,7 @@ class PlaybackMonitor:
             self.player.updateInfoTag(li)
             xbmc.log(f"[MONITOR] Now playing: {label}", xbmc.LOGINFO)
         except Exception as e:
-            xbmc.log(f"[MONITOR] Chapter title update failed ({label}): {e}", xbmc.LOGWARNING)
+            xbmc.log(f"[MONITOR] Chapter title update failed ({label}): {redact(e)}", xbmc.LOGWARNING)
 
     def _refresh_listing(self):
         """Kodi refreshes the folder as playback stops, before the final position is
@@ -421,7 +425,7 @@ class PlaybackMonitor:
             xbmc.log(f"[MONITOR] Session synced at {overall_time:.1f}s "
                      f"(+{listened:.0f}s listened)", xbmc.LOGDEBUG)
         except Exception as e:
-            xbmc.log(f"[MONITOR] Session sync error: {str(e)}", xbmc.LOGDEBUG)
+            xbmc.log(f"[MONITOR] Session sync error: {redact(e)}", xbmc.LOGDEBUG)
 
     def _save_progress(self, current_time, is_final=False):
         """Save progress using sync_manager"""
@@ -467,7 +471,7 @@ class PlaybackMonitor:
                 )
             
         except Exception as e:
-            xbmc.log(f"[MONITOR] Save progress error: {str(e)}", xbmc.LOGERROR)
+            xbmc.log(f"[MONITOR] Save progress error: {redact(e)}", xbmc.LOGERROR)
     
     def stop_monitoring(self):
         """Stop monitoring"""

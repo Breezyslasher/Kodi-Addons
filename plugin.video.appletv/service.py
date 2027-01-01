@@ -12,12 +12,10 @@ Two jobs that must outlive the short-lived plugin process:
 import base64
 import json
 import os
-import re
 import threading
 import time
 
 import xbmc
-import xbmcvfs
 
 from lib import kodiutils
 from lib import license_proxy
@@ -93,7 +91,7 @@ class WatchHistory(object):
         try:
             token = self._lazy_api().now_playing_token(context, duration)
         except Exception as exc:
-            kodiutils.log_error("Could not mint now-playing token: %s" % exc)
+            kodiutils.log_error("Could not mint now-playing token: %s" % type(exc).__name__)
             return
         if not token:
             return
@@ -148,13 +146,13 @@ class WatchHistory(object):
                 self._lazy_api().report_playback_position(
                     self._adam_id, self._item_type, position, finished)
             except Exception as exc:
-                kodiutils.log_error("iTunes position report failed: %s" % exc)
+                kodiutils.log_error("iTunes position report failed: %s" % type(exc).__name__)
             return
         try:
             self._lazy_api().report_now_playing(
                 self._token, position, self._duration, finished)
         except Exception as exc:
-            kodiutils.log_error("Watch history report failed: %s" % exc)
+            kodiutils.log_error("Watch history report failed: %s" % type(exc).__name__)
 
     def reset(self):
         # Drop the cached API/auth too: it is rebuilt per play from the current
@@ -247,35 +245,6 @@ def reopen_subtitle(player, index):
         player.setSubtitleStream(index - 1 if index > 0 else index + 1)
         xbmc.sleep(300)
     player.setSubtitleStream(index)
-
-
-KODI_LOG = "special://logpath/kodi.log"
-# InputStream Adaptive's record of a seek: "Seek time 96.2 for stream: 5001
-# continues at 93.3": the stream id is the section (period) number * 1000
-# plus the stream's own number.
-ISA_SEEK_RE = re.compile(r"Seek time [0-9.]+ for stream: (\d+) continues at")
-
-
-def kodi_log_size():
-    try:
-        return os.path.getsize(xbmcvfs.translatePath(KODI_LOG))
-    except OSError:
-        return None
-
-
-def isa_seek_section(since):
-    """The section (1-based) of InputStream Adaptive's last seek logged after
-    byte offset since in Kodi's log, or 0 when none is there."""
-    if since is None:
-        return 0
-    try:
-        with open(xbmcvfs.translatePath(KODI_LOG), "rb") as fh:
-            fh.seek(since)
-            text = fh.read(512 * 1024).decode("utf-8", "replace")
-    except OSError:
-        return 0
-    found = ISA_SEEK_RE.findall(text)
-    return int(found[-1]) // 1000 if found else 0
 
 
 class SubtitleFiller(object):
@@ -379,7 +348,7 @@ class SubtitleFiller(object):
         if not jump_to_come:
             self._retime(player, self.anchor)
 
-    def after_seek(self, player, left_chapter, left_position, log_offset=None):
+    def after_seek(self, player, left_chapter, left_position):
         """A seek: move the anchor by where it landed minus where it left, and
         retime the files to it. The landing section is read once the seek
         has settled (Kodi's chapter, where a guess from the position near a
@@ -387,19 +356,13 @@ class SubtitleFiller(object):
         episode section, which the guess placed in the recap)."""
         if not self._starts:
             return
-        # Where it landed, from InputStream Adaptive's own log line for the
-        # seek: Kodi's chapter, read a moment later, had already moved on to
-        # the next section when the seek landed near a section's end
-        # (Tehran S1E2: Skip recap to 154.364 s landed 3 s before the recap's
-        # end, and the chapter read 1.5 s on was the episode's).
-        section = 0
-        for _ in range(6):
-            xbmc.sleep(500)
-            section = isa_seek_section(log_offset)
-            if section:
-                break
+        # A seek that lands in the last second or so of a section can be read
+        # as the next one. InputStream Adaptive's own line for the seek in
+        # Kodi's log is exact, but reading Kodi's log needs the user's consent.
+        if xbmc.Monitor().waitForAbort(1):
+            return
         try:
-            chapter = section or int(xbmc.getInfoLabel("Player.Chapter") or 0)
+            chapter = int(xbmc.getInfoLabel("Player.Chapter") or 0)
             position = player.getTime()
         except (ValueError, RuntimeError):
             return
@@ -719,7 +682,6 @@ class Player(xbmc.Player):
         self._preroll = None
         self._chapter_seen = 0
         self._position_seen = 0.0
-        self._log_seen = None
 
     def onAVStarted(self):
         # Only ours: every other player in Kodi is none of our business.
@@ -730,7 +692,6 @@ class Player(xbmc.Player):
             return
         self._chapter_seen = 0          # this play's, from the first tick
         self._position_seen = 0.0
-        self._log_seen = kodi_log_size()
         self._preroll_arm()
         self.history.start(self)
         self.seeker.start(self)
@@ -785,8 +746,7 @@ class Player(xbmc.Player):
         # The section the seek left is the one seen at the last tick; off the
         # callback thread, as retiming rewrites up to ~100 files.
         threading.Thread(target=self.subs.after_seek, daemon=True,
-                         args=(self, self._chapter_seen, self._position_seen,
-                               self._log_seen)).start()
+                         args=(self, self._chapter_seen, self._position_seen)).start()
 
     def section_tick(self):
         """Note the chapter (stream section) and position each second, so a
@@ -795,9 +755,6 @@ class Player(xbmc.Player):
             if self.isPlayingVideo():
                 self._chapter_seen = int(xbmc.getInfoLabel("Player.Chapter") or 0)
                 self._position_seen = self.getTime()
-                # Where Kodi's log is, so a seek can read InputStream
-                # Adaptive's line for it (SubtitleFiller.after_seek).
-                self._log_seen = kodi_log_size()
         except (ValueError, RuntimeError):
             pass
 
@@ -847,6 +804,8 @@ def main():
         player.section_tick()
         if monitor.waitForAbort(1):
             break
+    # First: Kodi's exit waits for the threads still fetching subtitle tracks
+    player.subs.stop()
     history.stop()
     # Kodi is quitting: a stream still playing gets no onPlayBackStopped whose
     # background release can finish, so release synchronously here with a short

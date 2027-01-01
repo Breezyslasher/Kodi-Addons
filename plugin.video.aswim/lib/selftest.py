@@ -41,7 +41,9 @@ class Skipped(Exception):
 PLAY_PROPERTY = ADDON_ID + ".selftest_play"   # on the Home window while the test plays
 START_WAIT = 30         # seconds for the test play to start
 PLAY_SECONDS = 4        # seconds it has to move on
-PLAY_URL = "plugin://plugin.video.aswim/?action=play&id=%s"
+# selftest=1 gives the test play an address of its own: Kodi keeps resume points
+# per address, and this short play must not clear the one of the title itself.
+PLAY_URL = "plugin://plugin.video.aswim/?action=play&id=%s&selftest=1"
 
 
 def reason(exc):
@@ -51,6 +53,12 @@ def reason(exc):
         return "%s" % exc
     code = getattr(getattr(exc, "response", None), "status_code", None)
     return "%s %s" % (type(exc).__name__, code) if code else type(exc).__name__
+
+
+def _detail(exc):
+    """What the log may hold of an error: the HTTP status.
+    A request's own text can hold signed addresses, tokens and logins."""
+    return getattr(getattr(exc, "response", None), "status_code", None) or ""
 
 
 class Report(object):
@@ -74,8 +82,8 @@ class Report(object):
             self.lines.append("--  %s: %s" % (name, exc))
             return None
         except Exception as exc:  # noqa: BLE001  every failure is a line of the report
-            # The full error goes to the log only: it can hold private data.
-            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, exc), xbmc.LOGWARNING)
+            # An error's own text can hold addresses and tokens: neither shown nor logged.
+            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, _detail(exc)), xbmc.LOGWARNING)
             self.failed += 1
             self.lines.append("[COLOR red]FAIL[/COLOR]  %s: %s" % (name, reason(exc)))
             return None

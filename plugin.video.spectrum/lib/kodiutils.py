@@ -2,6 +2,7 @@
 
 import json
 import os
+import uuid
 import re
 
 import xbmc
@@ -118,16 +119,36 @@ def read_json(filename, default=None):
 
 def write_json(filename, data):
     """Write a small JSON file in the add-on profile, owner-readable only
-    (it holds the Spectrum sign-in)."""
+    (it holds the Spectrum sign-in).
+
+    Into a new file that is then moved into place, so a write cut off by a
+    full disk or a crash cannot leave the sign-in file empty (which would
+    sign the user out, and the automatic way back works only at home)."""
     path = os.path.join(profile_dir(), _safe_name(filename))
+    tmp = "%s.%s" % (path, uuid.uuid4().hex)
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(data, handle)
-        return True
+            handle.flush()
+            os.fsync(handle.fileno())
+        for attempt in range(20):
+            try:
+                os.replace(tmp, path)
+                return True
+            except PermissionError:       # Windows: another script has it open
+                if attempt == 19:
+                    raise
+                xbmc.sleep(50)
     except Exception as exc:
         log_error("Failed writing %s: %s" % (filename, exc))
         return False
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
 
 
 def delete_file(filename):

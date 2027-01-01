@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2026.12.31" provider-name="Breezyslasher">
+<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2027.1.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -30,7 +30,14 @@ Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
 			<icon>resources/icon.png</icon>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
-		<news>v2026.12.29.2
+		<news>
+v2027.1.1
+- Test connection no longer freezes Kodi when its title is slow to start
+- The Test connection play no longer clears the resume point of the title it plays
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
+v2026.12.29.2
 - Test connection can also play a title for a few seconds (asked first)
 
 v2026.12.29.1
@@ -54,10 +61,6 @@ v2026.11.24
 - A revoked Plex sign-in falls back to anonymous with a notice instead of failing every call
 - Android on Kodi 21: Widevine titles ask for the secure decoder the way InputStream Adaptive 21 expects
 - Live TV: a channel without an id no longer breaks IPTV Manager
-
-v2026.11.20.12
-- Live TV channels are never marked as watched (no resume prompt either)
-- What's on later: a channel's context menu lists the next 24 hours
 
 </news>
 	</extension>

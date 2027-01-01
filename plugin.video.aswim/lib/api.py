@@ -232,7 +232,7 @@ class AdultSwim(object):
             try:
                 r = self.s.get(BASE + "/api/shows/v1/videos/%s" % video_id, params=params, timeout=20)
             except requests.RequestException as exc:
-                self.log("media id lookup (%s): %s" % (fields, exc))
+                self.log("media id lookup (%s): %s" % (fields, type(exc).__name__))
                 continue
             m = pat.search(r.text)
             if m:
@@ -281,7 +281,7 @@ class AdultSwim(object):
                 try:
                     yield self.s.get(src, timeout=30).text
                 except requests.RequestException as exc:
-                    self.log("script %s: %s" % (src, exc))
+                    self.log("script %s: %s" % (src, type(exc).__name__))
 
     def _token(self, path, mid, extra=None):
         for attempt in (0, 1):
@@ -323,7 +323,7 @@ class AdultSwim(object):
             v = requests.get(urllib.parse.urljoin(r.url, var[0]), headers=self.play_headers(url), timeout=15)
             return v.status_code == 200 and "#EXTINF" in v.text and "SAMPLE-AES" not in v.text
         except requests.RequestException as exc:
-            self.log("stream check %s: %s" % (url.split("?")[0], exc))
+            self.log("stream check %s: %s" % (url.split("?")[0], type(exc).__name__))
             return False
 
     def play_headers(self, url):
@@ -376,7 +376,7 @@ class AdultSwim(object):
                 url = self._signed(e, mid, extra)
             if not check or self._plays(url):
                 return url, j, self.play_headers(url)
-            self.log("stream %s does not play; trying the next" % raw)
+            self.log("stream %s does not play; trying the next" % raw.split("?")[0])
         raise ApiError("no playable stream for media %s" % mid)
 
     # -- live ---------------------------------------------------------------

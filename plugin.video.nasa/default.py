@@ -4,6 +4,7 @@ import sys
 import time
 import urllib.parse
 
+import xbmc
 import xbmcgui
 import xbmcplugin
 
@@ -187,17 +188,22 @@ def test_connection():
     with_playback = xbmcgui.Dialog().yesno(name, ku.localize(32010))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
-    steps = []
+    steps, monitor = [], xbmc.Monitor()
+
+    def stopped():
+        return monitor.abortRequested() or progress.iscanceled()
 
     def on_step(step):
         steps.append(step)
         progress.update(min(95, len(steps) * 16), step)
-        return not progress.iscanceled()
+        return not stopped()
 
     try:
-        failed, report = selftest.run(on_step, with_playback, progress.iscanceled)
+        failed, report = selftest.run(on_step, with_playback, stopped)
     finally:
         progress.close()
+    if monitor.abortRequested():            # Kodi is quitting: no report window
+        return
     ku.log("test, %d failed:\n%s" % (failed, report))
     xbmcgui.Dialog().textviewer(name, report, usemono=True)
 
@@ -237,7 +243,10 @@ def router(paramstring):
             url, title = params.get("url"), params.get("title", "")
             resolve(url or api.channel_url(), title or "NASA+", live=True, api=api)
     except (ApiError, Exception) as exc:  # noqa: BLE001  surface, don't crash Kodi
-        ku.log_error("%s failed: %r" % (action, exc))
+        # The text of a failed search request holds what was typed
+        ku.log_error("%s failed: %s" % (action, type(exc).__name__))
+        if ku.get_setting_bool("debug_log"):
+            ku.log("%s: %r" % (action, exc))
         ku.notify(ku.localize(32116), icon=xbmcgui.NOTIFICATION_ERROR)
         if action in ("play", "play_live"):
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))

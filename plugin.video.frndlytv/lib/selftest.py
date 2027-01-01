@@ -61,6 +61,14 @@ def _reason(exc):
     return "%s, code %d" % (type(exc).__name__, code) if isinstance(code, int) and code else type(exc).__name__
 
 
+def _detail(exc):
+    """What the log may hold of an error: the test's own text, or the HTTP status.
+    A request's own text can hold signed addresses, tokens and logins."""
+    if isinstance(exc, Problem):
+        return str(exc)
+    return getattr(getattr(exc, "response", None), "status_code", None) or ""
+
+
 class Report(object):
     """The lines of the result"""
 
@@ -83,8 +91,8 @@ class Report(object):
             self.lines.append("--  %s: %s" % (name, exc))
             return None
         except Exception as exc:
-            # The full error goes to the log only: it can hold private data
-            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, exc), xbmc.LOGWARNING)
+            # An error's own text can hold addresses and tokens: neither shown nor logged
+            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, _detail(exc)), xbmc.LOGWARNING)
             self.failed += 1
             self.lines.append("[COLOR red]FAIL[/COLOR]  %s: %s" % (name, _reason(exc)))
             return None
@@ -389,4 +397,4 @@ def check_stream(client, channel):
                 client.end_session(poll_key)
             except Exception as exc:  # The slot times out by itself; the log says why
                 xbmc.log("[%s] test, giving the stream slot back: %s %s"
-                         % (ADDON_ID, type(exc).__name__, exc), xbmc.LOGWARNING)
+                         % (ADDON_ID, type(exc).__name__, _detail(exc)), xbmc.LOGWARNING)

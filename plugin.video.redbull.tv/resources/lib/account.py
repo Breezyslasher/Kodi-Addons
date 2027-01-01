@@ -34,6 +34,7 @@ import secrets
 import socket
 import ssl
 import time
+import uuid
 
 try:  # Python 3
     from http.cookiejar import CookieJar
@@ -224,11 +225,11 @@ def websocket_send(host, path, text):
             pass
 
 
-def token_request(data):
+def token_request(data, timeout=25):
     request = Request(LOGIN + '/oauth/token', data=json.dumps(data).encode('utf-8'),
                       headers={'User-Agent': UA, 'Content-Type': 'application/json', 'Accept': 'application/json'})
     try:
-        answer = json.loads(build_opener().open(request, timeout=25).read().decode('utf-8'))
+        answer = json.loads(build_opener().open(request, timeout=timeout).read().decode('utf-8'))
     except HTTPError as exc:
         raise SignInError('token: %s %s' % (exc.code, exc.read().decode('utf-8', 'replace')[:120]))
     answer['expires_at'] = time.time() + int(answer.get('expires_in') or 3600)
@@ -251,12 +252,17 @@ class Account(object):
             os.makedirs(os.path.dirname(self.path))
         # A new file moved into place: a failed or cut-off write must not
         # leave the sign-in file empty (that would sign the person out).
-        tmp = self.path + '.tmp'
-        with open(tmp, 'w') as handle:
-            json.dump(self.state, handle)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp, self.path)
+        # Its own name each time: two saves at once must not share it.
+        tmp = '%s.%s' % (self.path, uuid.uuid4().hex)
+        try:
+            with open(tmp, 'w') as handle:
+                json.dump(self.state, handle)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, self.path)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
 
     def signed_in(self):
         # Tokens, not just a claimed activation: the data services need them.
@@ -298,17 +304,17 @@ class Account(object):
         self._renew()
         return self.state['access_token']
 
-    def id_token(self):
+    def id_token(self, timeout=25):
         """A valid id_token: what Red Bull's data services take, bare in the
         Authorization header (from the owner's capture of redbull.tv).
         Renewed with the refresh token when due."""
         token = self.state.get('id_token')
         if token and claims(token).get('exp', 0) > time.time() + 120:
             return token
-        self._renew()
+        self._renew(timeout)
         return self.state['id_token']
 
-    def _renew(self):
+    def _renew(self, timeout=25):
         """New tokens from the refresh token. Red Bull refusing it (revoked,
         expired, signed out elsewhere) signs out here too, so the add-on
         stops offering an account that no longer works."""
@@ -317,7 +323,7 @@ class Account(object):
             raise SignInError('not signed in')
         try:
             answer = token_request({'client_id': CLIENT_ID, 'grant_type': 'refresh_token',
-                                    'refresh_token': self.state['refresh_token']})
+                                    'refresh_token': self.state['refresh_token']}, timeout)
         except SignInError as exc:
             if 'invalid_grant' in str(exc) or str(exc).startswith(('token: 400', 'token: 401', 'token: 403')):
                 self.sign_out()
@@ -382,9 +388,11 @@ class Account(object):
         player does: a JSON message on wss://bookmarks.redbull.com/ws/bookmark/save
         (docs/recon.md). One short connection per update."""
         from urllib.parse import urlencode as _enc
+        # Short: this runs while a video plays, and Kodi's exit waits for it
+        token = self.id_token(timeout=5)
         payload = json.dumps({'productId': uid, 'userId': self.user_id(), 'playhead': int(position * 1000),
                               'duration': int(duration * 1000), 'version': 'v1.0'})
-        query = _enc({'namespace': 'rbtv', 'uid': self.user_id(), 'token': self.id_token()})
+        query = _enc({'namespace': 'rbtv', 'uid': self.user_id(), 'token': token})
         websocket_send('bookmarks.redbull.com', '/ws/bookmark/save?' + query, payload)
 
     def sign_out(self):

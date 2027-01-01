@@ -54,6 +54,18 @@ def current(home):
         return {}
 
 
+def labels():
+    """What is on screen, read through JSON-RPC: that runs on Kodi's main
+    thread, where xbmc.getInfoLabel would read the song while Kodi replaces it."""
+    try:
+        reply = json.loads(xbmc.executeJSONRPC(json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": "XBMC.GetInfoLabels",
+            "params": {"labels": ["Player.Filenameandpath", "MusicPlayer.Title", "MusicPlayer.Artist"]}})))
+    except ValueError:
+        return {}
+    return reply.get("result") or {}
+
+
 def show(player, info, station):
     """Puts info in the player; returns the title it set (None if nothing
     was playing any more)."""
@@ -65,7 +77,7 @@ def show(player, info, station):
         return None
     # Kodi applies an update only to the item with the playing item's own
     # path: the plugin URL, not the stream's (as iHeart's service found).
-    path = xbmc.getInfoLabel("Player.Filenameandpath")
+    path = labels().get("Player.Filenameandpath", "")
     if path:
         li.setPath(path)
     title = info.get("title") or station.get("name") or ""
@@ -76,7 +88,10 @@ def show(player, info, station):
     art = info.get("image") or station.get("image") or ""
     if art:
         li.setArt({"thumb": art, "icon": art})
-    player.updateInfoTag(li)
+    try:
+        player.updateInfoTag(li)
+    except RuntimeError:                             # stopped meanwhile
+        return None
     return title
 
 
@@ -126,16 +141,17 @@ def run():
             playing_id, wait, info, shown, asked, line = gid, 2, {}, None, 0, Line()
         if not gid or not gid.startswith("s") or not player.isPlayingAudio():
             continue
-        playing = xbmc.getInfoLabel("Player.Filenameandpath")
+        seen = labels()
+        playing = seen.get("Player.Filenameandpath", "")
         # From IPTV Manager's channels the address is pvr://...
         if station.get("url") and playing and playing != station["url"] and "plugin.audio.tunein" not in playing \
                 and not playing.startswith("pvr://"):
             clear()                                  # something else is playing now
             continue
-        on_screen = xbmc.getInfoLabel("MusicPlayer.Title")
+        on_screen = seen.get("MusicPlayer.Title", "")
         if on_screen != shown:
             try:
-                line.see(on_screen, xbmc.getInfoLabel("MusicPlayer.Artist"), station.get("name") or "",
+                line.see(on_screen, seen.get("MusicPlayer.Artist", ""), station.get("name") or "",
                          player.getTime)
             except RuntimeError:                     # stopped between the check and here
                 continue

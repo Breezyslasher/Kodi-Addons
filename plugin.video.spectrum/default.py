@@ -43,7 +43,8 @@ def recents_add(channel_id):
 
 def get_api():
     return SpectrumTV(ku.read_json(SIGNIN, {}) or {}, save=lambda s: ku.write_json(SIGNIN, s),
-                      load=lambda: ku.read_json(SIGNIN, {}) or {}, log=ku.log)
+                      load=lambda: ku.read_json(SIGNIN, {}) or {}, log=ku.log,
+                      stop=xbmc.Monitor().abortRequested)
 
 
 def end(content="videos", cache=True):
@@ -537,16 +538,21 @@ def test_connection(api):
     from lib import selftest
     progress = xbmcgui.DialogProgress()
     progress.create(L(30040))
-    steps = []
+    steps, monitor = [], xbmc.Monitor()
+
+    def stopped():
+        return monitor.abortRequested() or progress.iscanceled()
 
     def on_step(name):
         steps.append(name)
         progress.update(min(95, len(steps) * 14), name)
-        return not progress.iscanceled()
+        return not stopped()
     try:
         failed, report = selftest.run(on_step, api)
     finally:
         progress.close()
+    if monitor.abortRequested():            # Kodi is quitting: no report window
+        return
     ku.log("test connection, %d problem(s):\n%s" % (failed, report))
     xbmcgui.Dialog().textviewer(L(30040), report, usemono=True)
 

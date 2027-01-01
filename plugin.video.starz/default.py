@@ -1095,17 +1095,22 @@ def test_connection(auth, api):
         with_stream = xbmcgui.Dialog().yesno(name, L(32182))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
-    steps = []
+    steps, monitor = [], xbmc.Monitor()
+
+    def stopped():
+        return monitor.abortRequested() or progress.iscanceled()
 
     def on_step(step):
         steps.append(step)
         progress.update(min(95, len(steps) * 7), step)
-        return not progress.iscanceled()
+        return not stopped()
 
     try:
         failed, report = selftest.run(on_step, auth, api, with_stream)
     finally:
         progress.close()
+    if monitor.abortRequested():            # Kodi is quitting: no report window
+        return
     kodiutils.log("test, %d failed:\n%s" % (failed, report))
     xbmcgui.Dialog().textviewer(name, report, usemono=True)
 

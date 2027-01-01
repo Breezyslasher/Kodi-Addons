@@ -432,7 +432,8 @@ def sync_progress(api, vid, session_id, url):
     if stem not in file_now and file_now.split("?")[0] != stem:
         # Something else is playing (this title has not started yet, or the
         # viewer moved on): its position is not this title's.
-        ku.log("progress sync: playing %s, not this stream; nothing reported" % file_now.split("?")[0])
+        # Its path stays out of the log: a network share's can hold a login.
+        ku.log("progress sync: something else is playing, not this stream; nothing reported")
         return
     pos, sent_at, sent_pos = 0, 0, -1
 
@@ -507,18 +508,23 @@ def test_connection(api):
     with_playback = xbmcgui.Dialog().yesno(name, ku.localize(32006))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
-    steps = []
+    steps, monitor = [], xbmc.Monitor()
+
+    def stopped():
+        return monitor.abortRequested() or progress.iscanceled()
 
     def on_step(step):
         steps.append(step)
         progress.update(min(95, len(steps) * 10), step)
-        return not progress.iscanceled()
+        return not stopped()
 
     try:
         failed, report = selftest.run(on_step, api, with_playback=with_playback)
     finally:
         progress.close()
         save_state(api)
+    if monitor.abortRequested():            # Kodi is quitting: no report window
+        return
     xbmc.log("[%s] test, %d failed:\n%s" % (ku.ADDON_ID, failed, report), xbmc.LOGINFO)
     xbmcgui.Dialog().textviewer(name, report, usemono=True)
 

@@ -146,7 +146,8 @@ def add_outline(outline):
             li.getMusicInfoTag().setTitle(text)
             li.getMusicInfoTag().setMediaType("song")
             li.setProperty("IsPlayable", "true")
-            xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play_url", url=url, name=text, image=image),
+            xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play_url", key=ku.url_key(url), name=text,
+                                                        image=image),
                                         li, False)
     elif outline.get("URL"):
         folder(text, url_for(action="browse", url=outline["URL"], title=text), thumb=image or None,
@@ -380,12 +381,17 @@ def signed_in_done(api):
     ku.notify(ku.localize(30041) % ku.get_setting("account"))
     local = favourites()
     if local and xbmcgui.Dialog().yesno(ku.ADDON_NAME, ku.localize(30042) % len(local)):
+        failed = []
         for f in local:
             try:
                 api.set_favourite(f.get("guide_id") or "", True)
             except ApiError as exc:
                 ku.log_error("copy favourite %s: %s" % (f.get("guide_id"), exc))
-        ku.delete_file(FAVOURITES)
+                failed.append(f)
+        if failed:              # kept, and offered again at the next sign-in
+            ku.write_json(FAVOURITES, failed)
+        else:
+            ku.delete_file(FAVOURITES)
     try:                            # so the menus know them before My Favourites is opened
         remember_presets(api.presets())
     except ApiError as exc:
@@ -440,7 +446,8 @@ def play(api, gid, name="", image="", url=None):
         home.clearProperty(lyrics.HANDLER)
     # The service shows what a station plays now (song, artist, art).
     home.setProperty(PLAYING, json.dumps({"id": gid, "url": url, "name": name, "image": image}))
-    ku.log("play %s (%s) %s" % (gid, media, url.split("?", 1)[0]))
+    # A listener's own address can hold a login: not in the log
+    ku.log("play %s (%s) %s" % (gid, media, url.split("?", 1)[0] if gid else "own stream address"))
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
 
@@ -516,17 +523,22 @@ def test_connection(api):
     name = ku.localize(30056)
     progress = xbmcgui.DialogProgress()
     progress.create(name)
-    steps = []
+    steps, monitor = [], xbmc.Monitor()
+
+    def stopped():
+        return monitor.abortRequested() or progress.iscanceled()
 
     def on_step(step):
         steps.append(step)
         progress.update(min(95, len(steps) * 16), step)
-        return not progress.iscanceled()
+        return not stopped()
 
     try:
         failed, report = selftest.run(on_step, api, signed_in(), auth().get("method", ""))
     finally:
         progress.close()
+    if monitor.abortRequested():            # Kodi is quitting: no report window
+        return
     ku.log("test connection, %d problem(s):\n%s" % (failed, report))
     xbmcgui.Dialog().textviewer(name, report, usemono=True)
 
@@ -566,7 +578,8 @@ def router(paramstring):
         elif action == "play":
             play(api, params.get("id", ""), params.get("name", ""), params.get("image", ""))
         elif action == "play_url":
-            play(api, "", params.get("name", ""), params.get("image", ""), url=params.get("url", ""))
+            play(api, "", params.get("name", ""), params.get("image", ""), 
+                 url=params.get("url") or ku.url_of(params.get("key")))
         elif action == "test_connection":
             test_connection(api)
     except (ApiError, Exception) as exc:  # noqa: BLE001  surface, don't crash Kodi

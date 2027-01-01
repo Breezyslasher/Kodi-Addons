@@ -42,6 +42,14 @@ class Skipped(Exception):
     """A step that could not run here (not a failure): its text is shown."""
 
 
+def _detail(exc):
+    """What the log may hold of an error: the test's own text, or the HTTP status.
+    A request's own text can hold signed addresses, tokens and logins."""
+    if isinstance(exc, Problem):
+        return str(exc)
+    return getattr(getattr(exc, "response", None), "status_code", None) or ""
+
+
 class Report(object):
 
     def __init__(self, on_step):
@@ -63,8 +71,8 @@ class Report(object):
             self.lines.append("--  %s: %s" % (name, exc))
             return None
         except Exception as exc:  # noqa: BLE001  a test reports, it does not crash
-            # The full error can hold addresses: it goes to the log only.
-            ku.log("test, %s: %s %s" % (name, type(exc).__name__, exc), xbmc.LOGWARNING)
+            # An error's own text can hold addresses and tokens: neither shown nor logged.
+            ku.log("test, %s: %s %s" % (name, type(exc).__name__, _detail(exc)), xbmc.LOGWARNING)
             self.failed += 1
             self.lines.append("[COLOR red]FAIL[/COLOR]  %s: %s" % (name, _reason(exc)))
             return None
@@ -280,7 +288,10 @@ def check_playback(stream, canceled=None):
         raise Skipped("skipped, Kodi is playing something")
     monitor = xbmc.Monitor()
     home = xbmcgui.Window(10000)
-    url = "plugin://%s/?%s" % (ku.ADDON_ID, urllib.parse.urlencode({"action": "play", "nid": stream["nid"]}))
+    # selftest=1 gives the test play an address of its own: Kodi keeps resume
+    # points per address, and this short play must not clear the title's own.
+    url = "plugin://%s/?%s" % (ku.ADDON_ID, urllib.parse.urlencode(
+        {"action": "play", "nid": stream["nid"], "selftest": "1"}))
     muted = xbmc.getCondVisibility("Player.Muted")
     # Set before the play: default.play then hands nothing to service.py, and
     # service.py shows no Skip buttons and plays no next episode (see

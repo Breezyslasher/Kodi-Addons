@@ -37,7 +37,8 @@ def handover():
     if not _on_clip(playing, int(pos)):
         if playing != _LAST_SEEN.get("file"):
             _LAST_SEEN["file"] = playing
-            kodiutils.log("Hand-over to item %s waiting: playing %s" % (pos, playing[:120]))
+            # Not what is playing: a path can hold a network share's login
+            kodiutils.log("Hand-over to item %s is waiting for the silent clip" % pos)
         return False
     # Marks the jump, so the addon resolves the song normally rather than
     # treating the music player (playing the clip) as forcing it again.

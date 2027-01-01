@@ -52,6 +52,7 @@ class TuneIn(object):
         self.locale = locale
         self.serial = serial          # this Kodi's device id for TuneIn
         self.token = token            # access token once signed in
+        self.timeout = 20
 
     # -- directory --------------------------------------------------------------
 
@@ -73,10 +74,10 @@ class TuneIn(object):
             raise ApiError("not a TuneIn address")
         try:
             if method == "POST":
-                r = self.s.post(url, params=params, headers=headers, timeout=20,
+                r = self.s.post(url, params=params, headers=headers, timeout=self.timeout,
                                 data=data or b"")
             else:
-                r = self.s.get(url, params=params, headers=headers, timeout=20)
+                r = self.s.get(url, params=params, headers=headers, timeout=self.timeout)
             j = r.json()
         except (requests.RequestException, ValueError) as exc:
             raise ApiError("TuneIn did not answer: %s" % type(exc).__name__)
@@ -270,7 +271,7 @@ class TuneIn(object):
         show or slogan (artist empty)."""
         try:
             j = self.s.get(NOW_PLAYING % urllib.parse.quote(guide_id), params={"formats": FORMATS},
-                           timeout=15).json()
+                           timeout=(3, 5)).json()     # Kodi's exit waits for the service
         except (requests.RequestException, ValueError):
             return {}
         head = j.get("Header") or {}

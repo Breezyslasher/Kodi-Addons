@@ -94,7 +94,8 @@ class Addon(object):
 
 Progress = type("P", (), {"create": lambda *a: None, "update": lambda *a: None, "close": lambda *a: None,
                           "iscanceled": lambda s: False})
-mod("xbmc", LOGINFO=1, LOGERROR=3, log=lambda m, l=1: LOG.append(m), getRegion=lambda k: "%H:%M:%S",
+mod("xbmc", Monitor=type("Monitor", (), {"abortRequested": lambda s: False, "waitForAbort": lambda s, t=0: False}), sleep=lambda ms: None,
+    LOGINFO=1, LOGERROR=3, log=lambda m, l=1: LOG.append(m), getRegion=lambda k: "%H:%M:%S",
     getInfoLabel=lambda k: "test", getIPAddress=lambda: "127.0.0.1", executebuiltin=BUILTINS.append)
 mod("xbmcaddon", Addon=Addon)
 mod("xbmcvfs", translatePath=lambda p: p)
@@ -538,6 +539,31 @@ run("action=live")
 check("sign-in has ended" in SHOWN[-1], "blacklisted refresh token: asks to sign in again")
 STATE["dead_token"] = None
 STATE["dead_refresh"] = False
+
+# A save that fails halfway leaves the old sign-in whole, and nothing behind.
+before, dump = open(kept).read(), json.dump
+
+
+def cut_off(data, handle):
+    handle.write("{")
+    raise OSError("disk full")
+
+
+default.ku.json.dump = cut_off
+check(not default.ku.write_json("signin.json", {"x": 1}) and open(kept).read() == before
+      and not [f for f in os.listdir(PROFILE) if f.startswith("signin.json.")], "a failed save keeps the sign-in")
+default.ku.json.dump = dump
+# Kodi closing and Spectrum silent: one attempt, not one per thing to save.
+closing, tried = service.Session(), []
+closing.aegis, closing.asset, closing.at, closing.length = "a", "asset-1", 900, 5400
+quiet = type("Quiet", (), {"save_position": lambda self, *a: tried.append("save") or (_ for _ in ()).throw(service.NoAnswer("x")),
+                           "release": lambda self, a: tried.append("release")})
+real_api, service.get_api = service.get_api, quiet
+SETTINGS["resume"] = "true"
+closing.finish(closing=True)
+service.get_api = real_api
+check(tried == ["save"] and not closing.aegis, "Kodi closing, no answer: not asked twice", str(tried))
+check(real_api().timeout == 5, "the service's requests are short")
 
 run("action=test_connection")
 check("No problem found" in SHOWN[-1] and "Channel 1" not in SHOWN[-1], "test connection", SHOWN[-1].replace("\n", " | ")[:200])

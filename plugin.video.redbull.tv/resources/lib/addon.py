@@ -377,17 +377,22 @@ def test_connection():
     with_playback = xbmcgui.Dialog().yesno(name, localize(30883))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
-    steps = []
+    steps, monitor = [], xbmc.Monitor()
+
+    def stopped():
+        return monitor.abortRequested() or progress.iscanceled()
 
     def on_step(step):
         steps.append(step)
         progress.update(min(95, len(steps) * 12), step)
-        return not progress.iscanceled()
+        return not stopped()
 
     try:
         failed, report = selftest.run(on_step, redbull, addon_profile(), with_playback=with_playback)
     finally:
         progress.close()
+    if monitor.abortRequested():            # Kodi is quitting: no report window
+        return
     xbmc.log('[{id}] test, {n} failed:\n{report}'.format(id=selftest.ADDON_ID, n=failed, report=report), xbmc.LOGINFO)
     xbmcgui.Dialog().textviewer(name, report, usemono=True)
 
@@ -483,8 +488,8 @@ def _track_progress(account, uid, start):
         try:
             if player.isPlayingVideo() and player.getTime() >= 0 and uid in player.getPlayingFile():
                 break
-        except RuntimeError:                     # stopped while it started
-            return
+        except RuntimeError:                     # between two videos, or stopped: look again
+            pass
         if monitor.waitForAbort(0.5):
             return
     else:
@@ -507,7 +512,9 @@ def _track_progress(account, uid, start):
             _save_progress(account, uid, position, duration)
         if monitor.waitForAbort(1):
             return                               # Kodi is quitting: don't hold it up on the network
-    if duration and not monitor.abortRequested():
+    # The wait also covers Kodi closing the player just before it signals the
+    # exit: no new connection then, Kodi would wait for it.
+    if duration and not monitor.waitForAbort(1):
         _save_progress(account, uid, position, duration)
 
 

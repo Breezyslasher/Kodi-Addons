@@ -22,6 +22,12 @@ class Canceled(Exception):
     pass
 
 
+def _detail(exc):
+    """What the log may hold of an error: the HTTP status.
+    A request's own text can hold signed addresses, tokens and logins."""
+    return getattr(getattr(exc, "response", None), "status_code", None) or ""
+
+
 class Report(object):
     def __init__(self, on_step):
         self.lines, self.failed, self.on_step = [], 0, on_step
@@ -40,7 +46,7 @@ class Report(object):
         except Canceled:
             raise
         except Exception as exc:  # noqa: BLE001  any failure goes in the report
-            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, exc), xbmc.LOGWARNING)
+            xbmc.log("[%s] test, %s: %s %s" % (ADDON_ID, name, type(exc).__name__, _detail(exc)), xbmc.LOGWARNING)
             self.failed += 1
             self.lines.append("[COLOR red]FAIL[/COLOR]  %s: %s" % (name, type(exc).__name__))
             return None

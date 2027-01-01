@@ -136,7 +136,7 @@ class SignInWindow(xbmcgui.WindowDialog):
                 except (requests.RequestException, TveError) as exc:
                     # A dropped connection: keep waiting -- the code is still
                     # good, and the person may be mid-sign-in on their phone.
-                    ku.log("sign-in poll failed, retrying: %r" % (exc,))
+                    ku.log("sign-in poll failed, retrying: %s" % type(exc).__name__)
                 if mon.waitForAbort(5):
                     break
         finally:
@@ -163,7 +163,7 @@ def login(api):
     mvpd, name = provs[pick]
     code = tve.regcode()
     url = tve.activation_url(code["code"], mvpd)
-    ku.log("TV provider sign-in for %s: open %s" % (name, url))
+    ku.log("TV provider sign-in for %s started" % name)   # not the link: it holds the code
     ok = SignInWindow.run(tve, code, url, name)
     if ok:
         tve.mark_signed_in(name)
@@ -346,7 +346,7 @@ def iptv(api, what, port):
     try:
         answers.answer(port, build, ku.log)
     except (ApiError, OSError, ValueError, TypeError) as exc:
-        ku.log_error("IPTV Manager: %r" % exc)
+        ku.log_error("IPTV Manager: %s" % ku.error_text(exc))
 
 
 def resolve(url, headers=None, title="", live=False):
@@ -376,17 +376,22 @@ def test_connection():
     with_playback = xbmcgui.Dialog().yesno(name, ku.localize(32005))
     progress = xbmcgui.DialogProgress()
     progress.create(name)
-    steps = []
+    steps, monitor = [], xbmc.Monitor()
+
+    def stopped():
+        return monitor.abortRequested() or progress.iscanceled()
 
     def on_step(step):
         steps.append(step)
         progress.update(min(95, len(steps) * 14), step)
-        return not progress.iscanceled()
+        return not stopped()
 
     try:
-        failed, report = selftest.run(on_step, with_playback, progress.iscanceled)
+        failed, report = selftest.run(on_step, with_playback, stopped)
     finally:
         progress.close()
+    if monitor.abortRequested():            # Kodi is quitting: no report window
+        return
     ku.log("test, %d failed:\n%s" % (failed, report))
     xbmcgui.Dialog().textviewer(name, report, usemono=True)
 
@@ -400,7 +405,7 @@ def router(paramstring):
         try:
             test_connection()
         except Exception as exc:  # noqa: BLE001
-            ku.log_error("test_connection failed: %r" % (exc,))
+            ku.log_error("test_connection failed: %s" % ku.error_text(exc))
         return
     api = get_api()
     try:
@@ -478,9 +483,9 @@ def router(paramstring):
         ku.notify(ku.localize(32131))
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
     except (ApiError, Exception) as exc:  # noqa: BLE001  surface, don't crash Kodi
-        ku.log_error("%s failed: %r" % (action, exc))
+        ku.log_error("%s failed: %s" % (action, ku.error_text(exc)))
         ku.notify(ku.localize(32111), icon=xbmcgui.NOTIFICATION_ERROR)
-        if action in ("play", "play_live"):
+        if action in ("play", "play_live", "play_simulcast"):
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
         elif action not in ("login", "logout"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)

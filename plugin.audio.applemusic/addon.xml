@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.audio.applemusic" name="Apple Music" version="2026.12.31.1" provider-name="Breezyslasher">
+<addon id="plugin.audio.applemusic" name="Apple Music" version="2027.1.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -25,6 +25,12 @@ EXPERIMENTAL TEST BUILD. Apple provides no public API for this; the addon uses t
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.1
+- Kodi's log no longer gets the path of another playing song, which can hold
+  a network share's password
+- Test connection: its log holds no addresses or tokens,
+  and it stops when Kodi quits
+
 2026.12.29.1
 - Test connection asks before it plays a title for the licence test
 
