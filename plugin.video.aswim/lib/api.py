@@ -24,6 +24,7 @@ docs/recon.md. In short:
 No Kodi imports, so tools/ can drive it from plain Python.
 """
 
+import base64
 import json
 import re
 import time
@@ -101,16 +102,130 @@ class AdultSwim(object):
                 out.append(v)
         return out
 
+    # -- search and schedule ------------------------------------------------
+
+    def _gql(self, query):
+        """One GraphQL query against the site's Apollo endpoint; {} on any
+        failure (search and schedule are extras, never worth an error)."""
+        try:
+            j = self.s.post(BASE + "/api/search", json={"query": query}, timeout=20).json()
+        except (requests.RequestException, ValueError):
+            return {}
+        return j.get("data") or {}
+
+    @staticmethod
+    def _video_id(node_id):
+        """The plain video id from a GraphQL node id (base64 of 'VIDEO:<id>')."""
+        if not node_id:
+            return ""
+        try:
+            dec = base64.b64decode(node_id + "===").decode("utf-8", "replace")
+        except Exception:
+            return ""
+        return dec.split(":", 1)[1] if dec.startswith("VIDEO:") else ""
+
+    def search(self, term):
+        """(shows, videos) matching a term, via the site's GraphQL. shows:
+        [{title, url}]; videos: playable [{id, title, show, seasonNumber,
+        episodeNumber, auth, poster}]."""
+        term = (term or "").strip()
+        if not term:
+            return [], []
+        esc = json.dumps(term)           # safely quote for the inline query
+        # Two queries, not one: a bad field in either must not sink the other.
+        shows = []
+        for e in ((self._gql('{shows(query:%s,first:20){edges{node{title url}}}' % esc + "}")
+                   .get("shows") or {}).get("edges") or []):
+            n = e.get("node") or {}
+            url = n.get("url") or ""
+            if n.get("title") and url:
+                if url.startswith("http"):
+                    url = urllib.parse.urlsplit(url).path
+                shows.append({"title": n["title"], "url": url if url.startswith("/") else "/" + url})
+        videos = []
+        d = self._gql('{videos(query:%s,first:30){edges{node{id title collectionTitle seasonNumber'
+                      ' episodeNumber description duration tvRating launchDate type auth poster thumbnail}}}}' % esc)
+        for e in (d.get("videos") or {}).get("edges") or []:
+            n = e.get("node") or {}
+            vid = self._video_id(n.get("id"))
+            if not vid or n.get("type") != "EPISODE":
+                continue
+            videos.append({"id": vid, "title": n.get("title") or "", "show": n.get("collectionTitle") or "",
+                           "seasonNumber": n.get("seasonNumber") or 0, "episodeNumber": n.get("episodeNumber") or 0,
+                           "description": n.get("description") or "", "duration": n.get("duration") or 0,
+                           "tvRating": n.get("tvRating") or "", "launchDate": n.get("launchDate") or "",
+                           "auth": n.get("auth"), "poster": n.get("poster") or n.get("thumbnail") or ""})
+        return shows, videos
+
+    def rundown(self, feed="as", window=12 * 3600, limit=40):
+        """The live linear schedule for an NGTV feed (default 'as', the East
+        simulcast): current and upcoming programmes within the window, soonest
+        first. [{start, stop (epoch), now, show, title, episode, season, desc,
+        rating, year, cast}]."""
+        if not feed:
+            return []
+        try:
+            j = self.s.get("https://time.ngtv.io/rundown",
+                           params={"feed": feed, "appId": self.app_id()}, timeout=20).json()
+        except (requests.RequestException, ValueError):
+            return []
+        now = j.get("timeUTC") or int(time.time())
+        out = []
+        for sh in j.get("shows") or []:
+            st = sh.get("show_timestamp") or sh.get("scheduled_timestamp") or 0
+            end = st + (sh.get("show_duration") or sh.get("scheduled_duration") or 0)
+            if not st or end <= now or st > now + window:
+                continue
+            out.append({"start": st, "stop": end, "now": st <= now < end,
+                        "show": sh.get("series_name") or sh.get("title") or "",
+                        "title": sh.get("title") or "", "episode": sh.get("episode_number") or "",
+                        "season": sh.get("season_number") or "",
+                        "desc": sh.get("summary_long") or sh.get("summary") or "",
+                        "rating": sh.get("tv_rating") or "", "year": sh.get("release_year") or 0,
+                        "cast": [p.get("name") for p in (sh.get("participants") or []) if p.get("name")]})
+        out.sort(key=lambda p: p["start"])
+        return out[:limit]
+
+    # NGTV rundown feed code per simulcast slug.
+    SIMULCAST_FEED = {"live-simulcast-east": "as", "live-simulcast-west": "as-west"}
+
+    def simulcasts(self):
+        """The live TV simulcast channels (a TV-provider sign-in is needed to
+        play them): [{slug, title, media_id, feed, poster, fanart}]."""
+        q = '{streams(types:SIMULCAST,first:10){edges{node{slug title stream poster listPoster}}}}'
+        out = []
+        for e in ((self._gql(q).get("streams") or {}).get("edges") or []):
+            n = e.get("node") or {}
+            slug, opaque = n.get("slug"), n.get("stream")
+            if not slug or not opaque:
+                continue
+            mid = self._simulcast_media_id(opaque)
+            if mid:
+                poster = n.get("poster") or n.get("listPoster") or ""
+                out.append({"slug": slug, "title": n.get("title") or slug,
+                            "media_id": mid, "feed": self.SIMULCAST_FEED.get(slug, ""),
+                            "poster": poster, "fanart": n.get("listPoster") or poster})
+        return out
+
+    def _simulcast_media_id(self, opaque_stream_id):
+        try:
+            r = self.s.get(BASE + "/api/shows/v1/videos/%s" % opaque_stream_id,
+                           params={"fields": "media_id"}, timeout=20)
+            return (((r.json() or {}).get("data") or {}).get("video") or {}).get("media_id") or ""
+        except (requests.RequestException, ValueError):
+            return ""
+
     # -- playback -----------------------------------------------------------
 
     def media_id(self, video_id):
-        """The NGTV media id (40 hex characters) for an Adult Swim video id.
+        """The NGTV media id for an Adult Swim video id: 40 hex characters for
+        on-demand, or the same with a ``live`` prefix for a live stream.
 
         The REST API names the field differently depending on what is asked
-        for, so ask a few ways and take the first 40-hex id under a media-id
+        for, so ask a few ways and take the first media id under a media-id
         key; then try the site's GraphQL endpoint.
         """
-        pat = re.compile(r'"media_?[iI][dD]"\s*:\s*"([0-9a-f]{40})"')
+        pat = re.compile(r'"media_?[iI][dD]"\s*:\s*"((?:live)?[0-9a-f]{40})"')
         gone = 0
         for fields in ("media_id", "mediaid", "mediaID", None):
             params = {"fields": fields} if fields else None
@@ -230,7 +345,16 @@ class AdultSwim(object):
         actually plays, warnermediacdn.com copies first. token_params: a
         callable giving token_spe's extra parameters for a locked episode
         (the TV-provider media token); called once, only if needed."""
-        mid = self.media_id(video_id)
+        return self.stream_from_media(self.media_id(video_id), token_params)
+
+    def stream_from_media(self, mid, token_params=None, check=True):
+        """stream(), but for a media id known up front -- the live simulcast,
+        whose id (e.g. ase-nda) is not looked up from a video id.
+
+        check=False skips the playability probe: a live simulcast is AES-128
+        HLS that ISA plays directly, and its Akamai hdntl tokens 403 a plain
+        requests fetch (the query gets re-encoded), so the probe would wrongly
+        reject a stream that in fact plays. Hand ISA the signed master."""
         j = self.media(mid)
         variants = ((j.get("media") or {}).get("desktop") or {})
         entries = [variants[k] for k in PREFERRED if k in variants] + \
@@ -250,7 +374,7 @@ class AdultSwim(object):
                     raise
                 extra = token_params()
                 url = self._signed(e, mid, extra)
-            if self._plays(url):
+            if not check or self._plays(url):
                 return url, j, self.play_headers(url)
             self.log("stream %s does not play; trying the next" % raw)
         raise ApiError("no playable stream for media %s" % mid)

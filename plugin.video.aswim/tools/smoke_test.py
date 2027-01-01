@@ -9,9 +9,12 @@ adultswim.com, so it runs on GitHub's runners (endpoint-checks.yml: on every
 change to the add-on and daily), not the dev container. Exits non-zero on any failure.
 """
 
+import json
 import os
+import socket
 import sys
 import tempfile
+import threading
 import types
 import urllib.parse
 
@@ -22,6 +25,31 @@ ADDON = os.path.dirname(HERE)
 PROFILE = tempfile.mkdtemp(prefix="aswim-profile-")
 SETTINGS = {"use_isa": "true", "debug_log": "true"}
 LOG, RESULT, failures = [], {}, []
+
+
+def _load_strings():
+    """The real msgids from strings.po, so localize() behaves like Kodi's
+    (format strings such as "Season %s" work)."""
+    path = os.path.join(ADDON, "resources", "language", "resource.language.en_gb", "strings.po")
+    out, sid = {}, None
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line.startswith('msgctxt "#'):
+                    try:
+                        sid = int(line.split("#", 1)[1].rstrip('"'))
+                    except ValueError:
+                        sid = None
+                elif line.startswith('msgid "') and sid is not None:
+                    out[sid] = line[len('msgid "'):-1]
+                    sid = None
+    except OSError:
+        pass
+    return out
+
+
+_STRINGS = _load_strings()
 
 
 def _mod(name):
@@ -35,6 +63,7 @@ xbmc.LOGINFO, xbmc.LOGERROR, xbmc.LOGDEBUG = 1, 3, 0
 xbmc.log = lambda msg, level=1: LOG.append(msg)
 xbmc.getLanguage = lambda *a: "en"
 xbmc.ISO_639_1 = 0
+xbmc.Actor = lambda *a, **k: None
 
 
 class Addon(object):
@@ -51,7 +80,7 @@ class Addon(object):
         SETTINGS[key] = value
 
     def getLocalizedString(self, sid):
-        return "#%d" % sid
+        return _STRINGS.get(sid, "#%d" % sid)
 
 
 _mod("xbmcaddon").Addon = Addon
@@ -133,6 +162,27 @@ def q(url):
     return urllib.parse.urlsplit(url).query
 
 
+def iptv(action):
+    """Stand in for IPTV Manager: listen, let the router connect back, read
+    the one JSON document it writes."""
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    srv.settimeout(10)
+    got = []
+
+    def accept():
+        c, _ = srv.accept()
+        got.append(b"".join(iter(lambda: c.recv(65536), b"")))
+        c.close()
+    t = threading.Thread(target=accept)
+    t.start()
+    run("action=%s&port=%d" % (action, srv.getsockname()[1]))
+    t.join(10)
+    srv.close()
+    return json.loads(got[0]) if got and got[0] else None
+
+
 def step(name, query, want_items=True):
     res = run(query)
     items = res.get("items") or []
@@ -181,6 +231,8 @@ for want in ("12 oz Mouse", "Smiling Friends", "Aqua Teen Hunger Force"):
         print("NOTE  show %s not listed" % want)
         continue
     eps = step("  " + want, q(hit[0][0]))
+    if eps and eps[0][2]:                       # season folders: open the first season
+        eps = step("    season", q(eps[0][0]))
     if eps:
         check_play("  play " + eps[0][1].label[:26], q(eps[0][0]))
         played = True
@@ -206,22 +258,27 @@ try:
     polled = tve.poll(code["code"])
     tve.delete_code(code["code"])
     from lib.api import VideoGone
-    refused, gone = False, 0
-    # A locked episode refused without a sign-in. Adult Swim sometimes still
-    # lists an episode whose video is gone (2026-12-29: 404): skip those.
+    refused, gone, tried = False, 0, 0
+    # A locked episode must be refused without a sign-in. Keep looking until
+    # one is refused: skip episodes whose video is gone (Adult Swim still
+    # lists some; 2026-12-29: 404), and skip any that simply play -- a free or
+    # live entry that slipped into a show's list is not the thing under test.
     for s0 in api.shows()[:20]:
-        locked = [v for v in api.episodes(s0["url"], free_only=False) if v.get("auth") is not False]
-        for v in locked[:3]:
+        if refused or tried >= 15:
+            break
+        for v in api.episodes(s0["url"], free_only=False):
+            if v.get("auth") is False or tried >= 15:
+                continue
+            tried += 1
             try:
                 api.stream(v["id"])
             except AuthRequired:
                 refused = True
+                break
             except VideoGone:
                 gone += 1
-                continue
-            break
-        if refused or (locked and not gone):
-            break
+            except ApiError:
+                continue          # e.g. a live stream that slipped into the list
     if gone:
         print("NOTE  %d listed episode(s) gone (404), skipped" % gone)
     ok = bool(provs and yt and code.get("code") and link.status_code in (301, 302) and not polled and refused)
@@ -234,8 +291,30 @@ except Exception as exc:  # noqa: BLE001
     failures.append("TV provider sign-in")
 
 live = step("Live streams", "action=live")
-if live:
-    check_play("  play live " + live[0][1].label[:21], q(live[0][0]))
+marathon = [x for x in live if "play_live" in x[0]]   # simulcasts need a sign-in; play a free marathon
+if marathon:
+    check_play("  play live " + marathon[0][1].label[:21], q(marathon[0][0]))
+
+step("Search 'rick'", "action=search&q=rick")
+step("On TV schedule", "action=schedule")
+
+streams = (iptv("iptv_channels") or {}).get("streams") or []
+ok = len(streams) >= 1 and streams[0].get("preset") == 1 and streams[0].get("stream", "").startswith("plugin://")
+print("%s  %-34s %d channels  e.g. %s" % ("OK  " if ok else "FAIL", "IPTV channels", len(streams),
+                                          ", ".join(c["name"] for c in streams[:3])))
+if not ok:
+    failures.append("IPTV channels")
+guide = (iptv("iptv_epg") or {}).get("epg") or {}
+# Marathon channels always get a guide (contiguous blocks); simulcast guides
+# come from the live broadcast rundown, so only require they are covered.
+marathon_ids = {c["id"] for c in streams if "simulcast" not in c["id"]}
+no_overlap = all(a["stop"] <= b["start"] for cid in marathon_ids
+                 for a, b in zip(guide.get(cid, []), guide.get(cid, [])[1:]))
+ok = bool(guide) and marathon_ids <= set(guide) and no_overlap
+print("%s  %-34s %d programmes across %d/%d channels" % ("OK  " if ok else "FAIL", "IPTV guide",
+                                                         sum(map(len, guide.values())), len(guide), len(streams)))
+if not ok:
+    failures.append("IPTV guide")
 
 print("\nlog tail:")
 for line in LOG[-8:]:

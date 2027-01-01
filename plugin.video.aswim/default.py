@@ -1,6 +1,7 @@
 """Adult Swim for Kodi: router and ListItem building."""
 
 import os
+import re
 import sys
 import time
 import urllib.parse
@@ -80,6 +81,8 @@ def root(api):
     tve = get_tve(api)
     folder(ku.localize(32100), url_for(action="shows"), "DefaultTVShows.png")
     folder(ku.localize(32101), url_for(action="live"), "DefaultTVShows.png")
+    folder(ku.localize(32133), url_for(action="schedule"), "DefaultAddonPVRClient.png")
+    folder(ku.localize(32132), url_for(action="search_prompt"), "DefaultAddonsSearch.png")
     if tve.signed_in():
         label = ku.localize(32121) % (tve.state.get("mvpd_name") or tve.state.get("mvpd") or "")
         li = xbmcgui.ListItem(label, offscreen=True)
@@ -188,15 +191,27 @@ def shows(api):
     end("tvshows")
 
 
-def show(api, url, title):
+def show(api, url, title, season=None):
     eps = api.episodes(url, free_only=not get_tve(api).signed_in())
     if not eps:
         ku.notify(ku.localize(32110))
+        end("episodes")
+        return
+    seasons = sorted({e.get("seasonNumber") or 0 for e in eps}, key=lambda s: (s == 0, s))
+    numbered = [s for s in seasons if s]
+    if season is None and len(numbered) > 1:                 # split into season folders
+        for s in seasons:
+            name = ku.localize(32136) % s if s else ku.localize(32137)
+            folder(name, url_for(action="show", url=url, title=title, season=s), "DefaultTVShows.png")
+        end("seasons")
+        return
+    if season is not None:
+        eps = [e for e in eps if (e.get("seasonNumber") or 0) == int(season)]
     for v in eps:
-        season, episode = v.get("seasonNumber") or 0, v.get("episodeNumber") or 0
+        season_no, episode = v.get("seasonNumber") or 0, v.get("episodeNumber") or 0
         label = v.get("title") or ""
-        if season and episode:
-            label = "S%02dE%02d - %s" % (season, episode, label)
+        if season_no and episode:
+            label = "S%02dE%02d - %s" % (season_no, episode, label)
         li = xbmcgui.ListItem(label, offscreen=True)
         poster = v.get("poster") or ""
         li.setArt({"thumb": poster, "icon": poster, "fanart": poster})
@@ -205,8 +220,8 @@ def show(api, url, title):
         tag.setTitle(v.get("title") or "")
         tag.setTvShowTitle(title or "")
         tag.setPlot(v.get("description") or "")
-        if season:
-            tag.setSeason(int(season))
+        if season_no:
+            tag.setSeason(int(season_no))
         if episode:
             tag.setEpisode(int(episode))
         if v.get("duration"):
@@ -221,6 +236,19 @@ def show(api, url, title):
 
 
 def live(api):
+    signed = get_tve(api).signed_in()
+    for s in api.simulcasts():
+        li = xbmcgui.ListItem(s["title"], offscreen=True)
+        poster = s.get("poster") or ""
+        li.setArt({"thumb": poster, "icon": poster, "poster": poster, "fanart": s.get("fanart") or poster})
+        tag = li.getVideoInfoTag()
+        tag.setMediaType("video")
+        tag.setTitle(s["title"])
+        if not signed:
+            tag.setPlot(ku.localize(32141))
+        li.setProperty("IsPlayable", "true")
+        li.setProperty("IsLive", "true")
+        xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play_simulcast", id=s["media_id"]), li, False)
     for s in api.live_streams():
         li = xbmcgui.ListItem(s["title"], offscreen=True)
         poster = s.get("poster") or ""
@@ -233,6 +261,92 @@ def live(api):
         li.setProperty("IsLive", "true")  # no resume point, no watched mark
         xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play_live", id=s["stream"]), li, False)
     end("videos", cache=False)
+
+
+def search_prompt(api):
+    kb = xbmc.Keyboard("", ku.localize(32134))
+    kb.doModal()
+    term = kb.getText().strip() if kb.isConfirmed() else ""
+    if term:
+        search(api, term)                       # show the results in this listing
+    else:
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+
+
+def search(api, term):
+    shows_found, videos = api.search(term)
+    if not shows_found and not videos:
+        ku.notify(ku.localize(32135))
+    for s in shows_found:
+        folder(s["title"], url_for(action="show", url=s["url"], title=s["title"]), "DefaultTVShows.png")
+    for v in videos:
+        label = "%s - %s" % (v["show"], v["title"]) if v["show"] else v["title"]
+        if v["seasonNumber"] and v["episodeNumber"]:
+            label = "%s (S%02dE%02d)" % (label, v["seasonNumber"], v["episodeNumber"])
+        li = xbmcgui.ListItem(label, offscreen=True)
+        li.setArt({"thumb": v["poster"], "icon": v["poster"], "fanart": v["poster"]})
+        tag = li.getVideoInfoTag()
+        tag.setMediaType("episode")
+        tag.setTitle(v["title"])
+        tag.setTvShowTitle(v["show"])
+        tag.setPlot(v.get("description") or "")
+        if v["seasonNumber"]:
+            tag.setSeason(int(v["seasonNumber"]))
+        if v["episodeNumber"]:
+            tag.setEpisode(int(v["episodeNumber"]))
+        if v.get("duration"):
+            tag.setDuration(int(float(v["duration"])))
+        if v.get("tvRating"):
+            tag.setMpaa(v["tvRating"])
+        if v.get("launchDate"):
+            tag.setFirstAired(v["launchDate"][:10])
+        li.setProperty("IsPlayable", "true")
+        xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play", id=v["id"]), li, False)
+    end("episodes")
+
+
+def schedule(api):
+    """What's on the Adult Swim live channel now and next (info only)."""
+    rows = api.rundown()
+    if not rows:
+        ku.notify(ku.localize(32135))
+    for p in rows:
+        clock = time.strftime("%a %H:%M", time.localtime(p["start"]))
+        mark = "[B]\u25b6 [/B]" if p["now"] else ""
+        ep = " - %s" % p["title"] if p["title"] and p["title"] != p["show"] else ""
+        label = "%s%s  %s%s" % (mark, clock, p["show"], ep)
+        li = xbmcgui.ListItem(label, offscreen=True)
+        tag = li.getVideoInfoTag()
+        tag.setMediaType("episode")
+        tag.setTitle(p["title"] or p["show"])
+        tag.setTvShowTitle(p["show"])
+        tag.setPlot(p["desc"])
+        if p["episode"]:
+            m = re.search(r"S(\d+):E(\d+)", p["episode"])
+            if m:
+                tag.setSeason(int(m.group(1)))
+                tag.setEpisode(int(m.group(2)))
+        if p["rating"]:
+            tag.setMpaa(p["rating"])
+        if p["year"]:
+            tag.setYear(int(p["year"]))
+        if p["cast"]:
+            tag.setCast([xbmc.Actor(n) for n in p["cast"][:8]])
+        xbmcplugin.addDirectoryItem(HANDLE, "", li, False)
+    end("episodes", cache=False)
+
+
+def iptv(api, what, port):
+    """IPTV Manager asks for the channels or the guide. It runs on their
+    schedule: no dialogs, and no answer when there is a problem."""
+    if not port:
+        return
+    from lib import iptv as answers
+    build = (lambda: answers.channels(api)) if what == "iptv_channels" else (lambda: answers.epg(api))
+    try:
+        answers.answer(port, build, ku.log)
+    except (ApiError, OSError, ValueError, TypeError) as exc:
+        ku.log_error("IPTV Manager: %r" % exc)
 
 
 def resolve(url, headers=None, title="", live=False):
@@ -295,9 +409,17 @@ def router(paramstring):
         elif action == "shows":
             shows(api)
         elif action == "show":
-            show(api, params["url"], params.get("title", ""))
+            show(api, params["url"], params.get("title", ""), params.get("season"))
         elif action == "live":
             live(api)
+        elif action == "schedule":
+            schedule(api)
+        elif action == "search_prompt":
+            search_prompt(api)
+        elif action == "search":
+            search(api, params.get("q", ""))
+        elif action in ("iptv_channels", "iptv_epg"):
+            iptv(api, action, params.get("port"))
         elif action == "play":
             tve = get_tve(api)
             test = selftest_playing()
@@ -331,6 +453,26 @@ def router(paramstring):
             logout(api)
         elif action == "play_live":
             resolve(api.live_url(params["id"]), live=True)
+        elif action == "play_simulcast":
+            tve = get_tve(api)
+            blank = xbmcgui.ListItem(offscreen=True)
+            if not tve.signed_in():
+                ku.ok_dialog(ku.localize(32141))
+                xbmcplugin.setResolvedUrl(HANDLE, False, blank)
+                return
+            try:
+                url, _media, headers = api.stream_from_media(params["id"], tve.token_params, check=False)
+            except NotAuthorized:
+                ku.ok_dialog(ku.localize(32130) % (tve.state.get("mvpd_name") or ""))
+                xbmcplugin.setResolvedUrl(HANDLE, False, blank)
+                return
+            except (AuthRequired, NotSignedIn):
+                tve.logout()
+                refresh_after_save()
+                ku.ok_dialog(ku.localize(32127))
+                xbmcplugin.setResolvedUrl(HANDLE, False, blank)
+                return
+            resolve(url, headers, live=True)
     except VideoGone as exc:
         ku.log("%s: %s" % (action, exc))
         ku.notify(ku.localize(32131))
