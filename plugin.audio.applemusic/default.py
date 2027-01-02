@@ -598,10 +598,10 @@ def artist(api, artist_id, section=None):
 CONCERTS_FILE = "concerts.json"
 
 
-def info_item(label, plot="", thumb=""):
+def info_item(label, plot="", icon="", fanart=""):
     li = xbmcgui.ListItem(label)
-    if thumb:
-        li.setArt({"thumb": thumb, "icon": thumb, "fanart": thumb})
+    if icon or fanart:
+        li.setArt({k: v for k, v in (("thumb", icon), ("icon", icon), ("fanart", fanart)) if v})
     if plot:
         li.getMusicInfoTag().setComment(plot)
     li.setProperty("IsPlayable", "false")
@@ -734,13 +734,15 @@ def concert_page(api, concert_id):
     venue, _, address = concert_venue(res)
     artists = concert_artists(res)
     thumb = art((artists[0].get("attributes") or {}) if artists else {})
-    info_item(concert_when(a), a.get("name") or "", thumb)
+    # Kodi's own icons for the date, venue and tickets (Estuary has them; a
+    # skin without them shows its default); the artist's picture behind.
+    info_item(concert_when(a), a.get("name") or "", "DefaultYear.png", thumb)
     if venue:
-        info_item("Venue: %s" % venue, address, thumb)
+        info_item("Venue: %s" % venue, address, "DefaultCountry.png", thumb)
     add_any(artists)
     sellers = [t.get("vendor") for t in (a.get("tickets") or []) if t.get("vendor")]
     if sellers:
-        info_item("Tickets: %s" % ", ".join(sellers), a.get("url") or "", thumb)
+        info_item("Tickets: %s" % ", ".join(sellers), a.get("url") or "", "DefaultTags.png", thumb)
     end()
 
 
