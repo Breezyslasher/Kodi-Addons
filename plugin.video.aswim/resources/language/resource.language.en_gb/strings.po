@@ -136,3 +136,15 @@ msgstr ""
 msgctxt "#32141"
 msgid "Sign in with your TV provider to watch the live channel"
 msgstr ""
+
+msgctxt "#32142"
+msgid "Recently added"
+msgstr ""
+
+msgctxt "#32143"
+msgid "Leaving soon"
+msgstr ""
+
+msgctxt "#32144"
+msgid "Clips"
+msgstr ""

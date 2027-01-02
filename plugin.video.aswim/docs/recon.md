@@ -89,3 +89,29 @@ API; the add-on does the device ("second screen") flow a TV app does.
   encoded form answers 2505 "Invalid token format"). Without it, a locked
   episode answers 2509 "Missing Authentication token".
 - **Sign out:** `DELETE /api/v1/logout?requestor=&deviceId=`.
+
+## The whole catalogue (2027-01-02)
+
+`POST /api/search` takes any query of the site's GraphQL schema, which
+describes itself (`__schema`). Checked against the Android app 3.1.20:
+
+- `videos(first:1000, after:)` lists all 7,844 videos in some 4 s. `after` is base64 of
+  `arrayconnection:<index>`. It cannot sort by `launchDate` or `title`.
+- `mediaID` is 40 hex characters, or `me` and 40 hex for all 4,244 clips and 344
+  episodes. Of 18 + 18 of those tried, every one plays like any other through NGTV.
+- The 787 `EPISODE_CLIP` videos (old episodes cut in parts) have no `mediaID`; 4 of 18
+  still had a stream. They are left out.
+- `expirationDate` is set on nearly every episode. 33 shows have videos but no place in
+  `/videos`; `videoCollections` has the shows' descriptions.
+- Captions: `api/shows/v1/videos/<id>?fields=stream` lists a WebVTT file for an older
+  copy of the same cut (the lengths match); about half of them still exist.
+- The same call's `application/x-mpegURL` file is the add-on's backup when NGTV fails
+  (free videos only). Tried: 15 of 18 clips, 16 of 18 `me` episodes and 9 of 18 others
+  play from it. It needs no token.
+- `lightning.warnermediacdn.com/cdp/psm/brands/` is not a video service: the app's
+  `assets/psm.json` switches telemetry, promos, surveys, QR codes, privacy events and id
+  matching; every address tried is 403, and the website's player (asvp.js) uses NGTV.
+- `streams` has three channels more than `/streams` (Holiday Marathon, Festival,
+  [as] Stream); their videos are 404.
+- Gone (404): `/api/schedule/marathons`, and the app's `/api/apps/v1/` navigation,
+  featured videos and live shows lists. There is no rating mutation.

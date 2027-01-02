@@ -21,6 +21,8 @@ updates over the old one. See [docs/recon.md](docs/recon.md).
 ## Features
 
 - **Shows:** every show on adultswim.com, with its free episodes in season order
+- **Recently added** and **Leaving soon** (with the day an episode goes)
+- **Clips:** over 4,000 free ones by show
 - **Live streams:** the 13 24/7 marathon channels (Rick and Morty, Aqua Teen
   Hunger Force, The Venture Bros., Metalocalypse, Robot Chicken, Samurai Jack
   and more)
@@ -36,7 +38,9 @@ updates over the old one. See [docs/recon.md](docs/recon.md).
 
 - **Without a sign-in, free episodes only**; some shows have none. Locked
   episodes need a TV provider account that includes Adult Swim.
-- **Captions** are only in-band (CEA-608), and may not show in Kodi.
+- **Captions** come from the site's caption files where it still has them. For
+  the other videos, and those in several sections, they are only in-band
+  (CEA-608) and may not show in Kodi.
 - **US-only** site; ads are not played.
 
 ## How it is tested
