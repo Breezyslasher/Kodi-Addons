@@ -321,3 +321,31 @@ msgstr ""
 msgctxt "#30105"
 msgid "Also play a live channel for a few seconds, muted, to test the licence and the heartbeat? It takes one of your account's streams while it plays."
 msgstr ""
+
+msgctxt "#30106"
+msgid "Login"
+msgstr ""
+
+msgctxt "#30107"
+msgid "With a code from Google, entered at google.com/device on a phone or computer. No password is kept in Kodi."
+msgstr ""
+
+msgctxt "#30108"
+msgid "Logout"
+msgstr ""
+
+msgctxt "#30109"
+msgid "On a phone or computer, go to [B]{url}[/B][CR]and enter the code  [B]{code}[/B]"
+msgstr ""
+
+msgctxt "#30110"
+msgid "That code has run out. Get a new one?"
+msgstr ""
+
+msgctxt "#30111"
+msgid "YouTube TV login"
+msgstr ""
+
+msgctxt "#30112"
+msgid "Forgets this device's sign-in. Nothing on your account changes."
+msgstr ""

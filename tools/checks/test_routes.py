@@ -51,7 +51,9 @@ emitted |= set(re.findall(r'_list_sections\([^,]+,\s*"([a-z_]+)"', source))
 emitted |= set(re.findall(r'\?action=([a-z_]+)', source + elsewhere))
 
 # IPTV Manager calls these; nothing in the addon draws a url for them.
-CALLED_FROM_OUTSIDE = {"iptv_channels", "iptv_epg"}
+CALLED_FROM_OUTSIDE = {"iptv_channels", "iptv_epg",
+                       # What Login was called: old favourites still say it.
+                       "signin"}
 # main() dispatches on action, one branch per name, plus one that takes two.
 handled = set(re.findall(r'action == "([a-z_]+)"', source))
 for pair in re.findall(r'action in \(([^)]*)\)', source):
