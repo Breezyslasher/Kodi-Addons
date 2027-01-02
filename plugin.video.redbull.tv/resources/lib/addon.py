@@ -465,9 +465,11 @@ def test_connection():
         progress.update(min(95, len(steps) * 12), step)
         return not stopped()
 
+    redbull.canceled = stopped
     try:
         failed, report = selftest.run(on_step, redbull, addon_profile(), with_playback=with_playback)
     finally:
+        redbull.canceled = None
         progress.close()
     if monitor.abortRequested():            # Kodi is quitting: no report window
         return
@@ -600,10 +602,11 @@ def _save_progress(account, uid, position, duration):
     if selftest_playing():                       # Test connection's play is not saved
         return
     from account import Account
-    if not Account(addon_profile()).signed_in():  # signed out while it played
+    now = Account(addon_profile())
+    if not now.signed_in() or now.user_id() != account.user_id():   # logged out, or as someone else, while it played
         return
     try:
-        account.save_progress(uid, position, duration)
+        now.save_progress(uid, position, duration)
     except Exception as exc:  # pylint: disable=broad-except
         _LOGGER.info('save progress: %s', exc)
 

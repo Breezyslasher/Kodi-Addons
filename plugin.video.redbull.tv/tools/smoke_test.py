@@ -499,6 +499,125 @@ for what, card, want in (
     report((want in li.label if want else li.label == "T") and plays == (what not in ("upcoming", "upcoming video", "never dated")),
            "card: " + what, "%r plays: %s" % (li.label, plays))
 
+# Answers that go wrong, from a server here: cut off, not JSON, not a list of
+# things, half an emoji. Each must end as the IOError the callers handle, and
+# a search's words must not reach the log.
+import http.server  # noqa: E402
+import threading  # noqa: E402
+
+
+class Broken(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        kind = self.path.split("?")[0].strip("/")
+        if kind == "nothttp":
+            self.wfile.write(b"garbage\r\n\r\n")
+            return
+        body = {"cut": b'{"collections": [', "text": b"<html>", "list": b"[1]", "bytes": b'{"a": "\xff"}',
+                "emoji": b'{"title": "Ride \\ud83d on, \\ud83d\\ude00"}'}[kind]
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body) + (500 if kind == "cut" else 0)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Broken)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+here = "http://127.0.0.1:%d/" % server.server_port
+# This machine's proxy must not be asked for it
+kept_env = os.environ.get("no_proxy")
+os.environ["no_proxy"] = "127.0.0.1"
+import urllib.request  # noqa: E402
+kept_opener, urllib.request._opener = urllib.request._opener, None
+logged, real_log = [], addon.xbmc.log
+addon.xbmc.log = lambda msg, *a, **k: logged.append(str(msg))
+for kind in ("cut", "nothttp", "text", "list", "bytes"):
+    try:
+        outcome = "returned %r" % addon.redbull.get_json(here + kind + "?q=secretword")
+    except IOError as exc:
+        outcome = "IOError: %s" % exc
+    except Exception as exc:  # noqa: BLE001
+        outcome = "%s, which nothing handles" % type(exc).__name__
+    report(outcome.startswith("IOError") and "secretword" not in outcome, "broken answer: " + kind, outcome.replace(here, "/"))
+title = addon.redbull.get_json(here + "emoji")["title"]
+try:
+    title.encode("utf-8")
+    whole = "\U0001f600" in title
+except UnicodeEncodeError:
+    whole = False
+report(whole, "half an emoji in a title", ascii(title))
+# The same through the add-on's own pages: a message, not a Python error
+real_hosts = {name: getattr(addon.redbull, name) for name in ("REDBULL_API", "REDBULL_CATALOGUE", "REDBULL_DYNAMIC", "REDBULL_SEARCH")}
+kept = addon.redbull._token
+for name in real_hosts:
+    setattr(addon.redbull, name, here + "cut?" + {"REDBULL_API": "", "REDBULL_SEARCH": "{query}"}.get(name, "{uid}"))
+for what, path in (("Discover", "/page/PN-discover"), ("a list", "/collection/x"), ("search", "/search/secretword"), ("an event", "/page/rrn:content:event-profiles:x"),
+                   ("playing", "/play/rrn:content:videos:x")):
+    addon.redbull._token = None
+    res = run(path)
+    report("error" not in res, "cut off: " + what, res.get("error") or "says %s" % (res.get("dialog") or res.get("ok") or "",))
+addon.redbull._token = kept
+addon.redbull._no_session_at = 0
+for name, value in real_hosts.items():
+    setattr(addon.redbull, name, value)
+addon.xbmc.log = real_log
+ours = [line for line in logged if "[routing] " not in line]      # the routing module's own debug lines hold every address
+report(ours and not any("secretword" in line for line in ours), "search words stay out of the log",
+       "%d lines %s" % (len(ours), [line[:90] for line in ours if "secretword" in line]))
+server.shutdown()
+urllib.request._opener = kept_opener
+if kept_env is None:
+    del os.environ["no_proxy"]
+else:
+    os.environ["no_proxy"] = kept_env
+# Cancel in Test connection gives up before the next request
+addon.redbull.canceled = lambda: True
+try:
+    addon.redbull.get_json("https://tv-api.redbull.com/")
+    stopped = False
+except IOError:
+    stopped = True
+addon.redbull.canceled = None
+report(stopped, "Cancel stops the next request", "")
+# Progress goes to the account that started the video, or nowhere
+
+
+def login_file(sub):
+    import base64 as b64
+    part = b64.urlsafe_b64encode(_json.dumps({"sub": sub}).encode()).decode().rstrip("=")
+    with open(acc_file, "w") as out:
+        _json.dump({"id_token": "x.%s.y" % part}, out)
+
+
+import account as _acc  # noqa: E402
+saved, real_save = [], _acc.Account.save_progress
+_acc.Account.save_progress = lambda self, uid, position, duration: saved.append(self.user_id())
+login_file("first")
+watching = _acc.Account(PROFILE)
+addon._save_progress(watching, "x", 1, 2)
+login_file("second")
+addon._save_progress(watching, "x", 1, 2)
+os.remove(acc_file)
+addon._save_progress(watching, "x", 1, 2)
+_acc.Account.save_progress = real_save
+report(saved == ["first"], "progress after another login", "saved for %s" % saved)
+
+# Test connection: its steps pass, Cancel ends it, and mute is set, not switched.
+import selftest  # noqa: E402
+failed_steps, text = selftest.run(lambda name: True, addon.redbull, PROFILE)
+report(failed_steps == 0, "Test connection", "%d lines" % len(text.splitlines()))
+addon.redbull.canceled = lambda: True
+failed_steps, text = selftest.run(lambda name: True, addon.redbull, PROFILE)
+addon.redbull.canceled = None
+report(failed_steps == 0 and "Canceled" in text, "Test connection, canceled", "")
+sent = []
+xbmc.executeJSONRPC = lambda text: sent.append(_json.loads(text)) or "{}"
+selftest._mute(True)
+selftest._mute(False)
+report([(m["method"], m["params"]["mute"]) for m in sent] == [("Application.SetMute", True), ("Application.SetMute", False)], "Test connection's mute", "")
+
 # Each current address by itself: above, the fallback would hide one that stopped.
 def address(name, look):
     try:

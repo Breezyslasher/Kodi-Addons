@@ -52,8 +52,8 @@ def _detail(exc):
 
 class Report(object):
 
-    def __init__(self, on_step):
-        self.lines, self.failed, self.on_step = [], 0, on_step
+    def __init__(self, on_step, stopped):
+        self.lines, self.failed, self.on_step, self.stopped = [], 0, on_step, stopped
 
     def note(self, text):
         self.lines.append(text)
@@ -71,6 +71,8 @@ class Report(object):
             self.lines.append('--  {name}: {exc}'.format(name=name, exc=exc))
             return None
         except Exception as exc:  # pylint: disable=broad-except
+            if self.stopped():                   # a request given up because of Cancel
+                raise Canceled  # pylint: disable=raise-missing-from
             # An error's own text can hold addresses and tokens: neither shown nor logged
             xbmc.log('[{id}] test, {name}: {type} {exc}'.format(id=ADDON_ID, name=name, type=type(exc).__name__,
                                                               exc=_detail(exc)), xbmc.LOGWARNING)
@@ -96,7 +98,7 @@ def run(on_step, redbull, profile, with_playback=False):
     """redbull: the add-on's RedBullTV; profile: its profile folder (the saved sign-in).
     with_playback: also play the video for a few seconds.
     Returns (number of failures, text). on_step(name) shows the progress, it returns False to stop."""
-    report = Report(on_step)
+    report = Report(on_step, redbull.canceled or (lambda: False))
     report.note('Red Bull TV {version}'.format(version=version_of(ADDON_ID)))
     report.note('Kodi {kodi}, {system} {machine}'.format(kodi=xbmc.getInfoLabel('System.BuildVersion'),
                                                        system=platform.system(), machine=platform.machine()))
@@ -200,7 +202,7 @@ def check_stream(redbull, uid):
     from urllib.error import HTTPError
     from urllib.request import Request, urlopen
     try:
-        response = urlopen(Request(redbull.get_play_url(uid)), timeout=20)
+        response = urlopen(Request(redbull.get_play_url(uid)), timeout=redbull.TIMEOUT)
     except HTTPError as exc:
         raise Problem('HTTP {code}'.format(code=exc.code))
     head = response.read(200).decode('utf-8', 'replace').lstrip()
@@ -255,6 +257,12 @@ def _moved_on(player):
     return done
 
 
+def _mute(on):
+    """Sets it, where the built-in 'Mute' switches it over: someone pressing
+    mute during the test would be left without sound."""
+    xbmc.executeJSONRPC('{"jsonrpc": "2.0", "id": 1, "method": "Application.SetMute", "params": {"mute": %s}}' % ('true' if on else 'false'))
+
+
 def check_playback(uid, on_step=None):
     """Plays the video muted for a few seconds through the add-on's own play
     route (addon.play_uid), then stops it. The play is marked as a test, so the
@@ -267,7 +275,7 @@ def check_playback(uid, on_step=None):
     home = xbmcgui.Window(10000)
     muted = xbmc.getCondVisibility('Player.Muted')
     if not muted:
-        xbmc.executebuiltin('Mute')
+        _mute(True)
     home.setProperty(SELFTEST_PLAY, '1')
     try:
         url = PLAY_URL.format(uid=uid)
@@ -287,5 +295,5 @@ def check_playback(uid, on_step=None):
         _wait(monitor, 5, lambda: not player.isPlaying())
         home.clearProperty(SELFTEST_PLAY)
         if not muted:
-            xbmc.executebuiltin('Mute')
+            _mute(False)
     return True, 'played {s} s (HLS, InputStream Adaptive)'.format(s=PLAY_SECONDS)
