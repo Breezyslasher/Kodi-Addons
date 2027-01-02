@@ -2,6 +2,8 @@
 
 import json
 import os
+import tempfile
+import time
 
 import xbmc
 import xbmcaddon
@@ -144,14 +146,32 @@ def read_json(filename, default=None):
 
 
 def write_json(filename, data):
+    """Written to a file of its own, then swapped in: another call of the
+    add-on reads the old contents or the new ones, never half a file."""
     path = os.path.join(profile_dir(), _safe_name(filename))
+    temporary = None
     try:
-        with open(path, "w", encoding="utf-8") as handle:
-            json.dump(data, handle)
-        return True
+        handle, temporary = tempfile.mkstemp(prefix=".%s-" % _safe_name(filename), dir=os.path.dirname(path))
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            json.dump(data, out)
+            out.flush()
+            os.fsync(out.fileno())
+        for attempt in range(10):
+            try:
+                os.replace(temporary, path)
+                return True
+            except PermissionError:            # Windows, while another call reads it
+                if attempt == 9:
+                    raise
+                time.sleep(0.05)
     except Exception as exc:
-        log_error("Failed writing %s: %s" % (filename, exc))
-        return False
+        log_error("Failed writing %s: %s" % (filename, type(exc).__name__))
+        if temporary and os.path.exists(temporary):
+            try:
+                os.remove(temporary)
+            except OSError:
+                pass
+    return False
 
 
 def delete_file(filename):

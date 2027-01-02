@@ -419,6 +419,48 @@ default.ku.write_json(default.STATE_FILE, {"token": "old", "refresh": "old", "by
 since = len(LOG)
 check_guest_page("a code login that ended goes on as a guest")
 check("  and says so", logged(text_of(32112), since) > 0)
+# The saved login, with other calls of the add-on reading and saving meanwhile
+import threading  # noqa: E402
+before = saved()
+by_code = {"token": "code", "refresh": "r", "by_code": True, "account": "", "pad": "x" * 200000}
+default.ku.write_json(default.STATE_FILE, by_code)
+torn, writing = [], [True]
+
+
+def _reader():
+    while writing:
+        if default.ku.read_json(default.STATE_FILE, {}).get("token") != "code":
+            torn.append(1)
+
+
+reader = threading.Thread(target=_reader)
+reader.start()
+for _ in range(300):
+    default.ku.write_json(default.STATE_FILE, by_code)
+writing.clear()
+reader.join()
+check("the saved login is never read half-written", not torn)
+default.ku.write_json(default.STATE_FILE, {"token": "guest", "guest": True})
+slow, login_call = default.get_api(), default.get_api()
+login_call.logout()
+login_call.state.update(token="code", by_code=True, account="")
+default.save_state(login_call, new_login=True)
+slow.state.update(token="renewed", api_key="k")
+default.save_state(slow)
+default.save_state(slow)
+check("  a slower call does not save over a new login",
+      saved() == {"token": "code", "by_code": True, "account": "", "api_key": "k"})
+slow = default.get_api()
+slow.state["token"] = "renewed"
+default.save_state(slow)
+check("  a renewed token is saved", saved()["token"] == "renewed" and saved()["by_code"])
+out = default.get_api()
+out.logout()
+default.save_state(out, new_login=True)
+default.save_state(slow)
+check("  nor undo a logout", "token" not in saved() and "by_code" not in saved())
+check("  no temporary file is left", not [f for f in os.listdir(PROFILE) if f.startswith(".")])
+default.ku.write_json(default.STATE_FILE, before)
 SETTINGS.update(email="x@example.com", password="wrong")
 with mock.patch.object(default.ShoutTV, "login", side_effect=default.BadLogin("refused")):
     since = len(LOG)

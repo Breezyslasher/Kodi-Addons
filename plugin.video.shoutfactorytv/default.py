@@ -1,5 +1,6 @@
 """Shout! TV for Kodi: router and ListItem building."""
 
+import copy
 import os
 import sys
 import time
@@ -13,7 +14,7 @@ import xbmcplugin
 from lib import iptv
 from lib import kodiutils as ku
 from lib import qr
-from lib.api import CODE_PAGE, ApiError, BadLogin, LoginRequired, NotEntitled, ShoutTV
+from lib.api import CODE_PAGE, LOGIN_KEYS, ApiError, BadLogin, LoginRequired, NotEntitled, ShoutTV
 
 SYNC_EVERY = 30                                # seconds between position reports
 HANDLE = int(sys.argv[1]) if len(sys.argv) > 1 else -1
@@ -28,12 +29,30 @@ def url_for(**kw):
 
 def get_api():
     log = ku.log if ku.get_setting_bool("debug_log") else (lambda m: None)
-    return ShoutTV(ku.get_setting("email"), ku.get_setting("password"),
-                   state=ku.read_json(STATE_FILE, {}) or {}, log=log)
+    api = ShoutTV(ku.get_setting("email"), ku.get_setting("password"),
+                  state=ku.read_json(STATE_FILE, {}) or {}, log=log)
+    api.loaded = copy.deepcopy(api.state)
+    return api
 
 
-def save_state(api):
-    ku.write_json(STATE_FILE, api.state)
+def save_state(api, new_login=False):
+    """Save what this call changed. Other calls may have saved since it began
+    (a play or the TV guide can take long): what it did not change stays as
+    they left it, and so does a login or logout made meanwhile, unless this
+    call is the one that logs in or out (new_login)."""
+    stored, loaded = ku.read_json(STATE_FILE) or {}, getattr(api, "loaded", {})
+    theirs = bool(stored) and not new_login and stored.get("token") != loaded.get("token")
+    for key in set(loaded) | set(api.state) | set(LOGIN_KEYS):
+        if key in LOGIN_KEYS and theirs:
+            continue
+        if api.state.get(key) != loaded.get(key) or key not in stored or (new_login and key in LOGIN_KEYS):
+            if key in api.state:
+                stored[key] = api.state[key]
+            else:
+                stored.pop(key, None)
+    ku.write_json(STATE_FILE, stored)
+    if not theirs:
+        api.loaded = copy.deepcopy(api.state)
 
 
 def end(content="videos", cache=True):
@@ -671,7 +690,7 @@ def password_login(api):
     api.logout()
     api.email, api.password = email, password
     api.state.update(fresh.state)
-    save_state(api)
+    save_state(api, new_login=True)
     keep_login(email, password)
     ku.notify(ku.localize(32193))
     return True
@@ -787,7 +806,7 @@ def code_login(api, screen=CodeDialog):
     if entered:
         api.email = api.password = ""
         api.state["account"] = ""
-        save_state(api)
+        save_state(api, new_login=True)
         keep_login("", "")
         ku.notify(ku.localize(32193))
     return entered
@@ -869,7 +888,7 @@ def router(paramstring):
         return
     if action == "logout":
         api.logout()
-        save_state(api)
+        save_state(api, new_login=True)
         keep_login("", "")                     # or the next page would sign in again
         ku.notify(ku.localize(32112))
         xbmc.executebuiltin("Container.Refresh")
