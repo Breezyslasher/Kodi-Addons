@@ -123,6 +123,14 @@ def event(title, **kw):
                  "streamList": [stream()]}, **kw)
 
 
+def recorded(title, rid, state="completed", start=None, bookmark=None, **kw):
+    start = start or NOW - 7200
+    return event(title, **dict({"streamList": [
+        {"type": "LINEAR", "streamProperties": {"startTime": NOW * 1000}},
+        {"type": "CDVR", "streamProperties": {"runtimeInSeconds": 5400, "bookmark": bookmark, "cdvrRecording": {
+            "recordingId": rid, "cdvrState": state, "startTimeSec": start, "stopTimeSec": start + 5400}}}]}, **kw))
+
+
 def channel(n, **kw):
     return dict({"tmsGuideId": 100 + n, "networkName": "Channel %d" % n, "streamUri": "/x/live/v5/9%d" % n,
                  "channelNumbers": [n], "online": True, "onlineEntitled": True, "availableOutOfMarket": True,
@@ -155,7 +163,25 @@ def answer(method, path, q, data):
                                {"providerAssetId": "seen", "playMarkerSeconds": 98, "runtimeSeconds": 99, "complete": True}]}
     if "/watchList/v1" in path and method == "GET":
         return 200, {"result": [{"tmsSeriesId": 77, "series": True}, {"tmsProgramId": "MV1"}]}
-    if method in ("POST", "DELETE") and any(x in path for x in ("/bookmarks/", "/watchList/", "/favorites/", "/logout/")):
+    if path.endswith("/user/capabilities/v3"):
+        return STATE.get("dvr_status", 200), {"cdvr": {"authorized": bool(STATE.get("dvr")), "hide": not STATE.get("dvr")}}
+    if path.endswith("/cdvr/recorded"):
+        return (200, {"media": [
+            {"type": "episode_list", "title": "My Show", "uri": "/nns/V1/series/rec", "tmsSeriesId": 77, "totalCdvrRecordings": 2,
+             "image_uri": "/i/2", "details": {"latest_episode": recorded("Pilot", "r1")}},
+            recorded("Taped Film", "r/2", bookmark={"playMarkerSeconds": 600, "runtimeSeconds": 5400}, tmsSeriesId=None),
+            recorded("On Air", "r3", "inProgress"), recorded("Missed", "r4", "failed"),
+            event("Nothing recorded")]}) if q.get("cdvrEnabled") == "true" else (400, {})
+    if path.endswith("/cdvr/scheduled"):
+        return 200, {"media": [recorded("Later Film", "s2", "scheduled", start=NOW + 9000),
+                               recorded("Next Film", "s1", "scheduled", start=NOW + 90)]}
+    if path.endswith("/series/rec"):
+        ep = {"season_number": 1, "episode_number": 2, "allRatings": ["TV-MA"]}
+        return 200, {"type": "episode_list", "title": "My Show", "seasons": [{"name": "Season 1", "episodes": [
+            recorded("Second", "r5", details=ep), event("Only On Demand"), recorded("Third", "r6", "scheduled", details=ep)]}]}
+    if path.endswith("/ast/cdvr/v2/r1"):
+        return 200, {}
+    if method in ("POST", "DELETE") and any(x in path for x in ("/bookmarks/", "/watchList/", "/favorites/", "/logout/", "/dvr/v1/bookmark/")):
         return 200, {}
     if "/datum/linear/" in path:
         return 200, [{"tmsGuideId": "102"}, {"tmsGuideId": "999"}]
@@ -200,9 +226,9 @@ def answer(method, path, q, data):
                           "vodTmsSeriesId": "777"},
                          {"title": "Later", "startTimeSec": NOW + 1200, "durationMinutes": 30}] for i in q["tmsIds"].split(",")}
     if "/stream/" in path:
-        if ("drmEncodings" if "/vod/" in path else "deviceCapabilities") not in data:
+        if ("drmEncodings" if "/vod/" in path or "/cdvr/v3/" in path else "deviceCapabilities") not in data:
             return 400, {"failure": "BadRequest"}
-        if "/vod/" in path:
+        if "/vod/" in path or "/cdvr/" in path:
             return STATE["stream"], {"stream_url": "https://cdn/y.mpd", "aegis": "V", "token_refresh_seconds": 300}
         if STATE["stream"] == 403:
             return 403, {"failure": "x", "context": {"unentitled": False, "blockedOOH": STATE.get("ooh", False)}}
@@ -239,7 +265,8 @@ def answer(method, path, q, data):
 
 class Reply(object):
     def __init__(self, status, body):
-        self.status_code, self.ok, self.body, self.headers = status, status < 400, body, {"x-set-ast": "a/s+t="}
+        self.status_code, self.ok, self.body = status, status < 400, body
+        self.headers = {} if STATE.get("no_ast") and isinstance(body, dict) and body.get("stream_url") else {"x-set-ast": "a/s+t="}
         self.content = json.dumps(body).encode()
 
     def json(self):
@@ -326,6 +353,52 @@ withlib = run("")
 check(len(withlib) == 11 and any("My Library" in li.label for _u, li, _f in withlib),
       "My Library shows when the setting is on")
 SETTINGS["show_library"] = "false"
+
+# -- Cloud DVR
+asked = lambda: sum(c[1].endswith("/user/capabilities/v3") for c in CALLS)
+check(asked() == 1 and not any("recordings" in u for u, _l, _f in run("")), "no Cloud DVR: no Recordings, asked once a day")
+dvr_file = os.path.join(PROFILE, default.DVR)
+os.remove(dvr_file)
+STATE["dvr_status"] = 502
+check(not any("recordings" in u for u, _l, _f in run("")) and json.load(open(dvr_file))["until"] < NOW + 4000,
+      "  Spectrum does not say: asked again in an hour")
+os.remove(dvr_file)
+STATE.pop("dvr_status")
+STATE["dvr"] = True
+check(any("action=recordings" in u for u, _l, _f in run("")), "Cloud DVR in the plan: Recordings")
+recs = run("action=recordings")
+names = [li.label for _u, li, _f in recs]
+check([f for _u, _l, f in recs] == [True, True, False, False, False] and names[1] == "My Show (2)" and "Taped Film" in names[2]
+      and "recording now" in names[3] and "not recorded" in names[4], "  the list", names)
+check(recs[2][1].info.get("setResumePoint") == 600 and "action=noop" in recs[4][0], "  resume point; a failed one does not play")
+eps = run(q(recs[1][0]))
+check(len(eps) == 1 and "1x02. Second" in eps[0][1].label and "My Show" not in eps[0][1].label, "  a series: only what is recorded",
+      [li.label for _u, li, _f in eps])
+plan = run(q(recs[0][0]))
+check(["Next" in li.label or "Later" in li.label for _u, li, _f in plan] == [True, True] and "Next" in plan[0][1].label
+      and all("noop" in u for u, _l, _f in plan), "  scheduled: soonest first, only to read")
+run(q(recs[2][0]))
+sent = next(c for c in reversed(CALLS) if "/stream/" in c[1])
+check(RESULT["ok"] and sent[1].endswith("/stream/cdvr/v3/r%2F2") and sent[2]["csid"] == "stva_ovp_pc_vod"
+      and sent[4] == {"drmEncodings": [{"drm": "cenc", "encoding": "dash"}]} and "AST-Authorization=a%2Fs%2Bt%3D" in
+      RESULT["li"].props["inputstream.adaptive.license_key"], "  plays, as On Demand does")
+held = json.loads(PROPS[default.PLAYING])
+check(held["asset"] == "dvr:r/2" and held["aegis"] == "V", "  its session goes to the service")
+service.get_api().save_position(held["asset"], 700, 5400)
+check(CALLS[-1][1].endswith("/action/dvr/v1/bookmark/r%2F2") and CALLS[-1][4]["playMarker"] == 700, "  position saved on the recording")
+STATE["no_ast"] = True
+run("action=play_recording&id=r1")
+check(RESULT["ok"] and CALLS[-1][1].endswith("/ast/cdvr/v2/r1") and "AST-Authorization=a%2Fs%2Bt%3D" in
+      RESULT["li"].props["inputstream.adaptive.license_key"], "  licence pass asked for when the answer has none")
+STATE["no_ast"] = False
+STATE["pin"] = True
+run(q(eps[0][0]))
+check(not RESULT["ok"], "  a blocked rating needs the PIN")
+INPUTS.append("1234")
+run(q(eps[0][0]))
+check(RESULT["ok"] and next(c for c in reversed(CALLS) if "/stream/" in c[1])[2].get("parentalControlPIN"), "  and plays with it")
+STATE["pin"], STATE["dvr"] = False, False
+os.remove(dvr_file)
 
 live = run("action=live")
 check([li.label.split("  ")[1] for _u, li, _f in live] == ["Channel 1", "Channel 2", "Channel 5"], "only included channels are listed")

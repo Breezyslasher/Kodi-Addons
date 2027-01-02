@@ -14,13 +14,14 @@ import xbmcplugin
 
 from lib import kodiutils as ku
 from lib.api import (ApiError, AuthError, NeedsHomeNetwork, NotEntitled, NotHere,
-                     ORIGINALS, SpectrumTV, TooManyStreams)
+                     ORIGINALS, RECORDING, SpectrumTV, TooManyStreams)
 
 BASE = sys.argv[0]
 HANDLE = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].lstrip("-").isdigit() else -1
 SIGNIN = "signin.json"               # the tokens; readable by this user only
 RECENTS = "recents.json"             # the last channels played, newest first (local)
 RECENTS_MAX = 20
+DVR = "dvr.json"                     # whether the plan has Cloud DVR, asked once a day
 PLAYING = "spectrum.playing"         # home window property the service reads
 L = ku.localize
 
@@ -78,10 +79,31 @@ def root(api):
     folder(L(30093), url_for(action="on_demand", uri="/nns/V1/networksgrid/frontdoor"), "DefaultAddonVideo.png")
     if ku.get_setting_bool("show_library"):
         folder(L(30095), url_for(action="on_demand", uri="/nns/V1/mylibrary/frontdoor"), "DefaultPlaylist.png")
+    if dvr_ready(api):
+        folder(L(30099), url_for(action="recordings"), "DefaultTVShows.png")
     folder(L(30063), url_for(action="continue_watching"), "DefaultInProgressShows.png")
     folder(L(30064), url_for(action="watchlist"), "DefaultPlaylist.png")
     folder(L(30004), url_for(action="search_prompt"), "DefaultAddonsSearch.png", is_folder=False)
     end("files", cache=False)
+
+
+def dvr_ready(api):
+    """Whether the plan has Cloud DVR. Most have not, so it is asked once a
+    day, or after an hour when Spectrum did not say."""
+    account, now = api.signin.get("device") or "", time.time()
+    kept = ku.read_json(DVR, {}) or {}
+    if kept.get("account") == account and now < kept.get("until", 0) <= now + 86400:
+        return bool(kept.get("has"))
+    has, good = False, 86400
+    try:
+        has = api.has_dvr()
+    except AuthError:                        # the menu opens anyway; the pages say it
+        return False
+    except ApiError as exc:
+        ku.log("Cloud DVR: %s" % exc)
+        good = 3600
+    ku.write_json(DVR, {"account": account, "has": has, "until": now + good})
+    return has
 
 
 def add_channel(c, now=None, later=None, favourite=False, locked=False):
@@ -320,6 +342,59 @@ def add_titles(api, titles, on_list=False):
         add_title(api, t, left, on_list)
 
 
+def add_recording(api, t):
+    """A recording to play; one still to come is only to read."""
+    label, coming = t["title"], t["state"] in ("scheduled", "")
+    if t["kind"] == "episode" and t["episode"]:
+        label = "%dx%02d. %s" % (t["season"], t["episode"], label)
+    if t["show"] and not t.get("in_series"):
+        label = "%s - %s" % (t["show"], label)
+    if t["start"]:
+        label += "  [COLOR gray]%s %s[/COLOR]" % (time.strftime("%a %d %b", time.localtime(t["start"])), clock(t["start"]))
+    if t["state"] in ("inProgress", "failed"):
+        label += "  (%s)" % L(30101 if t["state"] == "inProgress" else 30102)
+    elif not coming and api.locked(t["blocked"], t["rating"]):
+        label += "  (%s)" % L(30065)
+    li = xbmcgui.ListItem(label, offscreen=True)
+    li.setArt({"thumb": t["image"], "icon": t["image"] or "DefaultVideo.png", "poster": t["image"]})
+    tag = li.getVideoInfoTag()
+    tag.setMediaType("episode" if t["kind"] == "episode" else "video")
+    tag.setTitle(t["title"])
+    tag.setPlot(t["plot"])
+    tag.setGenres(t["genres"])
+    tag.setMpaa(t["rating"])
+    if t["duration"]:
+        tag.setDuration(t["duration"])
+    if t["kind"] == "episode":
+        tag.setTvShowTitle(t["show"])
+        tag.setSeason(t["season"])
+        tag.setEpisode(t["episode"])
+    if coming or t["state"] == "failed":
+        xbmcplugin.addDirectoryItem(HANDLE, url_for(action="noop"), li, False)
+        return
+    if t["left"] and ku.get_setting_bool("resume", True):
+        tag.setResumePoint(t["left"], t["duration"])
+    li.setProperty("IsPlayable", "true")
+    xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play_recording", id=t["recording"], name=t["title"], image=t["image"],
+                                                rating=t["rating"], blocked=1 if t["blocked"] else ""), li, False)
+
+
+def recordings(api, scheduled=False, uri=""):
+    """Cloud DVR: what is recorded, what is still to come, or one series."""
+    found = api.recorded_episodes(uri) if uri else api.recordings(scheduled)
+    if not uri and not scheduled:
+        folder(L(30100), url_for(action="recordings", scheduled=1), "DefaultYear.png")
+    if not found:
+        ku.notify(L(30022))
+    for t in found:
+        if t["kind"] == "series":
+            folder("%s (%d)" % (t["title"], t["count"]) if t["count"] else t["title"],
+                   url_for(action="recordings", uri=t["uri"]), image=t["image"])
+        else:
+            add_recording(api, t)
+    end(cache=False)
+
+
 def own_list(api, titles, on_list=False):
     if not titles:
         ku.notify(L(30022))
@@ -447,6 +522,14 @@ def play_vod(api, uri, asset="", name="", image=""):
         refuse()
         return
     play(api, api.vod_stream(asset, pin), name, image, asset)
+
+
+def play_recording(api, recording, name="", image="", rating="", blocked=False):
+    pin = ask_pin(api) if api.parental()["on"] and api.locked(blocked, rating) else ""
+    if pin is None or not widevine_ready():
+        refuse()
+        return
+    play(api, api.recording_stream(recording, pin), name, image, RECORDING + recording)
 
 
 def play_trailer(api, asset, name="", image=""):
@@ -599,6 +682,12 @@ def router(paramstring):
             play_live(api, p["id"], p.get("name", ""), p.get("image", ""))
         elif action == "play_vod":
             play_vod(api, p.get("uri", ""), p.get("asset", ""), p.get("name", ""), p.get("image", ""))
+        elif action == "recordings":
+            recordings(api, p.get("scheduled") == "1", p.get("uri", ""))
+        elif action == "play_recording":
+            play_recording(api, p["id"], p.get("name", ""), p.get("image", ""), p.get("rating", ""), p.get("blocked") == "1")
+        elif action == "noop":
+            return
         elif action == "play_restart":
             play_restart(api, p.get("vod", ""), p.get("at", ""), p.get("name", ""), p.get("image", ""))
         elif action == "sign_in":
@@ -614,9 +703,9 @@ def router(paramstring):
         else:
             ku.notify(L(30090) if isinstance(exc, NotHere) else L(30024) if isinstance(exc, NotEntitled) else L(30025) if isinstance(exc, TooManyStreams)
                       else L(30026), icon=xbmcgui.NOTIFICATION_ERROR)
-        if action in ("play_live", "play_vod", "play_trailer", "play_restart"):
+        if action in ("play_live", "play_vod", "play_trailer", "play_restart", "play_recording"):
             refuse()
-        elif action in (None, "live", "schedule", "on_demand", "series", "search", "sports", "continue_watching", "watchlist", "people"):
+        elif action in (None, "live", "schedule", "on_demand", "series", "search", "sports", "continue_watching", "watchlist", "people", "recordings"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
 
 

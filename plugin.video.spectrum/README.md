@@ -10,6 +10,10 @@ Unofficial: not made or supported by Spectrum or Charter.
 - **On Demand:** Featured, TV Shows, Movies, Kids, Networks and Spectrum
   Originals. Rentals are left out; titles your plan does not include are greyed.
   Context menu: watchlist, trailer, similar titles, cast and crew.
+- **Recordings**, when your plan has Cloud DVR: what is recorded, by series, with
+  resume points, and what is scheduled. Recording, and deleting recordings, is
+  done in Spectrum's own apps. Made from Spectrum's own web code and not tried
+  with a real recording yet: reports are welcome.
 - **Continue Watching** and **Watchlist**, the same as in Spectrum's apps.
 - **Search** for channels, series, movies and people.
 - **IPTV Manager and IPTV Merge:** your channels (or only the favourites) and a
@@ -23,7 +27,7 @@ blocked channels, titles and ratings ask for it each time. A channel is checked
 when it starts, not again when the next programme begins. The PIN and what is
 blocked are set on Spectrum's site.
 
-Not there: cloud DVR, rentals.
+Not there: rentals, and making or deleting recordings.
 
 ## Signing in
 

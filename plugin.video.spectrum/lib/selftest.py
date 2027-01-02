@@ -70,6 +70,11 @@ def run(on_step, api):
             raise ApiError("empty")
         return True, "%d sections" % len(folders)
 
+    def dvr():
+        if not api.has_dvr():
+            return True, "not in the plan"
+        return True, "%d recordings or series" % len(api.recordings())
+
     try:
         if not api.signed_in:
             lines.append("Not signed in")
@@ -79,6 +84,7 @@ def run(on_step, api):
                 step("Guide", lambda: guide(chans))
                 step("Live stream", lambda: stream(chans))
             step("On Demand", on_demand)
+            step("Cloud DVR", dvr)
             step("Search", lambda: (True, "%d titles" % len(api.search("news")[1])))
     except KeyboardInterrupt:
         lines.append("Canceled")
