@@ -48,7 +48,7 @@ with the email and password. A paid account works too.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Sign in | | With a code (no password is kept) or with email and password |
+| Login | | With email and password, or a device code (no password is kept) |
 | Play through InputStream Adaptive | on | Off plays the HLS with Kodi's own player |
 | Autoplay the next episode | on | Queues the next episode when one starts |
 | Sync watch progress to Shout! TV | on | Reports your position while playing |

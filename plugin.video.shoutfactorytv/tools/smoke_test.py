@@ -94,7 +94,7 @@ class Addon(object):
         pass
 
     def getAddonInfo(self, key):
-        return {"id": "plugin.video.shoutfactorytv", "name": "Shout! TV", "profile": PROFILE}[key]
+        return {"id": "plugin.video.shoutfactorytv", "name": "Shout! TV", "profile": PROFILE}.get(key, "")
 
     def getSetting(self, key):
         return SETTINGS.get(key, "")
@@ -507,7 +507,9 @@ with mock.patch.object(default, "save_state"):
                   and SETTINGS["password"] == kept["password"])
         INPUTS[:] = [kept["email"], kept["password"]]
         check("signed in with email and password", default.password_login(by_pass) and len(by_pass.home()) > 3)
-        check("signed in with a code", default.sign_in(tv) and tv.signed_in() and tv.has_account())
+        with mock.patch.object(Dialog, "contextmenu", lambda self, items: items.index("Device Code")):
+            entered = default.sign_in(tv)
+        check("signed in with a code", entered and tv.signed_in() and tv.has_account())
         check("  no password kept in the settings", not SETTINGS["email"] and not SETTINGS["password"])
         check("  pages open without a password", len(tv.home()) > 3)
         tv.state["token_at"] = 0
@@ -518,6 +520,12 @@ with mock.patch.object(default, "save_state"):
     SETTINGS.update(kept)
     APPROVE = False
     check("cancelled: stays signed out", default.code_login(default.ShoutTV(state={})) is False)
+
+# Signed out: the first page is Login
+with mock.patch.object(default, "get_api", lambda: default.ShoutTV(state={})), \
+        mock.patch.object(default, "save_state"):
+    shown = [li.label for u, li, f in run("").get("items") or []]
+check("signed out: only Login", shown == ["[B]Login[/B]"])
 
 run("action=plan")
 check("Show my plan", "plan" in LOG[-1] and "not responding" not in LOG[-1])
