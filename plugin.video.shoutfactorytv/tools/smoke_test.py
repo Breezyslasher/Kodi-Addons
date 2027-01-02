@@ -192,6 +192,29 @@ class Dialog(object):
         return 0
 
 
+
+
+class WindowDialog(object):
+    def addControls(self, controls):
+        pass
+
+    def show(self):
+        pass
+
+    def close(self):
+        pass
+
+
+class Control(object):
+    def __init__(self, *a, **k):
+        pass
+
+    def setLabel(self, text):
+        import time
+        time.sleep(0.5)
+
+
+g.WindowDialog, g.ControlImage, g.ControlLabel = WindowDialog, Control, Control
 g.Dialog = Dialog
 g.INPUT_ALPHANUM, g.ALPHANUM_HIDE_INPUT = 0, 2
 INPUTS = []
@@ -471,6 +494,10 @@ class Progress(object):
         self.left = 50                 # updates, half a second each: then give up
 
     def create(self, heading, text=""):
+        self.approve(text)
+
+    @staticmethod
+    def approve(text):
         code = re.search(r"\b(\d{6})\b", text)
         if code and APPROVE:
             base = default.ShoutTV.login.__globals__["BASE"]
@@ -517,6 +544,20 @@ with mock.patch.object(default, "save_state"):
         check("  a renewal asked too early keeps the sign-in", tv.state.get("by_code") and len(tv.home()) > 3)
     except (default.ApiError, requests.RequestException) as exc:
         check("signed in with a code: %s" % scrub(exc)[:150], False)
+    try:
+        # The same with the QR code: what it holds is what the website is given
+        scanned, real = [], default.qr.png
+        scan = mock.patch.object(default.qr, "png", lambda text, path: (scanned.append(text), real(text, path),
+                                                                        Progress.approve(text)))
+        by_qr = default.ShoutTV(state={})
+        with scan, mock.patch.object(Dialog, "contextmenu", lambda self, items: items.index("QR Code")):
+            entered = default.sign_in(by_qr)
+        check("signed in with the QR code", entered and len(by_qr.home()) > 3)
+        check("  it opens the page with the code", len(scanned) == 1 and re.match(
+            r"https://watch\.shout-tv\.com/tv-login\?pin=\d{6}$", scanned[0]))
+        check("  its picture is removed", not [f for f in os.listdir(PROFILE) if f.startswith("login-")])
+    except (default.ApiError, requests.RequestException) as exc:
+        check("signed in with the QR code: %s" % scrub(exc)[:150], False)
     SETTINGS.update(kept)
     APPROVE = False
     check("cancelled: stays signed out", default.code_login(default.ShoutTV(state={})) is False)

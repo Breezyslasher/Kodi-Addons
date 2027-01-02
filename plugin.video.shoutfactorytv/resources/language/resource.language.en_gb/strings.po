@@ -278,11 +278,11 @@ msgid "Email / Password"
 msgstr ""
 
 msgctxt "#32191"
-msgid "On your phone or computer, open {page}[CR]sign in there and enter this code: {code}[CR]Waiting for you..."
+msgid "On a phone or computer, go to [B]{page}[/B][CR]and enter the code  [B]{code}[/B]"
 msgstr ""
 
 msgctxt "#32192"
-msgid "The code was not entered in time. Choose Login again for a new one."
+msgid "That code has run out. Get a new one?"
 msgstr ""
 
 msgctxt "#32193"
@@ -290,9 +290,21 @@ msgid "Signed in to Shout! TV"
 msgstr ""
 
 msgctxt "#32194"
-msgid "With a code you enter on Shout! TV's website, so no password is kept in Kodi, or with email and password."
+msgid "With a code you enter at watch.shout-tv.com/tv-login or scan with a phone, so no password is kept in Kodi, or with email and password."
 msgstr ""
 
 msgctxt "#32195"
 msgid "Login"
+msgstr ""
+
+msgctxt "#32190"
+msgid "Shout! TV login"
+msgstr ""
+
+msgctxt "#32197"
+msgid "QR Code"
+msgstr ""
+
+msgctxt "#32198"
+msgid "{time} left. Press Back to cancel."
 msgstr ""

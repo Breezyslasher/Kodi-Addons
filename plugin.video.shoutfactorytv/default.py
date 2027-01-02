@@ -1,5 +1,6 @@
 """Shout! TV for Kodi: router and ListItem building."""
 
+import os
 import sys
 import time
 import urllib.parse
@@ -11,6 +12,7 @@ import xbmcplugin
 
 from lib import iptv
 from lib import kodiutils as ku
+from lib import qr
 from lib.api import CODE_PAGE, ApiError, BadLogin, LoginRequired, NotEntitled, ShoutTV
 
 SYNC_EVERY = 30                                # seconds between position reports
@@ -620,11 +622,12 @@ def keep_login(email, password):
 
 
 def sign_in(api):
-    """Login: with email and password or with a code; True when signed in."""
-    i = xbmcgui.Dialog().contextmenu([ku.localize(32189), ku.localize(32188)])
+    """Login: with email and password, a code to type in or one to scan; True
+    when signed in."""
+    i = xbmcgui.Dialog().contextmenu([ku.localize(32189), ku.localize(32188), ku.localize(32197)])
     if i == 0:
         return password_login(api)
-    return code_login(api) if i == 1 else False
+    return code_login(api, CodeDialog if i == 1 else QrWindow) if i > 0 else False
 
 
 def password_login(api):
@@ -652,46 +655,120 @@ def password_login(api):
     return True
 
 
-def code_login(api):
-    """Sign in with a code entered on Shout! TV's website; True when signed in."""
+class CodeDialog(object):
+    """Device Code: the code to type in, in Kodi's own progress dialog."""
+
+    def __init__(self, pin):
+        self.text = ku.localize(32191).format(page=CODE_PAGE, code=pin)
+        self.dialog = xbmcgui.DialogProgress()
+        self.dialog.create(ku.localize(32188), self.text)
+
+    def update(self, left, lifetime):
+        self.dialog.update(int(100 * left / lifetime), self.text)
+
+    def given_up(self):
+        return self.dialog.iscanceled()
+
+    def done(self):
+        self.dialog.close()
+
+
+class QrWindow(xbmcgui.WindowDialog):
+    """QR Code: a card with the picture to scan, over whatever Kodi is showing.
+    It opens CODE_PAGE with the code filled in, which the page then enters by
+    itself. Back gives up. Laid out on 1280x720, which Kodi scales."""
+
+    BACK = (9, 10, 92)                         # parent folder, previous menu, back
+
+    def __init__(self, pin):
+        super().__init__()
+        self.cancelled = False
+        # A name of its own: Kodi keeps showing the first picture of a name
+        self.image = os.path.join(ku.profile_dir(), "login-%d.png" % int(time.time() * 1000))
+        qr.png("https://%s?pin=%s" % (CODE_PAGE, pin), self.image)
+        # One white square, stretched and tinted, is every plain shape here
+        white = "special://home/addons/%s/resources/media/white.png" % ku.ADDON_ID
+
+        def box(left, top, width, height, color):
+            return xbmcgui.ControlImage(left, top, width, height, white, colorDiffuse=color)
+
+        def line(top, height, text, color):
+            # 2 centres it across, 4 down
+            return xbmcgui.ControlLabel(390, top, 500, height, text, font="font13", textColor=color, alignment=2 | 4)
+        self.clock = line(608, 42, "", "FFBBBBBB")
+        self.addControls([
+            box(0, 0, 1280, 720, "99000000"), box(390, 60, 500, 600, "FF1C1C1C"), box(390, 60, 500, 58, "FFD80018"),
+            line(60, 58, ku.localize(32190), "FFFFFFFF"), xbmcgui.ControlImage(405, 133, 470, 470, self.image),
+            self.clock])
+        self.show()
+
+    def onAction(self, action):
+        if action.getId() in self.BACK:
+            self.cancelled = True
+
+    def update(self, left, lifetime):
+        self.clock.setLabel(ku.localize(32198).format(time="%d:%02d" % divmod(int(left), 60)))
+
+    def given_up(self):
+        return self.cancelled
+
+    def done(self):
+        self.close()
+        try:
+            os.remove(self.image)              # it holds the code
+        except OSError:
+            pass
+
+
+def wait_for_code(api, screen, code):
+    """Show the code until it is entered: True, False if given up, None if it
+    ran out. Counted on a clock that setting the time does not move."""
+    lifetime = _int(code.get("expiry")) / 1000.0 - time.time()
+    if not 0 < lifetime < 3600:                # missing, or this device's clock is off
+        lifetime = 300
+    monitor, shown = xbmc.Monitor(), screen(str(code["pin"]))
+    began = asked = time.monotonic()
     try:
-        code = api.request_code()
-    except (ApiError, ValueError, requests.RequestException) as exc:
+        while True:
+            left = lifetime - (time.monotonic() - began)
+            if left <= 0:
+                return None
+            shown.update(left, lifetime)
+            if monitor.waitForAbort(0.5) or shown.given_up():
+                return False
+            if time.monotonic() - asked < CODE_EVERY:
+                continue
+            try:
+                if api.redeem_code(code):
+                    return True
+            except (ValueError, requests.RequestException) as exc:
+                ku.log("sign-in code: %s" % type(exc).__name__)      # asked again soon
+            asked = time.monotonic()
+    finally:
+        shown.done()
+
+
+def code_login(api, screen=CodeDialog):
+    """Sign in with a code, typed in on Shout! TV's website or scanned; True
+    when signed in."""
+    try:
+        while True:
+            entered = wait_for_code(api, screen, api.request_code())
+            if entered is not None:
+                break
+            if not xbmcgui.Dialog().yesno(ku.ADDON_NAME, ku.localize(32192)):
+                return False
+    except (ApiError, OSError, ValueError, requests.RequestException) as exc:
         ku.log_error("sign-in code: %s" % type(exc).__name__)
         ku.ok_dialog(ku.localize(32111))
         return False
-    pin, began = str(code["pin"]), time.time()
-    ends = _int(code.get("expiry")) / 1000.0
-    if not began < ends < began + 3600:        # missing, or this device's clock is off
-        ends = began + 300
-    text = ku.localize(32191).format(page="[B]%s[/B]" % CODE_PAGE, code="[B]%s[/B]" % pin)
-    dialog, monitor, asked, done = xbmcgui.DialogProgress(), xbmc.Monitor(), began, False
-    dialog.create(ku.localize(32188), text)
-    try:
-        while time.time() < ends:
-            dialog.update(max(0, int(100 * (ends - time.time()) / (ends - began))), text)
-            if dialog.iscanceled() or monitor.waitForAbort(0.5):
-                return False
-            if time.time() - asked < CODE_EVERY:
-                continue
-            asked = time.time()
-            try:
-                done = api.redeem_code(code)
-            except (ValueError, requests.RequestException) as exc:
-                ku.log("sign-in code: %s" % type(exc).__name__)      # asked again soon
-            if done:
-                api.email = api.password = ""
-                api.state["account"] = ""
-                save_state(api)
-                keep_login("", "")
-                break
-    finally:
-        dialog.close()
-    if done:
+    if entered:
+        api.email = api.password = ""
+        api.state["account"] = ""
+        save_state(api)
+        keep_login("", "")
         ku.notify(ku.localize(32193))
-    else:
-        ku.ok_dialog(ku.localize(32192))
-    return done
+    return entered
 
 
 def show_plan(api):
