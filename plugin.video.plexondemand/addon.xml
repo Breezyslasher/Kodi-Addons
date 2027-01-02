@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2027.1.2" provider-name="Breezyslasher">
+<addon id="plugin.video.plexondemand" name="Plex On Demand" version="2027.1.2.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -13,7 +13,9 @@
 	<extension point="xbmc.service" library="service.py"/>
 	<extension point="xbmc.addon.metadata">
 		<summary lang="en_GB">Plex's free, ad-supported Movies &amp; Shows and Live TV (unofficial)</summary>
-		<description lang="en_GB">Browse and play the free on-demand movies and TV shows Plex streams from its own cloud. No Plex Media Server and no account needed; signing in with plex.tv/link is optional and only syncs watch progress to your Plex account.
+		<description lang="en_GB">Browse and play the free on-demand movies and TV shows Plex streams from its own cloud. No Plex Media Server and no account needed; signing in (email and password, a code at plex.tv/link or a QR code) is optional: it syncs watch progress, ratings and the Watchlist with your Plex account.
+
+Discover: what is new, trending and coming soon on any streaming service, with trailers and where to watch. Titles that are free on Plex play here; others can open in the service's own Kodi add-on when it is installed.
 
 Live TV: Plex's free live channels (about 700 in the US) by genre, with what's on now and next, and in Kodi's TV guide through IPTV Manager (optional).
 
@@ -31,6 +33,9 @@ Unofficial; not affiliated with or endorsed by Plex, Inc.</description>
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+v2027.1.2.1
+- Categories: pictures for Anime, Family, News, Reality, Sci-Fi &amp; Fantasy and War
+
 v2027.1.2
 - Discover: Plex's rows of what is new, trending and coming soon on any service, trailers, and titles by genre, award or decade. Those free on Plex play; the others show their trailer and where to watch them
 - Where to watch, in every title's menu. Open in plays the title, or opens the show, in the service's own Kodi add-on when it is installed (Netflix, Disney+, Apple TV, Tubi, Shout! TV, Adult Swim and others)

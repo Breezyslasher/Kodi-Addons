@@ -1,8 +1,8 @@
 # Plex On Demand (plugin.video.plexondemand)
 
 Unofficial Kodi client for Plex's **free, ad-supported Movies & Shows** catalogue
-(the `tv.plex.provider.vod` cloud provider). Not your own Plex Media Server (use
-PlexKodiConnect for that), and not Plex Live TV.
+(the `tv.plex.provider.vod` cloud provider) and its free live channels
+([Live TV](#live-tv)). Not your own Plex Media Server (use PlexKodiConnect for that).
 
 ## What works without an account
 Plex hands out **anonymous tokens** (`POST plex.tv/api/v2/users/anonymous`), and an
@@ -81,7 +81,7 @@ grouped by genre, into Kodi's TV section with a guide from now to about a day ah
 
 ## Rentals
 Rentals and purchases are made in Plex's own apps or on watch.plex.tv; Kodi cannot rent. Once
-you sign in (plex.tv/link) with the same account, **My Rentals & Purchases** on the home menu
+you sign in with the same account, **My Rentals & Purchases** on the home menu
 lists them and they play like the free DRM titles (it appears only when there is something in it). Playing a store title you have not rented shows its
 price and where to rent it. The Rentals menu (the store; Plex mixes a few free titles into its rows, the add-on hides them) appears only when signed in, and Settings → Browse →
 Show Rentals store hides it; your own rentals stay on the home menu either way. *Playback of an actual rental has not been tested yet* (no rental
@@ -113,7 +113,7 @@ has the full errors (check it before sharing).
 
 ## Endpoint check
 Plex On Demand is one entry in the shared `.github/workflows/endpoint-checks.yml` matrix:
-`tools/check_endpoints.py`, which runs four parts in turn and fails if any fails. The daily
+`tools/check_endpoints.py`, which runs five parts in turn and fails if any fails. The daily
 scheduled run files one rolling issue labelled `plexondemand-endpoint`.
 1. **spec**: `tools/endpoints.json` through the shared engine (token, PIN, providers, rows,
    genres and a genre's movies, store, search).
@@ -123,6 +123,8 @@ scheduled run files one rolling issue labelled `plexondemand-endpoint`.
    (no network).
 4. **offline**: `tools/test_offline.py`, failure paths with Kodi and the network stubbed
    (offline, revoked sign-in, the ISA secure-decoder flag, a channel without an id).
+5. **elsewhere**: `tools/test_elsewhere.py`, the addresses **Open in** makes for other
+   add-ons (no network).
 
 Pushes that touch these files or the addon's `lib/`/`service.py` run the matrix too.
 
