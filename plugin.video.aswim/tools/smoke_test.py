@@ -108,6 +108,9 @@ class ListItem(object):
     def setMimeType(self, m):
         pass
 
+    def setSubtitles(self, subs):
+        self.subs = subs
+
     def setContentLookup(self, b):
         pass
 
@@ -150,6 +153,7 @@ p.setResolvedUrl = lambda h, ok, li: RESULT.update(resolved=ok, li=li)
 sys.path.insert(0, ADDON)
 sys.argv = ["plugin://plugin.video.aswim/", "1", ""]
 import default  # noqa: E402
+from lib.api import ApiError  # noqa: E402
 
 
 def run(query):
@@ -290,10 +294,51 @@ except Exception as exc:  # noqa: BLE001
     print("FAIL  TV provider sign-in: %r" % exc)
     failures.append("TV provider sign-in")
 
+for name, query in (("Recently added", "action=recent"), ("Leaving soon", "action=leaving")):
+    got = step(name, query)
+    if got:
+        check_play("  play " + got[0][1].label[:26], q(got[0][0]))
+clip_shows = step("Clips", "action=clips")
+if clip_shows:
+    got = step("  " + clip_shows[0][1].label, q(clip_shows[0][0]))
+    if got:
+        check_play("    play clip " + got[0][1].label[:20], q(got[0][0]))
+unlisted = [x for x in shows if "url=%2F" not in x[0] and "url=http" not in x[0]]
+last = [x for x in unlisted if x[1].label == "Last Stream on the Left"]
+if last:                               # its videos have the "me" media ids
+    got = step("  " + last[0][1].label, q(last[0][0]))
+    if got and "action=show" in got[0][0]:
+        got = step("    season", q(got[0][0]))
+    if got:
+        check_play("    play " + got[0][1].label[:24], q(got[0][0]))
+ok = bool(last) and len({x[1].label for x in shows}) == len(shows)
+print("%s  %-34s %d shows without a page, no show twice" % ("OK  " if ok else "FAIL", "unlisted shows", len(unlisted)))
+if not ok:
+    failures.append("unlisted shows")
+
 live = step("Live streams", "action=live")
 marathon = [x for x in live if "play_live" in x[0]]   # simulcasts need a sign-in; play a free marathon
 if marathon:
     check_play("  play live " + marathon[0][1].label[:21], q(marathon[0][0]))
+
+# NGTV down: free videos play from Adult Swim's older copy, a locked one never
+from unittest import mock  # noqa: E402
+
+cat = default.catalogue(default.get_api())
+free = [v for v in cat["videos"] if v["type"] == "CLIP"][:3] + default.AdultSwim.newest(cat, limit=5)
+locked = [v for v in cat["videos"] if v["auth"]][:3]
+with mock.patch.object(default.AdultSwim, "media", side_effect=ApiError("test: NGTV down")):
+    plays = sum(bool(run("action=play&id=" + v["id"]).get("resolved")) for v in free)
+    refused = all(not run("action=play&id=" + v["id"]).get("resolved") for v in locked)
+ok = plays >= 2 and refused
+print("%s  %-34s %d of %d free videos, locked ones refused: %s" % (
+    "OK  " if ok else "FAIL", "NGTV down", plays, len(free), refused))
+if not ok:
+    failures.append("backup")
+
+with_captions = sum(bool(default.get_api().captions(urllib.parse.parse_qs(q(u))["id"][0]))
+                    for u, li, f in step("Newest, for captions", "action=recent")[:12])
+print("%s  %-34s %d of the 12 newest" % ("OK  " if with_captions else "NOTE", "captions", with_captions))
 
 step("Search 'rick'", "action=search&q=rick")
 step("On TV schedule", "action=schedule")

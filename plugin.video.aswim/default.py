@@ -1,5 +1,6 @@
 """Adult Swim for Kodi: router and ListItem building."""
 
+import calendar
 import os
 import re
 import sys
@@ -13,13 +14,14 @@ import xbmcplugin
 
 from lib import kodiutils as ku
 from lib import selftest
-from lib.api import AdultSwim, ApiError, AuthRequired, VideoGone
+from lib.api import CATALOGUE_TTL, AdultSwim, ApiError, AuthRequired, VideoGone
 from lib.qr import png as qr_png, solid
 from lib.tve import NotAuthorized, NotSignedIn, Tve, TveError
 
 HANDLE = int(sys.argv[1]) if len(sys.argv) > 1 else -1
 BASE = sys.argv[0] if sys.argv else "plugin://plugin.video.aswim/"
 STATE_FILE = "state.json"
+CATALOGUE_FILE = "catalogue.json"
 
 
 def url_for(**kw):
@@ -75,11 +77,65 @@ def folder(label, url, icon=None, art=None, plot=""):
     xbmcplugin.addDirectoryItem(HANDLE, url, li, True)
 
 
+def catalogue(api, needed=True):
+    """Every video, kept for some hours. needed=False: {} when it did not load."""
+    cat = ku.read_json(CATALOGUE_FILE, {}) or {}
+    if cat.get("videos") and 0 <= time.time() - cat.get("at", 0) < CATALOGUE_TTL:
+        return cat
+    try:
+        cat = api.load_catalogue()
+        ku.write_json(CATALOGUE_FILE, cat)
+    except (ApiError, requests.RequestException) as exc:
+        ku.log_error("list of videos: %s" % ku.error_text(exc))
+        if needed and not cat.get("videos"):
+            raise
+    return cat                                 # an older list is better than none
+
+
+def add_video(v, show="", mixed=False, note=""):
+    """An episode or clip to play. mixed: in a list of several shows, whose
+    name then goes first; note: shown after the title."""
+    season, episode = int(v.get("seasonNumber") or 0), int(v.get("episodeNumber") or 0)
+    label = v.get("title") or ""
+    if mixed:
+        label = "%s - %s" % (show, label) if show else label
+        if season and episode:
+            label = "%s (S%02dE%02d)" % (label, season, episode)
+    elif season and episode:
+        label = "S%02dE%02d - %s" % (season, episode, label)
+    if note:
+        label = "%s  [COLOR gray]%s[/COLOR]" % (label, note)
+    li = xbmcgui.ListItem(label, offscreen=True)
+    poster = v.get("poster") or ""
+    li.setArt({"thumb": poster, "icon": poster, "fanart": poster})
+    tag = li.getVideoInfoTag()
+    tag.setMediaType("video" if v.get("type") == "CLIP" else "episode")
+    tag.setTitle(v.get("title") or "")
+    tag.setTvShowTitle(show or "")
+    tag.setPlot(v.get("description") or "")
+    if season:
+        tag.setSeason(season)
+    if episode:
+        tag.setEpisode(episode)
+    if v.get("duration"):
+        tag.setDuration(int(float(v["duration"])))
+    if v.get("tvRating"):
+        tag.setMpaa(v["tvRating"])
+    aired = v.get("firstAiring") or v.get("launchDate")
+    if aired:
+        tag.setFirstAired(aired[:10])
+    li.setProperty("IsPlayable", "true")
+    xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play", id=v["id"]), li, False)
+
+
 # -- routes ---------------------------------------------------------------
 
 def root(api):
     tve = get_tve(api)
     folder(ku.localize(32100), url_for(action="shows"), "DefaultTVShows.png")
+    folder(ku.localize(32142), url_for(action="recent"), "DefaultRecentlyAddedEpisodes.png")
+    folder(ku.localize(32143), url_for(action="leaving"), "DefaultInProgressShows.png")
+    folder(ku.localize(32144), url_for(action="clips"), "DefaultVideo.png")
     folder(ku.localize(32101), url_for(action="live"), "DefaultTVShows.png")
     folder(ku.localize(32133), url_for(action="schedule"), "DefaultAddonPVRClient.png")
     folder(ku.localize(32132), url_for(action="search_prompt"), "DefaultAddonsSearch.png")
@@ -179,20 +235,38 @@ def logout(api):
 
 
 def shows(api):
-    for s in api.shows():
+    listed, cat = api.shows(), catalogue(api, needed=False)
+    about = cat.get("about") or {}
+    if cat.get("videos"):
+        listed += api.unlisted_shows(cat, listed, free_only=not get_tve(api).signed_in())
+    for s in listed:
         li = xbmcgui.ListItem(s["title"], offscreen=True)
         li.setArt({"poster": s["poster"], "thumb": s["poster"], "icon": s["poster"], "fanart": s["poster"]})
         tag = li.getVideoInfoTag()
         tag.setMediaType("tvshow")
         tag.setTitle(s["title"])
         tag.setTvShowTitle(s["title"])
+        tag.setPlot(about.get(s["url"].rstrip("/").split("/")[-1]) or "")
         xbmcplugin.addDirectoryItem(HANDLE, url_for(action="show", url=s["url"], title=s["title"]), li, True)
     xbmcplugin.addSortMethod(HANDLE, xbmcplugin.SORT_METHOD_LABEL)
     end("tvshows")
 
 
 def show(api, url, title, season=None):
-    eps = api.episodes(url, free_only=not get_tve(api).signed_in())
+    free_only, slug = not get_tve(api).signed_in(), url.rstrip("/").split("/")[-1]
+    unlisted = "/" not in url                  # a show without a page (shows())
+    cat = catalogue(api, needed=unlisted)
+    eps = api.listed_episodes(cat, slug, free_only) if unlisted else api.episodes(url, free_only=free_only)
+    extra = len(api.clips(cat, slug)) if cat.get("videos") and season is None else 0
+
+    def clips_folder():
+        if extra:
+            folder("%s (%d)" % (ku.localize(32144), extra), url_for(action="clips", slug=slug), "DefaultVideo.png")
+
+    if not eps and extra:                      # nothing free, but clips to watch
+        clips_folder()
+        end("files")
+        return
     if not eps:
         ku.notify(ku.localize(32110))
         end("episodes")
@@ -203,36 +277,43 @@ def show(api, url, title, season=None):
         for s in seasons:
             name = ku.localize(32136) % s if s else ku.localize(32137)
             folder(name, url_for(action="show", url=url, title=title, season=s), "DefaultTVShows.png")
+        clips_folder()
         end("seasons")
         return
     if season is not None:
         eps = [e for e in eps if (e.get("seasonNumber") or 0) == int(season)]
     for v in eps:
-        season_no, episode = v.get("seasonNumber") or 0, v.get("episodeNumber") or 0
-        label = v.get("title") or ""
-        if season_no and episode:
-            label = "S%02dE%02d - %s" % (season_no, episode, label)
-        li = xbmcgui.ListItem(label, offscreen=True)
-        poster = v.get("poster") or ""
-        li.setArt({"thumb": poster, "icon": poster, "fanart": poster})
-        tag = li.getVideoInfoTag()
-        tag.setMediaType("episode")
-        tag.setTitle(v.get("title") or "")
-        tag.setTvShowTitle(title or "")
-        tag.setPlot(v.get("description") or "")
-        if season_no:
-            tag.setSeason(int(season_no))
-        if episode:
-            tag.setEpisode(int(episode))
-        if v.get("duration"):
-            tag.setDuration(int(float(v["duration"])))
-        if v.get("tvRating"):
-            tag.setMpaa(v["tvRating"])
-        if v.get("firstAiring"):
-            tag.setFirstAired(v["firstAiring"][:10])
-        li.setProperty("IsPlayable", "true")
-        xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play", id=v["id"]), li, False)
+        add_video(v, title)
+    clips_folder()
     end("episodes")
+
+
+def recent(api):
+    for v in api.newest(catalogue(api), free_only=not get_tve(api).signed_in()):
+        add_video(v, v["show"], mixed=True)
+    end("episodes", cache=False)
+
+
+def leaving(api):
+    """Episodes that go within a week, with the day they go."""
+    for v in api.leaving(catalogue(api), free_only=not get_tve(api).signed_in()):
+        gone = calendar.timegm(time.strptime(v["expires"][:19], "%Y-%m-%dT%H:%M:%S"))
+        add_video(v, v["show"], mixed=True, note=time.strftime("%a %H:%M", time.localtime(gone)))
+    end("episodes", cache=False)
+
+
+def clips(api, slug=None):
+    """The shows that have clips, or one show's clips."""
+    cat = catalogue(api)
+    if slug:
+        for v in api.clips(cat, slug):
+            add_video(v, v["show"])
+        end("videos")
+        return
+    for name, sl, count, poster in api.clip_shows(cat):
+        folder("%s (%d)" % (name, count), url_for(action="clips", slug=sl),
+               art={"icon": poster, "thumb": poster, "fanart": poster}, plot=(cat.get("about") or {}).get(sl, ""))
+    end("files")
 
 
 def live(api):
@@ -280,28 +361,7 @@ def search(api, term):
     for s in shows_found:
         folder(s["title"], url_for(action="show", url=s["url"], title=s["title"]), "DefaultTVShows.png")
     for v in videos:
-        label = "%s - %s" % (v["show"], v["title"]) if v["show"] else v["title"]
-        if v["seasonNumber"] and v["episodeNumber"]:
-            label = "%s (S%02dE%02d)" % (label, v["seasonNumber"], v["episodeNumber"])
-        li = xbmcgui.ListItem(label, offscreen=True)
-        li.setArt({"thumb": v["poster"], "icon": v["poster"], "fanart": v["poster"]})
-        tag = li.getVideoInfoTag()
-        tag.setMediaType("episode")
-        tag.setTitle(v["title"])
-        tag.setTvShowTitle(v["show"])
-        tag.setPlot(v.get("description") or "")
-        if v["seasonNumber"]:
-            tag.setSeason(int(v["seasonNumber"]))
-        if v["episodeNumber"]:
-            tag.setEpisode(int(v["episodeNumber"]))
-        if v.get("duration"):
-            tag.setDuration(int(float(v["duration"])))
-        if v.get("tvRating"):
-            tag.setMpaa(v["tvRating"])
-        if v.get("launchDate"):
-            tag.setFirstAired(v["launchDate"][:10])
-        li.setProperty("IsPlayable", "true")
-        xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play", id=v["id"]), li, False)
+        add_video(v, v["show"], mixed=True)
     end("episodes")
 
 
@@ -349,7 +409,7 @@ def iptv(api, what, port):
         ku.log_error("IPTV Manager: %s" % ku.error_text(exc))
 
 
-def resolve(url, headers=None, title="", live=False):
+def resolve(url, headers=None, title="", live=False, captions=""):
     hdr = "&".join("%s=%s" % (k, urllib.parse.quote(v, safe="")) for k, v in (headers or {}).items())
     li = xbmcgui.ListItem(title, path=url, offscreen=True)
     li.setMimeType("application/vnd.apple.mpegurl")
@@ -364,6 +424,8 @@ def resolve(url, headers=None, title="", live=False):
         li.setPath(url + "|" + hdr)
     if live:
         li.setProperty("IsLive", "true")
+    if captions:
+        li.setSubtitles([captions])
     ku.log("play %s" % url.split("?")[0])
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
@@ -415,6 +477,12 @@ def router(paramstring):
             shows(api)
         elif action == "show":
             show(api, params["url"], params.get("title", ""), params.get("season"))
+        elif action == "recent":
+            recent(api)
+        elif action == "leaving":
+            leaving(api)
+        elif action == "clips":
+            clips(api, params.get("slug"))
         elif action == "live":
             live(api)
         elif action == "schedule":
@@ -451,7 +519,7 @@ def router(paramstring):
                 ku.ok_dialog(ku.localize(32127))
                 xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
                 return
-            resolve(url, headers)
+            resolve(url, headers, captions=api.captions(params["id"]) if api.sections == 1 else "")
         elif action == "login":
             login(api)
         elif action == "logout":
