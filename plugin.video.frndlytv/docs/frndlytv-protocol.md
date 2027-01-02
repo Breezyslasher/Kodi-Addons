@@ -85,6 +85,59 @@ miss: the value is not called a session id anywhere in the response.
 A refusal comes back as HTTP 200 with `status: false` and the reason in
 `response.message`, so the HTTP status line is not enough to detect failure.
 
+### The other way in: a code claimed in a browser
+
+Established against the live service on 2 January 2027 by claiming two codes.
+
+```
+GET  /service/api/auth/generate/passcode          (anonymous box-id, session-id)
+→ {"response": {"passcode": "3726", "expiry": <ms, 30 min away>,
+                "pullInterval": 10}, "status": true}
+
+POST /service/api/auth/passcode/signin            {"token": "3726", "login_mode": 1}
+→ {"error": {"code": -105, "message": "RES_S_ERROR_QRCODE_SIGN_IN"},
+   "status": false}                               until it is claimed
+→ {"response": {"userId": ..., "email": "...", "packages": [...], ...},
+   "status": true}                                once it is
+```
+
+The viewer claims it at `watch.frndlytv.com/activate`, whose page sends
+`POST auth/validate/passcode {"key": "3726"}` from their signed-in session.
+
+**There is no `generatedId` here.** The anonymous session that asked for the
+code becomes the signed-in one: `auth/user/info` on the same `session-id`
+answered with the user straight after the claim, and a new anonymous session
+from the same `box-id` did not.
+
+`GET auth/generate/qrcode?token=3726` draws a QR: `{"qrCode": "<image url>",
+"validationKey", "expiry", "pullInterval"}`. The image holds
+`https://watch.frndlytv.com/signin/3726`, which the web player treats as the
+code already typed. Any `token` is drawn, real or not.
+
+**Not known:** what an expired code answers.
+
+### One-time codes are not a way in
+
+`auth/get/otp`, `verify/otp` and the rest exist, but `system/config` says
+`isOTPSupported` is `false`, and the web player uses them only to reset a
+password (`"context": "update_password"`) and to verify an email address or
+phone number already on the account.
+
+Tried once for real, with `{"context": "signin", "email": ...}` and a real
+account's address: accepted, but the reply describes the email as "Instructions
+for how to easily reset your password", and no email arrived. Repeated requests
+are soon refused with code `-333`, "You have exceeded the permitted number of
+attempts".
+
+### Nothing to refresh, and nothing that says when
+
+`get/token` answers with `countryCode`, `product`, `sessionId` and
+`tenantCode`, and neither sign-in reply carries an expiry for the session. The
+web player's code has no call to renew one. So a session cannot be renewed
+ahead of time; the addon finds out when a request is refused. With a saved
+password it signs in again. Without one it asks `auth/user/info` whether the
+session is really gone, and only then forgets it.
+
 ### `device_id` is **5**, and 61 no longer works
 
 A capture of signing in from a signed-out browser sends:
@@ -655,7 +708,24 @@ POST /service/api/v1/stream/session/end     (multipart form: poll_key=<streamPol
 → {"response": {"message": "Mobile Browser stream has been closed."}, "status": true}
 ```
 
-`GET /service/api/v1/stream/active/sessions` lists what is currently held.
+`GET /service/api/v1/stream/active/sessions` lists what is currently held. An
+entry carries `streamPollKey`, `deviceName`, `deviceSubtype`, `boxId`,
+`contentId`, `contentType`, `createdTime`, `lastUpdatedTime`, `status` and a
+`userLocation` object (with the viewer's IP address and postal code).
+
+`GET /service/api/auth/linked/devices/list` is a different list: every device
+signed in to the account, as `boxId`, `deviceId`, `isCurrentDevice` and
+`loggedinTime`. `deviceId` is the kind of device, not an id for one. `POST
+auth/delink/device` wants a `box_id` and an integer `device_type`.
+
+The web player's settings page ends **another device's** stream by posting that
+entry's `streamPollKey` to `stream/session/end`, the same call as for its own.
+Done from the addon to a TV, the entry left the list at once and the TV kept
+playing for a few minutes, then stopped with a device-limit error.
+
+Kinds of device, as the web player has them: it asks for its session as `5`, or
+`61` on a small screen, and draws a phone for `7` and `11`. A stream entry has
+both `deviceId` and `deviceName`; a linked device has only the number.
 
 A client that never posts the teardown locks the account out of its own
 subscription after a few plays, which is why this addon runs a background
@@ -1632,19 +1702,6 @@ The service calls this My Stuff in its confirmations and "Favorite" on its
 button, for the same feature.
 
 ## Other endpoints seen but not used
-
-### Active streams
-
-```
-GET /service/api/v1/stream/active/sessions
-→ {"response": [], "status": true}
-```
-
-The concurrency counter's own view of what this account has playing. **Every
-capture caught it empty**, so the list is ground truth and the shape of an
-entry is not — a client can count them honestly, and should render an entry
-from whatever fields it turns out to have rather than from field names nobody
-has seen.
 
 - `GET /service/api/v1/tivo/content?path=homeScreen&...` — also serves an
   alternative home screen shape the web player requests and, in one capture,
