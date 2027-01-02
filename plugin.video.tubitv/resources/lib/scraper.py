@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 # KodiAddon (tubitv)
 #
+import concurrent.futures
 import json
 import os
 import sys
@@ -22,6 +23,8 @@ from resources.lib.tubi_api import MOVIE as HISTORY_MOVIE
 from resources.lib.tubi_api import SERIES as QUEUE_SERIES
 from resources.lib.tubi_api import (DISLIKE, LIKE, RATING_DISLIKED, RATING_LIKED,
                                     UNDISLIKE, UNLIKE)
+
+from resources.lib.tubi_auth import TubiAuthError
 
 uqp = urllib.parse.unquote_plus
 qp = urllib.parse.quote_plus
@@ -554,6 +557,9 @@ class myAddon(t1mAddon):
             if parts[0] == 'mylist':
                 contents = self.api.contents([str(e['content_id']) for e in self.api.queue()])
                 inList = True
+            elif parts[0] in ('reminders', 'leaving'):
+                entries = self.api.reminders() if parts[0] == 'reminders' else self.api.leavingSoon()
+                contents = self.api.contents([str(e['content_id']) for e in entries])
             elif parts[0] == 'related' and len(parts) > 1:
                 contents = self.api.related(parts[1])
             else:
@@ -566,14 +572,34 @@ class myAddon(t1mAddon):
         return(ilist)
 
     def homeRows(self, ilist):
-        """Tubi's own home screen, its rows as folders."""
-        for row in self.api.homescreenAll():
+        """Tubi's own home screen, its rows as folders.
+
+        Signed in, My Reminders and the saved titles about to leave follow
+        them when there are any - Tubi's apps fetch those two apart from the
+        home screen as well. All three are asked for at once.
+        """
+        extras = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            if self.auth is not None and self.auth.signedIn and self.auth.kid is None:
+                extras = [('reminders', 30069, pool.submit(self.api.reminders)),
+                          ('leaving', 30070, pool.submit(self.api.leavingSoon))]
+            rows = self.api.homescreenAll()
+        for row in rows:
             infoList = {'Title': row.get('title'),
                         'Plot': row.get('description')}
             thumb = row.get('thumbnail') or self.addonIcon
             ilist = self.addMenuItem(row.get('title'), 'GS', ilist,
                                      row.get('id') or row.get('slug'),
                                      thumb, self.addonFanart, infoList, isFolder=True)
+        for url, label, asked in extras:
+            try:
+                if asked.result():
+                    ilist = self.addMenuItem(self.localLang(label), 'SE', ilist, url,
+                                             self.addonIcon, self.addonFanart,
+                                             {'Title': self.localLang(label)}, isFolder=True)
+            except TubiApiError as err:
+                # Home itself is fine, so this is no reason to interrupt
+                self.note('no %s row : %s' % (url, err), level=xbmc.LOGWARNING)
         return(ilist)
 
     def getAddonMovies(self, url, ilist):
@@ -712,8 +738,15 @@ class myAddon(t1mAddon):
 
     def doFunction(self, url):
         if url == 'logout' and self.auth is not None:
-            self.auth.signOut()
-            xbmcgui.Dialog().notification(self.addonName, self.localLang(30023))
+            if self.mayLeaveKids():
+                self.auth.signOut()
+                xbmcgui.Dialog().notification(self.addonName, self.localLang(30023))
+            return
+        if url == 'link' and self.auth is not None:
+            self.linkAccount()
+            return
+        if url == 'profile' and self.auth is not None:
+            self.chooseProfile()
             return
         parts = uqp(url).split('|')
         if parts[0] == 'queue' and len(parts) > 2:
@@ -722,6 +755,44 @@ class myAddon(t1mAddon):
             self.toggleRating(parts[1], parts[2], parts[3] == '1')
         elif parts[0] == 'unwatch' and len(parts) > 1:
             self.forget(parts[1])
+
+    def linkAccount(self):
+        """Sign in: with a code to scan or type on a phone, or a password."""
+        # Only here: the QR code maker is no use to a listing
+        from resources.lib import signin
+        if self.mayLeaveKids() and signin.signIn(self.auth, self.localLang):
+            xbmcgui.Dialog().notification(self.addonName, self.localLang(30063))
+            xbmc.executebuiltin('Container.Refresh')
+
+    def chooseProfile(self):
+        """Switch, add and manage the account's profiles."""
+        from resources.lib import profiles
+        if profiles.show(self.auth, self.localLang, self.mayLeaveKids):
+            xbmc.executebuiltin('Container.Refresh')
+
+    def mayLeaveKids(self):
+        """Ask for the account's PIN when a kids profile is being left.
+
+        Only if the account has one, as in Tubi's own apps. When that cannot
+        be found out the answer is no, rather than letting a child through
+        by pulling the network.
+        """
+        if self.auth.kid is None:
+            return True
+        dialog = xbmcgui.Dialog()
+        try:
+            if not self.auth.needsPin():
+                return True
+            pin = dialog.input(self.localLang(30067), type=xbmcgui.INPUT_NUMERIC,
+                               option=xbmcgui.ALPHANUM_HIDE_INPUT)
+            if not pin:
+                return False
+            if self.auth.checkPin(pin):
+                return True
+            dialog.ok(self.addonName, self.localLang(30068))
+        except TubiAuthError as err:
+            dialog.ok(self.addonName, self.localLang(30021) % err)
+        return False
 
     @staticmethod
     def refreshListing():

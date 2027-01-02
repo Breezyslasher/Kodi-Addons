@@ -278,6 +278,19 @@ class TubiApi(object):
         return self.delete(''.join([QUEUE_API, '/api/v2/queues']),
                            [('queue_id', queueId)])
 
+    def reminders(self):
+        """Titles the account asked to be reminded about. Each has a content_id."""
+        data = self.get(''.join([QUEUE_API, '/api/v1/reminders']), [])
+        return [r for r in data.get('reminders') or [] if r.get('content_id')]
+
+    def leavingSoon(self):
+        """Titles the account saved or started that Tubi is about to drop.
+
+        Not the public Leaving Soon category, which browse_list carries.
+        """
+        data = self.get(''.join([QUEUE_API, '/api/v1/leaving_soon']), [])
+        return [t for t in data.get('content_ids') or [] if t.get('content_id')]
+
     def contents(self, contentIds):
         """Fetch several titles at once - there is no bulk endpoint."""
         found = []

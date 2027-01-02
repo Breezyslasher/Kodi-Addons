@@ -172,6 +172,8 @@ FIXTURES = [
                          {'type': 'hlsv3', 'manifest': {'url': 'https://cdn.test/live.m3u8'}}]}}}),
     ('/content/epg/programming', {'rows': [{'content_id': 'c1', 'programs': [{'title': 't'}]}]}),
     ('/api/v2/queues', {'queues': [{'id': 'q1', 'content_id': '1'}, {'id': 'q2', 'content_id': '7'}]}),
+    ('/api/v1/reminders', {'reminders': [{'content_id': 1, 'content_type': 'movie'}]}),
+    ('/api/v1/leaving_soon', {'content_ids': []}),
     ('/api/v2/view_history', {'items': [{'id': 'h1', 'content_id': '1'}]}),
     # What the account thinks of the title: the report must not repeat it.
     ('/user/preferences/rate/title/', {'status': 'liked'}),
@@ -279,6 +281,8 @@ check('login says the session was saved, not checked here',
 check('the account token was sent', line(lines, 'Access token'), 'OK  Access token: account token')
 check('My List', line(lines, 'My List'), 'OK  My List: 2 saved')
 check('Continue Watching', line(lines, 'Continue Watching'), 'OK  Continue Watching: 1 in progress')
+check('My Reminders', line(lines, 'My Reminders'), 'OK  My Reminders: 1 set')
+check('Leaving soon', line(lines, 'Leaving soon from My List'), 'OK  Leaving soon from My List: 0 titles')
 check('Home', line(lines, 'Home'), 'OK  Home: 1 rows')
 check('Rating', line(lines, 'Rating'), 'OK  Rating: answered')
 for fragment in ('/api/v2/queues', '/api/v2/view_history', '/user/preferences/rate/title/'):
@@ -295,8 +299,8 @@ check('nothing failed', failed, 0)
 check('anonymous', line(lines, 'Login'), 'OK  Login: not signed in, anonymous')
 check('the device token was sent', line(lines, 'Access token'), 'OK  Access token: device token')
 check('the account steps are skipped, and say so',
-      line(lines, 'My List, Continue Watching, Rating'),
-      'SKIP  My List, Continue Watching, Rating: not signed in')
+      line(lines, 'My List, Continue Watching, Reminders, Rating'),
+      'SKIP  My List, Continue Watching, Reminders, Rating: not signed in')
 check('and never asked', [u for u, _ in SEEN if 'queues' in u or 'view_history' in u or 'rate/' in u], [])
 check('Home is checked signed out too', line(lines, 'Home'), 'OK  Home: 1 rows')
 
@@ -321,8 +325,8 @@ check('and the report says why it failed',
       line(lines, 'Login'), 'FAIL  Login: TubiAuthError, could not reach Tubi')
 check('the device token still goes out', line(lines, 'Access token'), 'OK  Access token: device token')
 check('so the account steps are skipped, not failed',
-      line(lines, 'My List, Continue Watching, Rating'),
-      'SKIP  My List, Continue Watching, Rating: not signed in')
+      line(lines, 'My List, Continue Watching, Reminders, Rating'),
+      'SKIP  My List, Continue Watching, Reminders, Rating: not signed in')
 
 # --------------------------------------- a session that expired, renewal fails
 print('\na saved session past its expiry that cannot be renewed')
@@ -334,8 +338,8 @@ check('the stale session is still cached, so signedIn alone would say yes',
 check('but the token sent is the device\'s, and the report says so',
       line(lines, 'Access token'), 'OK  Access token: device token')
 check('and the account steps are not tried with it',
-      line(lines, 'My List, Continue Watching, Rating'),
-      'SKIP  My List, Continue Watching, Rating: not signed in')
+      line(lines, 'My List, Continue Watching, Reminders, Rating'),
+      'SKIP  My List, Continue Watching, Reminders, Rating: not signed in')
 
 # ------------------------------------------------------------------ playback
 print('\nplayback and licence')

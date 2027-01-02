@@ -201,3 +201,167 @@ msgstr ""
 msgctxt "#30060"
 msgid "Play unencrypted titles with InputStream Adaptive (off: Kodi's own player)"
 msgstr ""
+
+msgctxt "#30061"
+msgid "Sign in"
+msgstr ""
+
+msgctxt "#30062"
+msgid "On a phone or computer, go to [B]%s[/B][CR]and enter the code  [B]%s[/B]"
+msgstr ""
+
+msgctxt "#30063"
+msgid "Signed in to Tubi"
+msgstr ""
+
+msgctxt "#30064"
+msgid "That code has run out. Get a new one?"
+msgstr ""
+
+msgctxt "#30065"
+msgid "Profiles"
+msgstr ""
+
+msgctxt "#30066"
+msgid "Sign in again to use this profile here."
+msgstr ""
+
+msgctxt "#30067"
+msgid "Enter the PIN to leave the kids profile"
+msgstr ""
+
+msgctxt "#30068"
+msgid "That is not the right PIN"
+msgstr ""
+
+msgctxt "#30069"
+msgid "My Reminders"
+msgstr ""
+
+msgctxt "#30070"
+msgid "Leaving soon from My List"
+msgstr ""
+
+msgctxt "#30071"
+msgid "Profile: %s"
+msgstr ""
+
+msgctxt "#30072"
+msgid "Sign in to Tubi first"
+msgstr ""
+
+msgctxt "#30073"
+msgid "With a code you scan with a phone or enter at tubitv.com/activate, where Google and emailed codes work too, with a link Tubi emails you, or with email and password. No password is kept."
+msgstr ""
+
+msgctxt "#30074"
+msgid "Device Code"
+msgstr ""
+
+msgctxt "#30075"
+msgid "Email / Password"
+msgstr ""
+
+msgctxt "#30076"
+msgid "Tubi login"
+msgstr ""
+
+msgctxt "#30078"
+msgid "%s left. Press Back to cancel."
+msgstr ""
+
+msgctxt "#30079"
+msgid "QR Code"
+msgstr ""
+
+msgctxt "#30080"
+msgid "Add a kids profile..."
+msgstr ""
+
+msgctxt "#30081"
+msgid "Manage kids profiles..."
+msgstr ""
+
+msgctxt "#30082"
+msgid "Set the PIN for leaving kids profiles..."
+msgstr ""
+
+msgctxt "#30083"
+msgid "%s (ages %s)"
+msgstr ""
+
+msgctxt "#30084"
+msgid "The child's first name"
+msgstr ""
+
+msgctxt "#30085"
+msgid "What is it for?"
+msgstr ""
+
+msgctxt "#30086"
+msgid "Ages %s"
+msgstr ""
+
+msgctxt "#30087"
+msgid "Tubi did not accept that. Is the password right?"
+msgstr ""
+
+msgctxt "#30088"
+msgid "New PIN, 4 digits"
+msgstr ""
+
+msgctxt "#30089"
+msgid "The PIN has to be 4 digits"
+msgstr ""
+
+msgctxt "#30090"
+msgid "Tubi asks for your password to do this, and this account has none. Please do it on tubitv.com, in Account Settings."
+msgstr ""
+
+msgctxt "#30091"
+msgid "Your Tubi password (it is not kept)"
+msgstr ""
+
+msgctxt "#30092"
+msgid "Set a PIN, so that leaving a kids profile takes it?"
+msgstr ""
+
+msgctxt "#30093"
+msgid "Created %s"
+msgstr ""
+
+msgctxt "#30094"
+msgid "Rename"
+msgstr ""
+
+msgctxt "#30095"
+msgid "Change ages"
+msgstr ""
+
+msgctxt "#30096"
+msgid "Delete"
+msgstr ""
+
+msgctxt "#30097"
+msgid "PIN set"
+msgstr ""
+
+msgctxt "#30098"
+msgid "Delete the profile [B]%s[/B], with its list and history? It goes from your Tubi account on every device, and cannot be brought back."
+msgstr ""
+
+msgctxt "#30099"
+msgid "Deleted %s"
+msgstr ""
+
+msgctxt "#30100"
+msgid "Email Link"
+msgstr ""
+
+msgctxt "#30101"
+msgid "If [B]%s[/B] has a Tubi account, Tubi is emailing it a sign-in link.[CR]Open the link on any device and wait here."
+msgstr ""
+
+msgctxt "#30102"
+msgid "The link was not opened in time. Check the address and the spam folder. Send another?"
+msgstr ""

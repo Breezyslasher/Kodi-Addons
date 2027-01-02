@@ -165,7 +165,7 @@ def run(on_step, addon, headers, with_playback=False):
         headers = report.step('Access token', lambda: check_token(auth, dict(headers)))
         if headers:
             api = TubiApi(headers, auth.deviceId, userId=auth.userId,
-                          kids=addon.getSetting('kids_mode') == 'true')
+                          kids=auth.kid is not None or addon.getSetting('kids_mode') == 'true')
             # Only an account has these. Gone by the token actually sent, not
             # by signedIn: a cached session that expired and failed to renew
             # leaves signedIn true while the device token went out instead.
@@ -173,8 +173,10 @@ def run(on_step, addon, headers, with_playback=False):
             if signedIn:
                 report.step('My List', lambda: check_my_list(api))
                 report.step('Continue Watching', lambda: check_history(api))
+                report.step('My Reminders', lambda: check_reminders(api))
+                report.step('Leaving soon from My List', lambda: check_leaving(api))
             else:
-                report.skip('My List, Continue Watching, Rating', 'not signed in')
+                report.skip('My List, Continue Watching, Reminders, Rating', 'not signed in')
             report.step('Home', lambda: check_home(api))
             categories = report.step('Categories', lambda: check_categories(api))
             items = content = None
@@ -214,7 +216,7 @@ def check_login(auth):
     call, is what shows whether its token still works.
     """
     auth.retryNow()
-    before = (auth.cache.get('user') or {}).get('access_token')
+    before = auth.active.get('access_token')
     session = auth.session()
     if session is None:
         return None, 'not signed in, anonymous'
@@ -245,6 +247,18 @@ def check_history(api):
     """Continue Watching, read the way every listing reads it for resume points"""
     entries = api.history()
     return entries, '%d in progress' % len(entries)
+
+
+def check_reminders(api):
+    """The reminders Home adds a row for"""
+    entries = api.reminders()
+    return entries, '%d set' % len(entries)
+
+
+def check_leaving(api):
+    """The saved titles about to leave, which Home adds a row for"""
+    entries = api.leavingSoon()
+    return entries, '%d titles' % len(entries)
 
 
 def check_rating(api, content):
