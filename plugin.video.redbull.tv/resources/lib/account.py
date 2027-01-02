@@ -39,6 +39,7 @@ import time
 import uuid
 
 try:  # Python 3
+    from http.client import HTTPException
     from http.cookiejar import CookieJar
     from urllib.error import HTTPError
     from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
@@ -83,6 +84,15 @@ def claims(jwt):
         return json.loads(base64.urlsafe_b64decode(part + '=' * (-len(part) % 4)).decode('utf-8'))
     except (IndexError, ValueError, AttributeError):
         return {}
+
+
+def read_json(text):
+    """json.loads, without half emoji: a title cut in the middle of one
+    crashes Kodi 21 when it is shown."""
+    data = json.loads(text)
+    if re.search(r'\\u[dD][89a-fA-F]', text):
+        data = json.loads(json.dumps(data, ensure_ascii=False).encode('utf-8', 'replace').decode('utf-8'))
+    return data
 
 
 def _http_json(url, timeout=20):
@@ -281,7 +291,7 @@ class Account(object):
         account.redbull.com, as the older ones did (its page loops since 2027-01)."""
         try:
             return cls._device_code()
-        except (SignInError, IOError, ValueError, KeyError) as exc:
+        except (SignInError, IOError, HTTPException, ValueError, KeyError) as exc:
             # Not the answer itself: it could hold a code
             LOG.info('device code: %s; the older way instead', exc if isinstance(exc, SignInError) else type(exc).__name__)
         code = _http_json(ACCOUNT + '/api/v1/activation/new-token')
@@ -393,7 +403,7 @@ class Account(object):
             if exc.code == 208:            # 'Already Reported': already in / not in the list
                 return None
             raise SignInError('%s %s: %s' % (method, url.split('/users/')[0], exc.code))
-        return json.loads(body) if body.strip().startswith(('{', '[')) else None
+        return read_json(body) if body.strip().startswith(('{', '[')) else None
 
     def _users(self, base, localized=False):
         from urllib.parse import quote

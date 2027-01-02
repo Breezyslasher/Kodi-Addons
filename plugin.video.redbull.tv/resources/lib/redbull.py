@@ -23,10 +23,12 @@ class RedBullTV():
     # add-on's interpreter is reused between calls (reuselanguageinvoker), so
     # without this one token would live as long as Kodi does.
     SESSION_TTL = 3600
+    TIMEOUT = 10        # seconds a request may wait: Kodi's exit and Cancel wait for it
 
     def __init__(self):
         self._token, self._token_at, self._country = None, 0, 'us'
         self._no_session_at = 0
+        self.canceled = None        # Test connection's Cancel button, while it runs
 
     @property
     def token(self):
@@ -219,13 +221,17 @@ class RedBullTV():
         Each row's name is in the row itself, so they are asked together."""
         from concurrent.futures import ThreadPoolExecutor
         rows = self.catalogue('products', uid).get('collections') or []
+        missed = []
 
         def look(row):
+            if len(missed) > 2:                  # it stopped answering: don't wait for every row
+                return None
             address = (row.get('request_data') or {}).get('url') or ''
             account = next((name for name in ('favorites', 'continueWatching') if '/%s/' % name in address), None)
             try:
                 found = self.get_row(row['id'], limit=1, fallback=False)
-            except IOError:
+            except IOError as exc:
+                missed.append(exc)
                 return None
             if not account and not found['items']:
                 return None
@@ -233,7 +239,10 @@ class RedBullTV():
                         first=(found['items'] or [None])[0], account=account)
 
         with ThreadPoolExecutor(8) as pool:
-            return [row for row in pool.map(look, [r for r in rows if r.get('id')]) if row]
+            found = [row for row in pool.map(look, [r for r in rows if r.get('id')]) if row]
+        if len(missed) > 2:
+            raise missed[0]
+        return found
 
     def get_play_url(self, uid):
         return self.REDBULL_STREAMS + uid + '/' + self.token + '/playlist.m3u8'
@@ -251,11 +260,20 @@ class RedBullTV():
         except ImportError:  # Python 2
             from urllib2 import Request, URLError, urlopen
 
+        from http.client import HTTPException
+        from account import read_json
+
+        # A search's address holds the listener's own words: never logged or shown
+        address = url.split('?', 1)[0]
+        if xbmc.Monitor().abortRequested() or (self.canceled and self.canceled()):
+            raise IOError('stopped')
         request = Request(url)
         if use_token:
             request.add_header('Authorization', self.token)
         try:
-            response = urlopen(request, timeout=20)
+            text = to_unicode(urlopen(request, timeout=self.TIMEOUT).read())
+        except (HTTPException, UnicodeDecodeError) as exc:   # an answer cut off, or not text
+            raise IOError('{kind} from {url}'.format(kind=type(exc).__name__, url=address))  # pylint: disable=raise-missing-from
         except URLError as exc:
             if use_token and retry and getattr(exc, 'code', None) in (401, 403):
                 self._token = None  # the session token lapsed: a new one, once
@@ -264,18 +282,18 @@ class RedBullTV():
                 # Red Bull still lists some retired collections (Discover's
                 # 'Athletes'); treat them as empty, so the menu says 'No
                 # results' instead of 'Error getting data'.
-                xbmc.log('Not found: {url}'.format(url=url.split('?', 1)[0]), xbmc.LOGDEBUG)
+                xbmc.log('Not found: {url}'.format(url=address), xbmc.LOGDEBUG)
                 return {}
             raise IOError(str(exc.reason))  # pylint: disable=raise-missing-from
 
-        from json import loads
-        # The address only, at debug level: a search's query is the listener's own words.
-        xbmc.log('Access: {url}'.format(url=url.split('?', 1)[0]), xbmc.LOGDEBUG)
-        # NOTE: With Python 3.5 and older json.loads() does not support bytes or bytearray, so we convert to unicode
+        xbmc.log('Access: {url}'.format(url=address), xbmc.LOGDEBUG)
         try:
-            return loads(to_unicode(response.read()))
+            data = read_json(text)
         except ValueError:
-            raise IOError('not JSON from {url}'.format(url=url))  # pylint: disable=raise-missing-from
+            data = None
+        if not isinstance(data, dict):
+            raise IOError('no usable answer from {url}'.format(url=address))
+        return data
 
     def _iptv_id(self, uid):
         """IPTV Manager channel id: 'redbulltv' stays World of Red Bull's (the
