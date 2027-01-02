@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2027.1.2" provider-name="Breezyslasher">
+<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2027.1.2.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -13,7 +13,7 @@
 		<summary lang="en_GB">Shout! TV (formerly Shout! Factory TV): cult films, classic TV and live channels (unofficial)</summary>
 		<description lang="en_GB">Browse and play Shout! TV's catalogue -- films and TV shows by row and genre, shows by season, and its live channels, also in Kodi's TV guide through IPTV Manager. Streams are clear HLS through InputStream Adaptive, with subtitles; no DRM module is needed.
 
-Shout! TV's free, ad-supported tier needs a free account: choose Sign in and use a code on your phone, or its email and password (sign up at watch.shout-tv.com). A paid account works too.
+Shout! TV's free, ad-supported tier needs a free account: choose Login and use a code on your phone, or its email and password (sign up at watch.shout-tv.com). A paid account works too.
 
 This add-on uses Shout! TV's undocumented web API and may need updating when the service changes.</description>
 		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Shout! Studios or Endeavor Streaming.</disclaimer>
@@ -26,6 +26,10 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.2.1
+- Signed out, the first page shows Login, which offers
+  Email / Password or Device Code
+
 2027.1.2
 - One Sign in setting: with a code you enter at watch.shout-tv.com/tv-login
   on a phone or computer (no password kept in Kodi), or email and password

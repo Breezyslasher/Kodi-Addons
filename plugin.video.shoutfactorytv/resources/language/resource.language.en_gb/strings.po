@@ -22,7 +22,7 @@ msgid "Password"
 msgstr ""
 
 msgctxt "#32003"
-msgid "Sign out"
+msgid "Logout"
 msgstr ""
 
 msgctxt "#32004"
@@ -78,7 +78,7 @@ msgid "Search"
 msgstr ""
 
 msgctxt "#32110"
-msgid "Shout! TV's free tier needs a free account. Choose Sign in in the add-on settings (sign up at watch.shout-tv.com)."
+msgid "Shout! TV's free tier needs a free account. Choose Login in the add-on settings (sign up at watch.shout-tv.com)."
 msgstr ""
 
 msgctxt "#32111"
@@ -270,15 +270,11 @@ msgid "Your account has the free Shout! TV plan, with ads."
 msgstr ""
 
 msgctxt "#32188"
-msgid "With a code on your phone or computer"
+msgid "Device Code"
 msgstr ""
 
 msgctxt "#32189"
-msgid "With email and password"
-msgstr ""
-
-msgctxt "#32190"
-msgid "Sign in to Shout! TV (a free account works)"
+msgid "Email / Password"
 msgstr ""
 
 msgctxt "#32191"
@@ -286,7 +282,7 @@ msgid "On your phone or computer, open {page}[CR]sign in there and enter this co
 msgstr ""
 
 msgctxt "#32192"
-msgid "The code was not entered in time. Sign in again for a new one."
+msgid "The code was not entered in time. Choose Login again for a new one."
 msgstr ""
 
 msgctxt "#32193"
@@ -298,5 +294,5 @@ msgid "With a code you enter on Shout! TV's website, so no password is kept in K
 msgstr ""
 
 msgctxt "#32195"
-msgid "Sign in"
+msgid "Login"
 msgstr ""

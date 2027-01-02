@@ -598,13 +598,19 @@ def queue_next(api, season_id, episode_id):
     ku.log("autoplay: queued %s" % nxt.get("title"))
 
 
-def need_login(api, exc=None, reopen=False):
-    """A wrong email or password says so, then choose how to sign in. reopen:
-    open the add-on's first page after signing in."""
+def need_login(api, exc=None, home=False):
+    """Signed out: the first page is then just Login; any other page asks
+    how to sign in. A wrong email or password says so."""
+    if home:
+        icon = {"icon": ku.addon().getAddonInfo("icon"), "fanart": ku.addon().getAddonInfo("fanart")}
+        li = xbmcgui.ListItem("[B]%s[/B]" % ku.localize(32195), offscreen=True)
+        li.setArt(icon)
+        xbmcplugin.addDirectoryItem(HANDLE, url_for(action="sign_in"), li, False)
+        end("files", cache=False)
     if isinstance(exc, BadLogin):
         ku.ok_dialog(ku.localize(32116))
-    if sign_in(api) and reopen:
-        xbmc.executebuiltin("ActivateWindow(Videos,%s,return)" % BASE)
+    if not home:
+        sign_in(api)
 
 
 def keep_login(email, password):
@@ -614,12 +620,11 @@ def keep_login(email, password):
 
 
 def sign_in(api):
-    """Settings > Sign in: with a code or with email and password; True when
-    signed in."""
-    i = xbmcgui.Dialog().select(ku.localize(32190), [ku.localize(32188), ku.localize(32189)])
+    """Login: with email and password or with a code; True when signed in."""
+    i = xbmcgui.Dialog().contextmenu([ku.localize(32189), ku.localize(32188)])
     if i == 0:
-        return code_login(api)
-    return password_login(api) if i == 1 else False
+        return password_login(api)
+    return code_login(api) if i == 1 else False
 
 
 def password_login(api):
@@ -753,7 +758,8 @@ def router(paramstring):
         test_connection(api)
         return
     if action == "sign_in":
-        sign_in(api)
+        if sign_in(api):
+            xbmc.executebuiltin("Container.Refresh")
         return
     if action == "plan":
         show_plan(api)
@@ -764,6 +770,7 @@ def router(paramstring):
         save_state(api)
         keep_login("", "")                     # or the next page would sign in again
         ku.notify(ku.localize(32112))
+        xbmc.executebuiltin("Container.Refresh")
         return
     try:
         if action is None:
@@ -864,9 +871,9 @@ def router(paramstring):
         ku.log_error("%s: %s" % (action, exc))
         if action in ("play", "play_live"):
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
-        else:
+        elif action is not None:
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
-        need_login(api, exc, reopen=action is None)
+        need_login(api, exc, home=action is None)
     except (ApiError, Exception) as exc:  # noqa: BLE001  surface, don't crash Kodi
         ku.log_error("%s failed: %r" % (action, exc))
         ku.notify(ku.localize(32111), icon=xbmcgui.NOTIFICATION_ERROR)
