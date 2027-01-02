@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2027.1.4" provider-name="Breezyslasher">
+<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2027.1.4.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -26,6 +26,9 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.4.1
+- A login can no longer get lost when Kodi runs the add-on twice at once
+
 2027.1.4
 - No account needed: most films, episodes and channels play without one
 - A title that needs a free account offers Login
@@ -55,9 +58,6 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
 - The Test connection play no longer clears the resume point of the title it plays
 - Test connection: its log holds no addresses or tokens,
   and it stops when Kodi quits
-
-2026.12.29.1
-- Test connection can also play a title for a few seconds (asked first)
 		</news>
 	</extension>
 </addon>
