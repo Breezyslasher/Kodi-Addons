@@ -117,6 +117,9 @@ def _genres(item):
 
 HAVE = {"account": False}                      # set by router()
 LOCKED = ("DENIED", "GRANTED_ON_SUBSCRIPTION", "GRANTED_ON_PURCHASE")
+# Pages and changes that are an account's own: a guest is asked to log in
+ACCOUNT_ONLY = ("history", "favourites", "fav_set", "fav_channel", "lists", "watchlist", "wl_add", "wl_remove",
+                "wl_new", "wl_rename", "wl_delete")
 
 
 def list_menu(li, i, in_list=None, favourite=False):
@@ -264,11 +267,32 @@ def next_page(**kw):
 
 # -- routes ------------------------------------------------------------------
 
+def login_entry():
+    li = xbmcgui.ListItem("[B]%s[/B]" % ku.localize(32195), offscreen=True)
+    li.setArt({"icon": ku.addon().getAddonInfo("icon"), "fanart": ku.addon().getAddonInfo("fanart")})
+    xbmcplugin.addDirectoryItem(HANDLE, url_for(action="sign_in"), li, False)
+
+
+def first_page(api):
+    try:
+        buckets = api.home()
+    except BadLogin:
+        raise
+    except LoginRequired:
+        # A sign-in by code ended and could not be renewed: say so, go on as a guest
+        HAVE["account"] = api.has_account()
+        ku.notify(ku.localize(32112))
+        buckets = api.home()
+    rows(buckets, extras=api.extras())
+
+
 def rows(buckets, section=None, extras=()):
     if section is None:
+        if not HAVE["account"]:
+            login_entry()
         folder(ku.localize(32102), url_for(action="search_menu"), {"icon": "DefaultAddonsSearch.png"})
-        folder(ku.localize(32104), url_for(action="history"), {"icon": "DefaultRecentlyAddedEpisodes.png"})
         if HAVE["account"]:
+            folder(ku.localize(32104), url_for(action="history"), {"icon": "DefaultRecentlyAddedEpisodes.png"})
             folder(ku.localize(32152), url_for(action="lists"), {"icon": "DefaultPlaylist.png"})
             folder(ku.localize(32170), url_for(action="favourites"), {"icon": "DefaultFavourites.png"})
         folder(ku.localize(32173), url_for(action="browse_menu"), {"icon": "DefaultMovieTitle.png"})
@@ -283,7 +307,8 @@ def rows(buckets, section=None, extras=()):
             if section:
                 kw["section"] = section
             folder(b["name"], url_for(**kw))
-    end("files")
+    # A guest's first page is not cached: it changes with a login made elsewhere
+    end("files", cache=section is not None or HAVE["account"])
 
 
 def bucket(api, exid, name, section=None, last=None):
@@ -518,8 +543,8 @@ def sync_progress(api, vid, session_id, url):
     Continue Watching and resume match the website and apps. Runs in this
     plugin call after the stream is handed to Kodi; ends when this stream
     stops (or another one starts). Not for Test connection's play
-    (ku.SELFTEST_PLAY): that is never reported."""
-    if not (session_id and ku.get_setting_bool("sync_progress", True)):
+    (ku.SELFTEST_PLAY): that is never reported. Nor is a guest's."""
+    if not (session_id and api.has_account() and ku.get_setting_bool("sync_progress", True)):
         return
     if ku.selftest_playing():
         ku.log("progress sync: Test connection's play, nothing reported")
@@ -546,7 +571,7 @@ def sync_progress(api, vid, session_id, url):
     pos, sent_at, sent_pos = 0, 0, -1
 
     def send(p):
-        if ku.selftest_playing():
+        if ku.selftest_playing() or not api.has_account():     # the login can end while playing
             return
         try:
             api.heartbeat(vid, session_id, started, p)
@@ -601,18 +626,15 @@ def queue_next(api, season_id, episode_id):
 
 
 def need_login(api, exc=None, home=False):
-    """Signed out: the first page is then just Login; any other page asks
-    how to sign in. A wrong email or password says so."""
+    """An account is needed: asks how to sign in. A saved email or password
+    that Shout! TV refuses says so; the first page is then just Login."""
     if home:
-        icon = {"icon": ku.addon().getAddonInfo("icon"), "fanart": ku.addon().getAddonInfo("fanart")}
-        li = xbmcgui.ListItem("[B]%s[/B]" % ku.localize(32195), offscreen=True)
-        li.setArt(icon)
-        xbmcplugin.addDirectoryItem(HANDLE, url_for(action="sign_in"), li, False)
+        login_entry()
         end("files", cache=False)
     if isinstance(exc, BadLogin):
         ku.ok_dialog(ku.localize(32116))
-    if not home:
-        sign_in(api)
+    if not home and sign_in(api):
+        xbmc.executebuiltin("Container.Refresh")
 
 
 def keep_login(email, password):
@@ -773,6 +795,9 @@ def code_login(api, screen=CodeDialog):
 
 def show_plan(api):
     """Settings > Show my plan."""
+    if not api.has_account():
+        ku.ok_dialog(ku.localize(32200))
+        return
     try:
         have = [name for name, active in api.plans() if active]
     except LoginRequired as exc:
@@ -826,7 +851,7 @@ def router(paramstring):
     try:
         if iptv.handle(sys.argv[0] if sys.argv else "", params.get("port"), api, log=ku.log):
             return
-    except Exception as exc:  # noqa: BLE001  no account yet, or the service down
+    except Exception as exc:  # noqa: BLE001  login refused, or the service down
         ku.log_error("IPTV Manager: %r" % (exc,))
         return
     finally:
@@ -850,8 +875,10 @@ def router(paramstring):
         xbmc.executebuiltin("Container.Refresh")
         return
     try:
+        if action in ACCOUNT_ONLY and not HAVE["account"]:
+            raise LoginRequired("needs an account")
         if action is None:
-            rows(api.home(), extras=api.extras())
+            first_page(api)
         elif action == "section":
             rows(api.section(params["name"]), section=params["name"])
         elif action == "bucket":
@@ -943,6 +970,10 @@ def router(paramstring):
     except NotEntitled as exc:
         ku.log("%s: %s" % (action, exc))
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
+        if exc.needs_account and not api.has_account():
+            ku.notify(ku.localize(32199))      # why the login menu opens
+            need_login(api)
+            return
         ku.ok_dialog(ku.localize(32184) % " / ".join(exc.plans) if exc.plans else ku.localize(32114))
     except LoginRequired as exc:
         ku.log_error("%s: %s" % (action, exc))

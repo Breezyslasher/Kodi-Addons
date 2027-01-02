@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Drive the add-on's own router against the live Shout! TV, without Kodi.
 
-Signs in with the repository owner's free account (SHOUT_EMAIL /
-SHOUT_PASSWORD, GitHub Actions secrets; never printed), stubs the xbmc*
-modules, then walks what a user would: home rows, a film row and a film, a
+Stubs the xbmc* modules and first goes through the add-on as a guest, without
+an account. Then signs in with the repository owner's free account
+(SHOUT_EMAIL / SHOUT_PASSWORD, GitHub Actions secrets; never printed) and walks what a user would: home rows, a film row and a film, a
 genre, a show -> season -> episode, Live channels and one channel -- each play
 must resolve to clear HLS whose first variant lists segments -- and the IPTV
 Manager channel list and guide. Prints no credentials, tokens or signed URL
 queries. Runs on GitHub's runners (endpoint-checks.yml). Exits non-zero
-on any failure; skips (exit 0) when the secrets are not set.
+on any failure; without the secrets only the guest part runs.
 """
 
 import os
@@ -23,11 +23,8 @@ import requests
 HERE = os.path.dirname(os.path.abspath(__file__))
 ADDON = os.path.dirname(HERE)
 PROFILE = tempfile.mkdtemp(prefix="shouttv-profile-")
-SETTINGS = {"use_isa": "true", "debug_log": "true",
-            "email": os.environ.get("SHOUT_EMAIL", ""), "password": os.environ.get("SHOUT_PASSWORD", "")}
-if not (SETTINGS["email"] and SETTINGS["password"]):
-    print("SHOUT_EMAIL / SHOUT_PASSWORD not set; skipping")
-    sys.exit(0)
+ACCOUNT = {"email": os.environ.get("SHOUT_EMAIL", ""), "password": os.environ.get("SHOUT_PASSWORD", "")}
+SETTINGS = {"use_isa": "true", "debug_log": "true", "email": "", "password": ""}      # a guest first
 LOG, RESULT, failures = [], {}, []
 
 
@@ -38,7 +35,8 @@ def _mod(name):
 
 
 xbmc = _mod("xbmc")
-xbmc.LOGINFO, xbmc.LOGERROR, xbmc.LOGDEBUG = 1, 3, 0
+xbmc.LOGINFO, xbmc.LOGWARNING, xbmc.LOGERROR, xbmc.LOGDEBUG = 1, 2, 3, 0
+xbmc.getInfoLabel = lambda *a: "test"
 xbmc.log = lambda msg, level=1: LOG.append(msg)
 xbmc.getLanguage = lambda *a: "en"
 xbmc.PLAYLIST_VIDEO = 1
@@ -224,9 +222,16 @@ p.addSortMethod = lambda *a: None
 p.setContent = lambda *a: None
 p.addDirectoryItem = lambda h, url, li, isFolder=False: RESULT.setdefault("items", []).append((url, li, isFolder))
 p.endOfDirectory = lambda h, succeeded=True, cacheToDisc=True: RESULT.update(ok=succeeded)
-p.setResolvedUrl = lambda h, ok, li: RESULT.update(resolved=ok, li=li)
 
-SECRETS = [SETTINGS["email"], SETTINGS["password"]]
+
+def _resolved(h, ok, li):
+    LOG.append("RESOLVED %s" % ok)
+    RESULT.update(resolved=ok, li=li)
+
+
+p.setResolvedUrl = _resolved
+
+SECRETS = [s for s in ACCOUNT.values() if s]
 
 
 def scrub(text):
@@ -276,7 +281,8 @@ def step(name, query, want_items=True):
     return items
 
 
-def check_play(name, query):
+def check_play(name, query, segment=False):
+    """segment: also fetch a piece of the video, from the middle."""
     res = run(query)
     li = res.get("li")
     ok, detail = False, "not resolved"
@@ -294,6 +300,12 @@ def check_play(name, query):
             segs = vr.text.count("#EXTINF")
             keys = sorted(set(re.findall(r"#EXT-X-KEY:METHOD=[A-Z0-9-]+", vr.text)))
             sections = vr.text.count("#EXT-X-DISCONTINUITY") + 1
+            if segment and segs:
+                parts = [l for l in vr.text.splitlines() if l and not l.startswith("#")]
+                sr = requests.get(urllib.parse.urljoin(vr.url, parts[len(parts) // 2]), timeout=30,
+                                  headers={"User-Agent": "Mozilla/5.0"})
+                if sr.status_code not in (200, 206) or len(sr.content) < 10000:
+                    segs = 0
         ok = r.status_code == 200 and r.text.startswith("#EXTM3U") and segs > 0 and \
             not any("SAMPLE-AES" in k for k in keys)
         detail = "%s variants=%d segs=%d sections=%d keys=%s subs=%d isa=%s" % (
@@ -320,7 +332,119 @@ def first(items, folder=None, label=None):
     return None, None
 
 
+def check(name, ok):
+    print("%s  %s" % ("OK  " if ok else "FAIL", name))
+    if not ok:
+        failures.append(name)
+
+
+from unittest import mock  # noqa: E402
+
+
+def text_of(sid):
+    return Addon().getLocalizedString(sid)
+
+
+def logged(mark, since):
+    """Where in the log, from `since` on, a line has `mark`; -1 if none has."""
+    return next((n for n, line in enumerate(LOG) if n >= since and mark in line), -1)
+
+
+def saved():
+    return default.ku.read_json(default.STATE_FILE, {})
+
+
+def check_guest_page(name):
+    labels = [li.label for u, li, f in run("").get("items") or []]
+    check(name, labels[:1] == ["[B]Login[/B]"] and len(labels) > 8 and "MOST POPULAR" in labels
+          and not {text_of(i) for i in (32104, 32152, 32170)} & set(labels))
+
+
+def asks_login(name, query):
+    """Refused, and only then the login menu."""
+    since = len(LOG)
+    run(query)
+    no, menu = logged("RESOLVED False", since), logged("CONTEXTMENU", since)
+    check(name, 0 <= no < menu and logged("RESOLVED True", since) < 0 and logged(text_of(32199), since) > 0)
+
+
+# -- as a guest ---------------------------------------------------------------
+print("As a guest")
+check_guest_page("first page: Login and the catalogue, no account pages")
+guest_state = saved()
+check("a guest's token is kept", guest_state.get("guest") and guest_state.get("token"))
+gapi = default.get_api()
+check("  it is not an account", not gapi.signed_in() and not gapi.has_account())
+grid, glast = [], None
+for _page in range(8):
+    gitems, glast = gapi.browse("VOD", "title", glast)
+    grid += gitems
+    if {"GRANTED", "GRANTED_ON_SIGN_IN"} <= {i["accessLevel"] for i in grid} or not glast:
+        break
+for level in ("GRANTED", "GRANTED_ON_SIGN_IN"):
+    found = next((i for i in grid if i["accessLevel"] == level), None)
+    if not found:
+        check("a title with %s" % level, False)
+    elif level == "GRANTED":
+        check_play("play a title", "action=play&id=%s" % found["id"], segment=True)
+    else:
+        asks_login("a title that needs an account offers Login", "action=play&id=%s" % found["id"])
+gchans = gapi.channels()
+found = next((c for c in gchans if c["access"] == "GRANTED"), None)
+if found:
+    check_play("play a channel", "action=play_live&id=%s" % found["id"], segment=True)
+else:
+    check("a channel for guests", False)
+found = next((c for c in gchans if c["access"] == "GRANTED_ON_SIGN_IN"), None)
+if found:                              # there need not be one
+    asks_login("a channel that needs an account offers Login", "action=play_live&id=%s" % found["id"])
+with mock.patch.object(default.ShoutTV, "_send", side_effect=AssertionError("sent")) as sent:
+    since = len(LOG)
+    for query in ("action=history", "action=lists", "action=favourites", "action=wl_add&id=1", "action=fav_set&id=1&on=1"):
+        run(query)
+    default.sync_progress(default.get_api(), "1", "session", "https://x.example/a.m3u8")
+    check("account pages offer Login, nothing is changed or reported",
+          not sent.called and sum("CONTEXTMENU" in line for line in LOG[since:]) == 5)
+since = len(LOG)
+run("action=plan")
+check("Show my plan: nobody is logged in", logged(text_of(32200), since) > 0)
+check("the token is used again", saved().get("token") == guest_state["token"])
+early = default.ShoutTV(state=dict(guest_state, token_at=0))
+early.home()                           # Shout! TV refuses to renew a new token: it is kept
+check("  also when a renewal is asked too early", early.state["token"] == guest_state["token"])
+default.ku.write_json(default.STATE_FILE, dict(guest_state, token="old", refresh="old"))
+check_guest_page("a token that ended is replaced")
+check("  by a new guest's", saved().get("guest") and saved()["token"] != "old")
+default.ku.write_json(default.STATE_FILE, {"token": "old", "refresh": "old", "by_code": True, "account": ""})
+since = len(LOG)
+check_guest_page("a code login that ended goes on as a guest")
+check("  and says so", logged(text_of(32112), since) > 0)
+SETTINGS.update(email="x@example.com", password="wrong")
+with mock.patch.object(default.ShoutTV, "login", side_effect=default.BadLogin("refused")):
+    since = len(LOG)
+    labels = [li.label for u, li, f in run("").get("items") or []]
+    check("a refused password is reported, not hidden", labels == ["[B]Login[/B]"] and logged(text_of(32116), since) > 0)
+SETTINGS.update(email="", password="")
+from lib import selftest  # noqa: E402
+failed, report = selftest.run(lambda name: True, default.get_api())
+check("Test connection", not failed and "guest, no account" in report)
+if failed:
+    print(scrub(report))
+
+if not all(ACCOUNT.values()):
+    print("SHOUT_EMAIL / SHOUT_PASSWORD not set; the account part is skipped")
+    if failures:
+        print("FAILED: %s" % ", ".join(failures))
+        sys.exit(1)
+    print("All guest steps passed")
+    sys.exit(0)
+
+# -- with the account: the saved state is still a guest's ---------------------
+print("\nWith the account")
+SETTINGS.update(ACCOUNT)
 home = step("home rows", "")
+check("an account in the settings takes over from the guest",
+      default.get_api().signed_in() and "[B]Login[/B]" not in [li.label for u, li, f in home])
 for want in ("Recently Added Film", "MOST POPULAR", "Film"):
     u, li = first(home, True, want)
     if u:
@@ -421,12 +545,6 @@ def until(ask, want, tries=8):
     return False
 
 
-def check(name, ok):
-    print("%s  %s" % ("OK  " if ok else "FAIL", name))
-    if not ok:
-        failures.append(name)
-
-
 # Favourites: added, listed, removed; left as they were found.
 api_ = default.get_api()
 fav_id = next((urllib.parse.parse_qs(q(u))["id"][0] for u, li, f in films if "action=play&" in u), None)
@@ -485,9 +603,7 @@ check("locked title names its plan", "Monthly Subscription" in LOG[-1] and not R
 default.ShoutTV._playback = older
 
 # Sign in with a code, as a device with no email or password: the test account
-# approves the code the way the website does.
-from unittest import mock  # noqa: E402
-
+# approves the code the way the website does. Each login starts from a guest.
 
 class Progress(object):
     def __init__(self):
@@ -519,13 +635,13 @@ class Progress(object):
 
 
 g.DialogProgress, APPROVE = Progress, True
-tv = default.ShoutTV(state={})
+tv = default.ShoutTV(state=dict(guest_state))
 code = tv.request_code()
 check("a code not entered yet: not signed in", tv.redeem_code(code) is False and not tv.signed_in())
 kept = {k: SETTINGS[k] for k in ("email", "password")}
 with mock.patch.object(default, "save_state"):
     try:
-        by_pass = default.ShoutTV(state={})
+        by_pass = default.ShoutTV(state=dict(guest_state))
         # Refused here, not by Shout! TV: wrong tries could lock the test account
         with mock.patch.object(default.ShoutTV, "login", side_effect=default.BadLogin("refused")):
             INPUTS[:] = [kept["email"], "wrong"]
@@ -533,7 +649,8 @@ with mock.patch.object(default, "save_state"):
                   default.password_login(by_pass) is False and not by_pass.signed_in()
                   and SETTINGS["password"] == kept["password"])
         INPUTS[:] = [kept["email"], kept["password"]]
-        check("signed in with email and password", default.password_login(by_pass) and len(by_pass.home()) > 3)
+        check("signed in with email and password", default.password_login(by_pass) and len(by_pass.home()) > 3
+              and by_pass.signed_in() and by_pass.has_account())
         with mock.patch.object(Dialog, "contextmenu", lambda self, items: items.index("Device Code")):
             entered = default.sign_in(tv)
         check("signed in with a code", entered and tv.signed_in() and tv.has_account())
@@ -549,10 +666,10 @@ with mock.patch.object(default, "save_state"):
         scanned, real = [], default.qr.png
         scan = mock.patch.object(default.qr, "png", lambda text, path: (scanned.append(text), real(text, path),
                                                                         Progress.approve(text)))
-        by_qr = default.ShoutTV(state={})
+        by_qr = default.ShoutTV(state=dict(guest_state))
         with scan, mock.patch.object(Dialog, "contextmenu", lambda self, items: items.index("QR Code")):
             entered = default.sign_in(by_qr)
-        check("signed in with the QR code", entered and len(by_qr.home()) > 3)
+        check("signed in with the QR code", entered and len(by_qr.home()) > 3 and by_qr.signed_in())
         check("  it opens the page with the code", len(scanned) == 1 and re.match(
             r"https://watch\.shout-tv\.com/tv-login\?pin=\d{6}$", scanned[0]))
         check("  its picture is removed", not [f for f in os.listdir(PROFILE) if f.startswith("login-")])
@@ -562,11 +679,11 @@ with mock.patch.object(default, "save_state"):
     APPROVE = False
     check("cancelled: stays signed out", default.code_login(default.ShoutTV(state={})) is False)
 
-# Signed out: the first page is Login
-with mock.patch.object(default, "get_api", lambda: default.ShoutTV(state={})), \
-        mock.patch.object(default, "save_state"):
-    shown = [li.label for u, li, f in run("").get("items") or []]
-check("signed out: only Login", shown == ["[B]Login[/B]"])
+# Logout: a guest again. Then back to the account.
+run("action=logout")
+check("logged out: no token or password kept", not saved().get("token") and not SETTINGS["password"])
+check_guest_page("logged out: the first page is a guest's")
+SETTINGS.update(kept)
 
 run("action=plan")
 check("Show my plan", "plan" in LOG[-1] and "not responding" not in LOG[-1])

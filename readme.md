@@ -205,7 +205,7 @@ Red Bull TV in Kodi: the 24/7 World of Red Bull stream, live events, films, show
 ---
 
 ### [Shout! TV](plugin.video.shoutfactorytv/) *(unofficial)*
-Shout! TV (formerly Shout! Factory TV) in Kodi: cult films, classic TV and its live channels, with a free account. A rebuild of the Kodi-repository add-on (4.0.1, by t1m).
+Shout! TV (formerly Shout! Factory TV) in Kodi: cult films, classic TV and its live channels, most of it without an account. A rebuild of the Kodi-repository add-on (4.0.1, by t1m).
 
 **What was wrong:** 4.0.1 crashed on start on Kodi 20+ (`HTMLParser().unescape`, removed in Python 3.9), and the shoutfactorytv.com pages and Zype streams it scraped are gone -- the site now redirects to watch.shout-tv.com, on Endeavor's DICE platform. This version uses the new web app's API.
 
@@ -215,7 +215,7 @@ Shout! TV (formerly Shout! Factory TV) in Kodi: cult films, classic TV and its l
 - My List: add / remove titles, create / rename / delete lists
 - Next-episode autoplay; subtitles; clear HLS (no DRM module)
 
-**Known limits:** needs a free Shout! TV account; ads are not played. See the [addon README](plugin.video.shoutfactorytv/README.md).
+**Known limits:** some titles, My List, history and progress sync need a free Shout! TV account; ads are not played. See the [addon README](plugin.video.shoutfactorytv/README.md).
 
 **Requirements:** Kodi 20+, InputStream Adaptive
 

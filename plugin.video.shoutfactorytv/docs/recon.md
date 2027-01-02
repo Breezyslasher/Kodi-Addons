@@ -34,8 +34,15 @@ watch.shout-tv.com is Endeavor Streaming's DICE web app, realm `dce.shout`.
   404 (or 401).
 - `POST /api/v2/token/refresh {"refreshToken"}` -> a new
   `authorisationToken`.
-- The free tier needs an account; titles a free account cannot play come
-  back with `accessLevel` `DENIED` (shown as Premium, hidden by default).
+- Without an account: `POST /api/v2/login/guest/checkin` `{}` -> 201 with the
+  same two tokens, which live as long as an account's. With no token at all
+  the catalogue answers 401.
+- `accessLevel`, per title: `GRANTED` plays; `GRANTED_ON_SIGN_IN` needs a
+  free account (a guest gets no `playerUrlCallback`); `DENIED` needs a paid
+  plan (shown as Premium, hidden by default).
+- As a guest on 2027-01-02, of the first 3,220 films and episodes A-Z: 2,744
+  `GRANTED`, 455 `GRANTED_ON_SIGN_IN`, 21 `DENIED`; 7 of 9 live channels play.
+- A guest's history, favourites and lists answer empty, without an error.
 
 ## Catalogue
 

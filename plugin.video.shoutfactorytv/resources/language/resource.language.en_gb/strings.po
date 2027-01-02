@@ -77,10 +77,6 @@ msgctxt "#32102"
 msgid "Search"
 msgstr ""
 
-msgctxt "#32110"
-msgid "Shout! TV's free tier needs a free account. Choose Login in the add-on settings (sign up at watch.shout-tv.com)."
-msgstr ""
-
 msgctxt "#32111"
 msgid "Shout! TV is not responding -- see the Kodi log"
 msgstr ""
@@ -307,4 +303,12 @@ msgstr ""
 
 msgctxt "#32198"
 msgid "{time} left. Press Back to cancel."
+msgstr ""
+
+msgctxt "#32199"
+msgid "This title needs a free Shout! TV account."
+msgstr ""
+
+msgctxt "#32200"
+msgid "Nobody is logged in to Shout! TV. Many titles play without an account."
 msgstr ""
