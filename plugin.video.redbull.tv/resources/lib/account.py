@@ -18,9 +18,10 @@ standard library, so it runs in Kodi as is.
 
 Red Bull can ask for a Cloudflare captcha on the email step (it always does
 from cloud servers; from a home connection it did not). Kodi cannot show
-one, so then the sign-in falls back to an activation code, as the Android TV
-app does: account.redbull.com/api/v1/activation/new-token gives a code and
-QR code; /poll/<uuid> says when it has been claimed on a phone.
+one, so then it offers a code to enter on a phone. That is asked for at
+login.redbull.com/oauth/device/code, as Red Bull's 8.x app does, else
+at account.redbull.com/api/v1/activation/new-token, whose /poll/<uuid> gives
+the tokens once it is entered.
 """
 
 from __future__ import absolute_import, division, unicode_literals
@@ -28,6 +29,7 @@ from __future__ import absolute_import, division, unicode_literals
 import base64
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -44,12 +46,15 @@ try:  # Python 3
 except ImportError:  # pragma: no cover
     raise
 
+LOG = logging.getLogger('account')
+
 LOGIN = 'https://login.redbull.com'
 ACCOUNT = 'https://account.redbull.com'
 ACTIONS = 'https://actions-service.redbull.com/actions/v3/rbtv'
 HISTORY = 'https://history.redbull.com/history/v2/rbtv'
 BOOKMARKS = 'https://bookmarks.redbull.com/bookmark/v3/rbtv'
 CLIENT_ID = 'uEod68TAgtjHgD8CtcXobNiMa8plQvex'          # redbull.com's public client
+DEVICE_CLIENT_ID = 'rNGA9cnxlJRz1VwdKLrJhXY4ljUkTis7'   # the apps' public client, for codes entered on a phone
 REDIRECT_URI = 'https://www.redbull.com/accounts/callback'
 APPLICATION = 'n4igw1aat'                              # the website's ext-application id
 SCOPE = 'openid profile email offline_access'
@@ -268,10 +273,17 @@ class Account(object):
         # Tokens, not just a claimed activation: the data services need them.
         return bool(self.state.get('refresh_token') or self.state.get('id_token') or self.state.get('access_token'))
 
-    @staticmethod
-    def new_code():
-        """Activation code (fallback): {token, uuid, qrcode, url, expiresAt};
-        'expires' is added as epoch seconds."""
+    @classmethod
+    def new_code(cls):
+        """A code to enter on a phone or computer: {token, url, expires (epoch
+        seconds), and link (what the QR code opens) or qrcode (a picture)}.
+        From login.redbull.com, as Red Bull's current apps do, else from
+        account.redbull.com, as the older ones did (its page loops since 2027-01)."""
+        try:
+            return cls._device_code()
+        except (SignInError, IOError, ValueError, KeyError) as exc:
+            # Not the answer itself: it could hold a code
+            LOG.info('device code: %s; the older way instead', exc if isinstance(exc, SignInError) else type(exc).__name__)
         code = _http_json(ACCOUNT + '/api/v1/activation/new-token')
         try:
             from dateutil import parser
@@ -281,10 +293,36 @@ class Account(object):
         return code
 
     @staticmethod
-    def poll(uuid):
-        """The poll answer once the activation code is claimed, else None."""
-        answer = _http_json(ACCOUNT + '/api/v1/activation/poll/' + uuid, timeout=5)
-        return answer if answer.get('claimed') else None
+    def _device_code():
+        """OAuth 2.0 device authorization (RFC 8628)."""
+        request = Request(LOGIN + '/oauth/device/code', headers={'User-Agent': UA, 'Accept': 'application/json'},
+                          data=urlencode({'client_id': DEVICE_CLIENT_ID, 'scope': SCOPE}).encode('utf-8'))
+        try:
+            answer = json.loads(build_opener().open(request, timeout=10).read().decode('utf-8'))
+        except HTTPError as exc:
+            raise SignInError('refused (%s)' % exc.code)
+        return dict(device_code=answer['device_code'], token=answer['user_code'], url=answer['verification_uri'],
+                    link=answer.get('verification_uri_complete') or answer['verification_uri'],
+                    interval=int(answer.get('interval') or 5), expires=time.time() + int(answer.get('expires_in') or 900))
+
+    @staticmethod
+    def poll(code):
+        """The tokens once new_code()'s code is entered, else None. SignInError
+        if it was turned down or has run out."""
+        if code.get('device_code'):
+            try:
+                return token_request({'client_id': DEVICE_CLIENT_ID, 'device_code': code['device_code'],
+                                      'grant_type': 'urn:ietf:params:oauth:grant-type:device_code'}, timeout=5)
+            except SignInError as exc:
+                if 'slow_down' in str(exc):
+                    code['interval'] += 5
+                elif 'authorization_pending' not in str(exc):
+                    raise
+                return None
+        # Claimed means the tokens are there, as in Red Bull's own app; its
+        # 'claimed' field is not what the app goes by.
+        answer = _http_json(ACCOUNT + '/api/v1/activation/poll/' + code['uuid'], timeout=5)
+        return answer if answer.get('access_token') else None
 
     def store(self, answer):
         keep = self.state.get('refresh_token')
@@ -321,8 +359,12 @@ class Account(object):
         if not self.state.get('refresh_token'):
             self.sign_out()
             raise SignInError('not signed in')
+        # Only the client a login was made with can renew it: the id_token names it
+        client = self.user().get('aud') or CLIENT_ID
+        if isinstance(client, list):
+            client = client[0]
         try:
-            answer = token_request({'client_id': CLIENT_ID, 'grant_type': 'refresh_token',
+            answer = token_request({'client_id': client, 'grant_type': 'refresh_token',
                                     'refresh_token': self.state['refresh_token']}, timeout)
         except SignInError as exc:
             if 'invalid_grant' in str(exc) or str(exc).startswith(('token: 400', 'token: 401', 'token: 403')):

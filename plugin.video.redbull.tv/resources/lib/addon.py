@@ -47,7 +47,7 @@ def index():
         ),
         TitleItem(
             title=localize(30011),  # A-Z
-            path=plugin.url_for(browse_product, 'discover'),
+            path=plugin.url_for(browse_page, redbull.HOME),
             art_dict=dict(
                 icon='DefaultMovieTitle.png',
                 fanart=addon_fanart(),
@@ -65,22 +65,22 @@ def index():
         ),
         TitleItem(
             title=localize(30015),  # Shows
-            path=plugin.url_for(browse_product, 'shows'),
+            path=plugin.url_for(browse_page, 'shows'),
             art_dict=dict(icon='DefaultTVShows.png', fanart=addon_fanart(), poster=addon_icon())
         ),
         TitleItem(
             title=localize(30016),  # Films
-            path=plugin.url_for(browse_product, 'films'),
+            path=plugin.url_for(browse_page, 'films'),
             art_dict=dict(icon='DefaultMovies.png', fanart=addon_fanart(), poster=addon_icon())
         ),
         TitleItem(
             title=localize(30017),  # Calendar
-            path=plugin.url_for(browse_product, 'calendar'),
+            path=plugin.url_for(browse_page, 'calendar'),
             art_dict=dict(icon='DefaultYear.png', fanart=addon_fanart(), poster=addon_icon())
         ),
         TitleItem(
             title=localize(30013),  # A-Z
-            path=plugin.url_for(browse_product, 'events'),
+            path=plugin.url_for(browse_page, 'events'),
             art_dict=dict(
                 icon='DefaultMovieTitle.png',
                 fanart=addon_fanart(),
@@ -106,10 +106,10 @@ def index():
                                  art_dict=dict(icon='DefaultFavourites.png', fanart=addon_fanart(), poster=addon_icon())))
         listing.append(TitleItem(title=localize(30045), path=plugin.url_for(continue_watching),
                                  art_dict=dict(icon='DefaultInProgressShows.png', fanart=addon_fanart(), poster=addon_icon())))
-        listing.append(TitleItem(title=localize(30031), path=plugin.url_for(account_sign_out),
+        listing.append(TitleItem(title=localize(30031), path=plugin.url_for(account_sign_out), is_action=True,
                                  art_dict=dict(icon='DefaultUser.png', fanart=addon_fanart(), poster=addon_icon())))
     else:
-        listing.append(TitleItem(title=localize(30030), path=plugin.url_for(account_sign_in),
+        listing.append(TitleItem(title=localize(30030), path=plugin.url_for(account_sign_in), is_action=True,
                                  art_dict=dict(icon='DefaultUser.png', fanart=addon_fanart(), poster=addon_icon()),
                                  info_dict=dict(plot=localize(30032))))
 
@@ -128,29 +128,38 @@ def index():
 
 
 def _refresh_menu():
-    """ Redraw the menu once Kodi is done with the Sign in / out item: a
-    refresh asked for while it is still busy is ignored. """
-    xbmc.executebuiltin('AlarmClock(redbulltv-refresh,Container.Refresh,00:02,silent)')
+    """ Redraw the menu. In a listing an older version made, Login was a
+    folder: Kodi ignores a refresh asked for while it still loads that. """
+    if plugin.handle < 0:
+        xbmc.executebuiltin('Container.Refresh')
+    else:
+        xbmc.executebuiltin('AlarmClock(redbulltv-refresh,Container.Refresh,00:02,silent)')
+
+
+def _end_action():
+    """ After an action that an older version's listing opened as a folder:
+    say there is none, or Kodi keeps waiting for it. """
+    if plugin.handle >= 0:
+        import xbmcplugin
+        xbmcplugin.endOfDirectory(plugin.handle, succeeded=False, updateListing=False, cacheToDisc=False)
 
 
 @plugin.route('/account/sign-in')
 def account_sign_in():
-    """ Red Bull account sign-in, either way: an emailed code typed in Kodi
-    (like redbull.com), or an activation code / QR code entered on a phone
-    (like the Android TV app). If the email way meets a captcha (Kodi
-    cannot show one), it offers the phone way. A folder item (Kodi runs those for
-    sure); the folder is never opened. """
-    import xbmcplugin
+    """ Login: asks which way, then does it. An emailed code typed in Kodi
+    (like redbull.com), or an activation code typed in on a phone or scanned
+    (like the Android TV app). If the email way meets a captcha (Kodi cannot
+    show one), it offers the device code. """
     import xbmcgui
     try:
-        choice = xbmcgui.Dialog().select(localize(30030), [localize(30042), localize(30043)])
-        if choice == 0:
+        way = xbmcgui.Dialog().contextmenu([localize(30042), localize(30043), localize(30056)])
+        if way == 0:
             if _email_sign_in() == 'captcha' and xbmcgui.Dialog().yesno(addon_name(), localize(30041)):
-                _activation_sign_in()
-        elif choice == 1:
-            _activation_sign_in()
+                _activation_sign_in(CodeDialog)
+        elif way > 0:
+            _activation_sign_in(CodeDialog if way == 1 else _qr_window)
     finally:
-        xbmcplugin.endOfDirectory(plugin.handle, succeeded=False, updateListing=False, cacheToDisc=False)
+        _end_action()
 
 
 def _signed_in(account, answer):
@@ -205,67 +214,138 @@ def _email_sign_in():
     return None
 
 
-def _activation_sign_in():
-    """ Red Bull's QR code and activation code, then wait (polling every
-    5 s) until the person has signed in on their phone. Back cancels. """
+class CodeDialog:
+    """ Device Code: the code to type in, in Kodi's own progress dialog. """
+
+    def __init__(self, code):
+        from xbmcgui import DialogProgress
+        self.text = localize(30060, page=code['url'].split('://', 1)[-1].split('?', 1)[0], code=code['token'])
+        self.dialog = DialogProgress()
+        self.dialog.create(localize(30043), self.text)
+
+    def update(self, left, lifetime):
+        self.dialog.update(int(100 * left / lifetime), self.text)
+
+    def given_up(self):
+        return self.dialog.iscanceled()
+
+    def done(self):
+        self.dialog.close()
+
+
+def _qr_window(code):
+    """ QR Code: a card with a picture to scan, over whatever
+    Kodi is showing; it opens the page with the code filled in. Back gives
+    up. Laid out on 1280x720, which Kodi scales. """
     import os
-    import time
+    import xbmcgui
+
+    class QrWindow(xbmcgui.WindowDialog):
+        BACK = (9, 10, 92)                       # parent folder, previous menu, back
+
+        def __init__(self):
+            super().__init__()
+            self.cancelled = False
+            os.makedirs(addon_profile(), exist_ok=True)
+            # A name of its own: Kodi keeps showing the first picture of a name
+            self.image = os.path.join(addon_profile(), 'login-%d.png' % int(time.time() * 1000))
+            if code.get('link'):
+                import qr
+                qr.png(code['link'], self.image)
+            else:
+                with open(self.image, 'wb') as handle:
+                    handle.write(base64.b64decode(code['qrcode'].split(',', 1)[1]))
+            # One white square, stretched and tinted, is every plain shape here
+            white = os.path.join(addon_path(), 'resources', 'media', 'white.png')
+
+            def box(left, top, width, height, color):
+                return xbmcgui.ControlImage(left, top, width, height, white, colorDiffuse=color)
+
+            def line(top, height, text, color):
+                # 2 centres it across, 4 down
+                return xbmcgui.ControlLabel(390, top, 500, height, text, font='font13', textColor=color, alignment=2 | 4)
+            self.clock = line(608, 42, '', 'FFBBBBBB')
+            self.addControls([
+                box(0, 0, 1280, 720, '99000000'), box(390, 60, 500, 600, 'FF1C1C1C'), box(390, 60, 500, 58, 'FFDB0A40'),
+                line(60, 58, localize(30057), 'FFFFFFFF'), xbmcgui.ControlImage(405, 133, 470, 470, self.image),
+                self.clock])
+            self.show()
+
+        def onAction(self, action):  # pylint: disable=invalid-name
+            if action.getId() in self.BACK:
+                self.cancelled = True
+
+        def update(self, left, _lifetime):
+            self.clock.setLabel(localize(30058, time='%d:%02d' % divmod(int(left), 60)))
+
+        def given_up(self):
+            return self.cancelled
+
+        def done(self):
+            self.close()
+            try:
+                os.remove(self.image)            # it holds the code
+            except OSError:
+                pass
+
+    return QrWindow()
+
+
+CODE_EVERY = 3      # seconds between asking whether the code was entered
+
+
+def _wait_for_code(account, screen):
+    """ Show a new code until it is entered: Red Bull's answer, False if given
+    up, None if it ran out. Counted on a clock that setting the time does not
+    move. """
+    from account import SignInError
+    code = account.new_code()
+    lifetime = code['expires'] - time.time()
+    if not 0 < lifetime < 3600:                  # this device's clock is off
+        lifetime = 900
+    monitor, shown = xbmc.Monitor(), screen(code)
+    began = asked = time.monotonic()
+    try:
+        while True:
+            left = lifetime - (time.monotonic() - began)
+            if left <= 0:
+                return None
+            shown.update(left, lifetime)
+            if monitor.waitForAbort(0.5) or shown.given_up():
+                return False
+            if time.monotonic() - asked < max(CODE_EVERY, code.get('interval', 0)):
+                continue
+            try:
+                answer = account.poll(code)
+                if answer:
+                    return answer
+            except SignInError as exc:
+                if 'access_denied' in str(exc) or 'expired_token' in str(exc):
+                    return None
+                _LOGGER.info('activation poll: %s', str(exc)[:10])
+            except Exception as exc:  # pylint: disable=broad-except
+                _LOGGER.info('activation poll: %s', type(exc).__name__)      # asked again soon
+            asked = time.monotonic()
+    finally:
+        shown.done()
+
+
+def _activation_sign_in(screen):
+    """ Login with a code, typed in on Red Bull's website or scanned. """
     import xbmcgui
     from account import Account, describe
     account = Account(addon_profile())
     try:
-        code = account.new_code()
+        while True:
+            answer = _wait_for_code(account, screen)
+            if answer is not None:
+                break
+            if not xbmcgui.Dialog().yesno(addon_name(), localize(30061)):
+                return
     except Exception as exc:  # pylint: disable=broad-except
-        _LOGGER.error('activation code: %s', exc)
+        _LOGGER.error('activation code: %s', type(exc).__name__)
         ok_dialog(localize(30220), localize(30221))
         return
-    if not os.path.isdir(addon_profile()):
-        os.makedirs(addon_profile())
-    qr_path = os.path.join(addon_profile(), 'signin-%s.png' % code['token'])
-    try:
-        with open(qr_path, 'wb') as handle:
-            handle.write(base64.b64decode(code['qrcode'].split(',', 1)[1]))
-    except Exception:  # pylint: disable=broad-except
-        qr_path = ''
-
-    class SignInWindow(xbmcgui.WindowDialog):
-        cancelled = False
-
-        def onAction(self, action):  # pylint: disable=invalid-name
-            if action.getId() in (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK, 92, 10):
-                self.cancelled = True
-                self.close()
-
-    window = SignInWindow()
-    window.addControl(xbmcgui.ControlImage(0, 0, 1280, 720, os.path.join(addon_path(), 'resources', 'media', 'fanart.jpg'),
-                                           colorDiffuse='FF383838'))
-    window.addControl(xbmcgui.ControlLabel(40, 30, 1200, 40, localize(30033), font='font14', alignment=2))
-    if qr_path:
-        window.addControl(xbmcgui.ControlImage(470, 90, 340, 340, qr_path))
-    window.addControl(xbmcgui.ControlLabel(40, 450, 1200, 60, '[B]%s[/B]' % code['token'], font='font_MainMenu', alignment=2))
-    info = xbmcgui.ControlLabel(40, 530, 1200, 90, localize(30034, url=code['url']), font='font12', alignment=2)
-    status = xbmcgui.ControlLabel(40, 650, 1200, 40, '', font='font13', alignment=2)
-    window.addControls([info, status])
-    window.show()
-    monitor, answer = xbmc.Monitor(), None
-    try:
-        while not window.cancelled and time.time() < code['expires'] and not monitor.abortRequested():
-            left = int(code['expires'] - time.time())
-            status.setLabel(localize(30035, minutes=left // 60, seconds='%02d' % (left % 60)))
-            try:
-                answer = account.poll(code['uuid'])
-            except Exception as exc:  # pylint: disable=broad-except
-                _LOGGER.info('activation poll: %s', exc)
-            if answer or monitor.waitForAbort(5):
-                break
-    finally:
-        window.close()
-        del window
-        if qr_path:
-            try:
-                os.remove(qr_path)
-            except OSError:
-                pass
     if answer:
         _LOGGER.info('activation claimed; answer shape: %s', describe(answer))
         if answer.get('refresh_token') or answer.get('id_token'):
@@ -279,12 +359,11 @@ def _activation_sign_in():
 @plugin.route('/account/sign-out')
 def account_sign_out():
     import xbmcgui
-    import xbmcplugin
     from account import Account
     signed_out = xbmcgui.Dialog().yesno(addon_name(), localize(30037))
     if signed_out:
         Account(addon_profile()).sign_out()
-    xbmcplugin.endOfDirectory(plugin.handle, succeeded=False, updateListing=False, cacheToDisc=False)
+    _end_action()
     if signed_out:
         _refresh_menu()
 
@@ -313,8 +392,7 @@ def _show_cards(rail, in_my_list=False):
         endOfDirectory(plugin.handle, succeeded=False)
         return
     for card in cards:
-        card = dict(card, resources=list((card.get('media_resources') or {}).keys()))
-        list_item = generate_list_item(card, PRODUCT, in_my_list=in_my_list)
+        list_item = generate_list_item(redbull.card_item(card), PRODUCT, in_my_list=in_my_list)
         addDirectoryItem(handle=plugin.handle, url=list_item.getPath(), listitem=list_item,
                          isFolder=('/play/' not in list_item.getPath()))
     endOfDirectory(plugin.handle, cacheToDisc=False)
@@ -540,7 +618,7 @@ def _page():
 @plugin.route('/collection/<uid>')
 def browse_collection(uid):
     page = _page()
-    build_menu(redbull.get_collection_url(uid), page, plugin.url_for(browse_collection, uid=uid, page=page + 1))
+    build_menu(None, page, plugin.url_for(browse_collection, uid=uid, page=page + 1), content=lambda: redbull.get_row(uid, page))
 
 
 @plugin.route('/product/<uid>')
@@ -549,10 +627,80 @@ def browse_product(uid):
     build_menu(redbull.get_product_url(uid), page, plugin.url_for(browse_product, uid=uid, page=page + 1))
 
 
+@plugin.route('/page/<uid>')
+def browse_page(uid, extras=False):
+    """ A page as Red Bull's apps lay it out: the home page (Discover), an
+    event, a channel, an athlete. The v3 API has the same pages with fewer
+    rows, or none; it is used when the catalogue has nothing. extras: as in build_menu. """
+    from concurrent.futures import ThreadPoolExecutor
+    from xbmcplugin import addDirectoryItem, endOfDirectory, setContent
+
+    def links():
+        try:
+            found = redbull.get_links(uid)
+        except IOError:
+            return []
+        return [link for link in found if not extras or not _plays_itself(link)]
+
+    with ThreadPoolExecutor(1) as pool:
+        # Only an event, a film and a show have buttons
+        asked = pool.submit(links) if extras or ':event-' in uid else None
+        try:
+            rows = redbull.get_page(uid)
+        except IOError as exc:
+            _LOGGER.info('page %s: %s', uid, exc)
+            rows = []
+        buttons = asked.result() if asked else []
+    rows = [row for row in rows if not row['account'] or _account()]
+    if not rows:
+        if extras:
+            build_menu(redbull.get_product_url(uid), extras=True)
+        else:
+            browse_product('discover' if uid == redbull.HOME else uid)
+        return
+    if len(rows) == 1 and not buttons and not rows[0]['account']:
+        browse_row(rows[0]['id'])
+        return
+    setContent(plugin.handle, 'videos')
+    for list_item in [generate_list_item(link, PRODUCT) for link in buttons] + [_row_item(row) for row in rows]:
+        addDirectoryItem(handle=plugin.handle, url=list_item.getPath(), listitem=list_item,
+                         isFolder=('/play/' not in list_item.getPath()))
+    endOfDirectory(plugin.handle, cacheToDisc=not any(row['account'] for row in rows))
+
+
+def _plays_itself(link):
+    """ A page's Play Film / Play Show button, which its entry in a list is already. """
+    return link.get('action') in ('play', 'view') and 'trailer' not in (link.get('label') or '').lower()
+
+
+def _row_item(row):
+    """ A page's row as a folder, with the picture of its first title. """
+    from xbmcgui import ListItem
+    if row['account']:
+        mine = row['account'] == 'favorites'
+        list_item = ListItem(localize(30044 if mine else 30045), offscreen=True,
+                             path=plugin.url_for(my_list if mine else continue_watching))
+        list_item.setArt(dict(icon='DefaultFavourites.png' if mine else 'DefaultInProgressShows.png', fanart=addon_fanart()))
+        return list_item
+    list_item = ListItem('%s (%s)' % (row['label'].strip(), row['total']), path=plugin.url_for(browse_row, uid=row['id']),
+                         offscreen=True)
+    first = row['first']
+    picture = redbull.get_image_url(first.get('id'), first['resources'], 'landscape') or addon_icon()
+    list_item.setArt(dict(icon='DefaultFolder.png', thumb=picture, fanart=picture))
+    return list_item
+
+
+@plugin.route('/row/<uid>')
+def browse_row(uid):
+    """ A row of a page, from the catalogue. """
+    page = _page()
+    build_menu(None, page, plugin.url_for(browse_row, uid=uid, page=page + 1), content=lambda: redbull.get_row(uid, page))
+
+
 @plugin.route('/extras/<uid>')
 def browse_extras(uid):
     """ Trailer & related (films), Related (shows): from the context menu. """
-    build_menu(redbull.get_product_url(uid), extras=True)
+    browse_page(uid, extras=True)
 
 
 @plugin.route('/show/<uid>')
@@ -590,10 +738,13 @@ def search_results_route(query):
     search_results(unquote(query))
 
 
+def _kind(item):
+    return item.get('content_type') or item.get('type')
+
+
 def search_results(query, group=None):
     """ A search: each kind of result (Videos, Films, Shows, Events) as a
-    folder, then the top results. Athletes are left out: their pages are not
-    served by this API. """
+    folder, then the top results. """
     from xbmcplugin import addDirectoryItem, endOfDirectory, setContent
     setContent(plugin.handle, 'videos')
     try:
@@ -601,13 +752,18 @@ def search_results(query, group=None):
     except IOError:
         ok_dialog(localize(30220), localize(30221))
         return
-    groups = [c for c in collections if (c.get('collection_type') or 'top_results') != 'top_results'
-              and [i for i in c.get('items') or [] if (i.get('content_type') or i.get('type')) != 'talent']]
+    groups = []
+    for col in collections:
+        if col.get('collection_type') == 'top_results' or not col.get('items'):
+            continue
+        if all(_kind(i) == 'talent' for i in col['items']):
+            col['label'] = localize(30062)       # Red Bull calls this one just 'Search'
+        elif not col.get('collection_type'):
+            continue
+        groups.append(col)
     if group is not None:
-        items = groups[int(group)].get('items') if int(group) < len(groups) else []
+        items = redbull.search_all(query, groups[int(group)]) if int(group) < len(groups) else []
         for item in items:
-            if (item.get('content_type') or item.get('type')) == 'talent':
-                continue                         # athletes' pages are not served by this API
             list_item = generate_list_item(item, PRODUCT)
             addDirectoryItem(handle=plugin.handle, url=list_item.getPath(), listitem=list_item,
                              isFolder=('/play/' not in list_item.getPath()))
@@ -621,9 +777,7 @@ def search_results(query, group=None):
         addDirectoryItem(handle=plugin.handle, url=plugin.url_for(search_group, query=quote(query, safe=''), group=index),
                          listitem=list_item, isFolder=True)
     top = next((c for c in collections if c.get('collection_type') == 'top_results'), {})
-    for item in top.get('items') or []:
-        if (item.get('content_type') or item.get('type')) == 'talent':
-            continue
+    for item in redbull.search_all(query, top):
         list_item = generate_list_item(item, PRODUCT)
         addDirectoryItem(handle=plugin.handle, url=list_item.getPath(), listitem=list_item,
                          isFolder=('/play/' not in list_item.getPath()))
@@ -637,16 +791,17 @@ def search_group(query, group):
     search_results(unquote(query), group)
 
 
-def build_menu(items_url, page=1, next_url=None, extras=False):
+def build_menu(items_url, page=1, next_url=None, extras=False, content=None):
     """ A page or collection. extras: a film's or show's page opened from the
     context menu: its trailer and related lists, without Play Film / Play
-    Show (selecting the film or show already does that). """
+    Show (selecting the film or show already does that). content: gets the
+    content, when it is not the v3 API's answer for items_url. """
     from xbmcplugin import addDirectoryItem, endOfDirectory, setContent
     setContent(plugin.handle, 'videos')
     list_items = []
 
     try:
-        content = redbull.get_content(items_url, page)
+        content = content() if content else redbull.get_content(items_url, page)
     except IOError:
         ok_dialog(localize(30220), localize(30221))  # Error getting data from Redbull server
         endOfDirectory(plugin.handle, succeeded=False)
@@ -654,7 +809,7 @@ def build_menu(items_url, page=1, next_url=None, extras=False):
 
     if content.get('links'):
         for link in content.get('links'):
-            if extras and link.get('action') in ('play', 'view') and 'trailer' not in (link.get('label') or '').lower():
+            if extras and _plays_itself(link):
                 continue
             list_items.append(generate_list_item(link, PRODUCT))
 
@@ -715,6 +870,9 @@ def generate_list_item(element, element_type, in_my_list=False):
         # A show opens on its episodes (or seasons); related in the context menu.
         list_item.setPath(plugin.url_for(browse_show, uid=base))
         menu.append((localize(30054), 'Container.Update(%s)' % plugin.url_for(browse_extras, uid=uid)))
+    elif uid == redbull.WORLD_OF_RED_BULL:
+        list_item.setPath(plugin.url_for(iptv_play))         # as in Live TV
+        list_item.setProperty('IsPlayable', 'true')
     elif element.get('playable') or element.get('action') == 'play':
         list_item.setPath(plugin.url_for(play_uid, uid=uid))
         list_item.setProperty('IsPlayable', 'true')
@@ -728,7 +886,7 @@ def generate_list_item(element, element_type, in_my_list=False):
     elif element_type == COLLECTION:
         list_item.setPath(plugin.url_for(browse_collection, uid=uid))
     elif element_type == PRODUCT:
-        list_item.setPath(plugin.url_for(browse_product, uid=uid))
+        list_item.setPath(plugin.url_for(browse_page, uid=uid))
 
     info_labels['title'] = element.get('label') or element.get('title')
     info_labels['genre'] = element.get('subheading')
@@ -760,8 +918,9 @@ def generate_list_item(element, element_type, in_my_list=False):
         list_item.setArt({k: v for k, v in art.items() if v})
 
     # My List: add or remove, from the context menu, when signed in. Red Bull
-    # lists videos, shows, films and events (not collections or channels).
-    if _account() and element_type == PRODUCT and kind not in ('video-channels', 'collections', 'linear-streams', '') \
+    # lists videos, shows, films and events (not collections, channels or athletes).
+    if _account() and element_type == PRODUCT \
+            and kind not in ('video-channels', 'collections', 'linear-streams', 'person-profiles', '') \
             and element.get('type') != 'button':
         if in_my_list:
             menu.append((localize(30048), 'RunPlugin(%s)' % plugin.url_for(my_list_remove, uid=base)))
@@ -796,4 +955,8 @@ def run(params):
     forgotten before the next: it re-reads account.json (a sign-in, a
     sign-out or a refresh token rotated by another call). """
     del _SIGNED_IN[:]
+    try:
+        plugin.handle = int(params[1])           # routing reads it only when it is loaded
+    except (IndexError, ValueError):
+        plugin.handle = -1
     plugin.run(params)
