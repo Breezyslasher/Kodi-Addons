@@ -6,10 +6,11 @@ off that app and confirmed from GitHub's runners; see docs/recon.md. In short:
 * Every call goes to https://dce-frontoffice.imggaming.com with the web app's
   public 'x-api-key' (read from the app's own scripts, not hard-coded) and
   'Realm: dce.shout'.
-* The free, ad-supported tier needs a (free) account: as a guest every title
-  answers accessLevel GRANTED_ON_SIGN_IN with no playback. Sign in with
-  POST /api/v2/login {id: email, secret: password} -> authorisationToken
-  (Bearer) + refreshToken.
+* Every call needs a token (Bearer). Without an account it is a guest's:
+  POST /api/v2/login/guest/checkin. Most titles play for a guest; those with
+  accessLevel GRANTED_ON_SIGN_IN need a (free) account. Sign in with
+  POST /api/v2/login {id: email, secret: password}. Both answer
+  authorisationToken + refreshToken.
 * Catalogue: /api/v4/content/home (rows = "buckets"; types VOD_VIDEO,
   VOD_PLAYLIST, SERIES, SECTION_LINK, LIVE), a row's next page at
   /api/v4/content/home/bucket/<exid>?lastSeen=, a genre at
@@ -69,11 +70,13 @@ class BadLogin(LoginRequired):
 
 
 class NotEntitled(ApiError):
-    """The account may not play the title. plans: the names of those that may."""
+    """The account (or a guest) may not play the title. plans: the names of
+    those that may; needs_account: a free account is enough."""
 
     def __init__(self, info):
         super().__init__("not playable on this account (%s)" % info.get("accessLevel"))
         self.plans = [p["name"] for p in info.get("licences") or [] if isinstance(p, dict) and p.get("name")]
+        self.needs_account = info.get("accessLevel") == "GRANTED_ON_SIGN_IN"
 
 
 def token_life(token):
@@ -119,7 +122,28 @@ class ShoutTV(object):
         return h
 
     def signed_in(self):
-        return bool(self.state.get("token"))
+        """Signed in to an account: a guest's token does not count."""
+        return bool(self.state.get("token") and not self.state.get("guest"))
+
+    def guest_login(self):
+        """A guest's token, as the website gets without an account. Kept and
+        renewed like an account's."""
+        for attempt in (0, 1):
+            r = self.s.post(BASE + "/api/v2/login/guest/checkin", headers=self._headers(auth=False), timeout=20,
+                            json={})
+            if r.status_code in (401, 403) and attempt == 0:
+                self.api_key(refresh=True)
+                continue
+            break
+        try:
+            j = r.json() if r.content else {}
+        except ValueError:
+            j = {}
+        if not j.get("authorisationToken"):
+            raise ApiError("guest check-in: Shout! TV answered %s" % r.status_code)
+        self.logout()
+        self.state.update(token=j["authorisationToken"], refresh=j.get("refreshToken"), token_at=time.time(),
+                          guest=True)
 
     def login(self):
         if not (self.email and self.password):
@@ -140,6 +164,7 @@ class ShoutTV(object):
                 # 4xx: the account was turned down (wrong email or password).
                 self.logout()
                 raise BadLogin("sign-in refused (%s): %s" % (r.status_code, (j.get("messages") or [""])[0]))
+            self.state.pop("guest", None)
             self.state.update(token=j["authorisationToken"], refresh=j.get("refreshToken"),
                               token_at=time.time(), account=self.email)
             return
@@ -175,9 +200,10 @@ class ShoutTV(object):
 
     def has_account(self):
         """Whether there is an account to use: one in the settings, or a sign-in by code."""
-        return bool(self.email or self.state.get("by_code"))
+        return bool((self.email and self.password) or self.state.get("by_code"))
 
     def _refresh(self):
+        guest = self.state.get("guest")
         if self.state.get("refresh"):
             r = self.s.post(BASE + "/api/v2/token/refresh", headers=self._headers(), timeout=20,
                             json={"refreshToken": self.state["refresh"]})
@@ -186,30 +212,44 @@ class ShoutTV(object):
             if self.state.get("by_code") and r.status_code >= 500:
                 # No password to fall back on: keep the sign-in for the next try
                 raise ApiError("token refresh: Shout! TV answered %s" % r.status_code)
-            j = r.json() if r.content else {}
+            try:
+                j = r.json() if r.content else {}
+            except ValueError:
+                if not guest:
+                    raise
+                j = {}
             if j.get("authorisationToken"):
                 self.state.update(token=j["authorisationToken"], token_at=time.time(),
                                   refresh=j.get("refreshToken") or self.state["refresh"])
                 return
             self.log("token refresh refused (%s); signing in again" % r.status_code)
-            if self.state.get("by_code"):
-                self.logout()
+        if guest:
+            self.guest_login()
+            return
+        if self.state.get("by_code") or not (self.email and self.password):
+            self.logout()                      # without a password login() says so, once: then a guest
         self.login()
 
     def ensure_login(self):
-        if self.state.get("by_code"):
+        if self.state.get("guest"):
+            changed = self.has_account()       # an account entered since
+        elif self.state.get("by_code"):
             changed = self.email and self.state.get("account") != self.email   # an email entered since
         else:
             changed = self.state.get("account") and self.state.get("account") != self.email
         if changed:
             self.logout()                      # account changed in the settings
         if not self.state.get("token"):
-            self.login()
+            if self.has_account():
+                self.login()
+            else:
+                self.guest_login()
         elif time.time() - self.state.get("token_at", 0) > token_life(self.state["token"]) - RENEW_BEFORE:
             self._refresh()
 
     def logout(self):
-        for k in ("token", "refresh", "token_at", "account", "wl_owner", "by_code", "fav_channels", "fav_channels_at"):
+        for k in ("token", "refresh", "token_at", "account", "guest", "wl_owner", "by_code", "fav_channels",
+                  "fav_channels_at"):
             self.state.pop(k, None)
 
     def _get(self, path, params=None, url=None):
@@ -724,7 +764,7 @@ class ShoutTV(object):
     # -- live and guide ---------------------------------------------------------
 
     def channels(self):
-        """The live line-up: [{id (event id), channel, name, logo, now}]."""
+        """The live line-up: [{id (event id), channel, name, logo, access, now}]."""
         out, seen = [], set()
         for b in self.home():
             if b["type"] != "LIVE":
@@ -739,6 +779,7 @@ class ShoutTV(object):
                     info = i.get("programmingInfo") or {}
                     out.append({"id": i["id"], "channel": info.get("channelId"), "name": i.get("title") or "",
                                 "logo": info.get("channelLogoUrl") or i.get("thumbnailUrl") or "",
+                                "access": i.get("accessLevel"),
                                 "now": info.get("currentProgramme") or {},
                                 "next": info.get("nextProgramme") or {}})
         return out

@@ -1,4 +1,4 @@
-"""Settings > Test connection: does the add-on work here, with this account?
+"""Settings > Test connection: does the add-on work here, with this account or as a guest?
 
 Uses the add-on's own client (lib/api.py) and the saved sign-in. It changes
 nothing: no list is created, renamed or changed, no position is reported (a
@@ -116,7 +116,7 @@ def run(on_step, api, with_playback=False):
                     stream = report.step("Stream address", lambda: check_stream(api, video))
             channels = report.step("Live channels", lambda: check_channels(api))
             if channels:
-                report.step("Live stream address", lambda: check_live_stream(api, channels[0]))
+                report.step("Live stream address", lambda: check_live_stream(api, channels))
             report.step("TV guide", lambda: check_guide(api))
         # Last: it plays the title whose stream address answered
         if not with_playback:
@@ -157,10 +157,8 @@ def check_login(api):
     except BadLogin:
         raise Problem("Shout! TV refuses the e-mail or password in the settings")
     except LoginRequired:
-        raise Problem("not signed in: Shout! TV needs a free account, set it in the settings")
-    if not api.signed_in():
-        raise Problem("not signed in")
-    return True, "signed in"
+        raise Problem("the login has ended, log in again in the settings")
+    return True, "signed in" if api.signed_in() else "guest, no account"
 
 
 def check_rows(api):
@@ -173,26 +171,31 @@ def check_rows(api):
     return rows, "%d rows, %d titles" % (len(rows), titles)
 
 
-def _free(items, kind):
+def _open(api, level):
+    """Whether what has this accessLevel plays here: for a guest not what needs an account."""
+    return level not in LOCKED and (api.signed_in() or level != "GRANTED_ON_SIGN_IN")
+
+
+def _free(api, items, kind):
     return next((i for i in items if i.get("type") == kind and i.get("id")
-                 and i.get("accessLevel") not in LOCKED), None)
+                 and _open(api, i.get("accessLevel"))), None)
 
 
 def check_details(api, rows):
     """A show's seasons and episodes (or else a film from a row): returns the video to try."""
     items = [i for r in rows for i in r["items"]]
-    show = _free(items, "VOD_SERIES")
+    show = _free(api, items, "VOD_SERIES")
     if show:
         _info, seasons = api.series(show["id"])
         if not seasons:
             raise Problem("a show without seasons")
         sid = seasons[0].get("id") or seasons[0].get("seasonId")
         _info, episodes, _more, _last = api.season(sid)
-        episode = _free(episodes, "VOD") or (episodes[0] if episodes else None)
+        episode = _free(api, episodes, "VOD") or (episodes[0] if episodes else None)
         if not episode:
             raise Problem("a season without episodes")
         return episode, "show: %d seasons, %d episodes in the first" % (len(seasons), len(episodes))
-    film = _free(items, "VOD")
+    film = _free(api, items, "VOD")
     if not film:
         raise Problem("no free show or film in the home rows")
     return film, "a film from a row"
@@ -212,7 +215,7 @@ def check_stream(api, video):
     try:
         _info, url, subs, _markers = api.vod(video["id"])
     except NotEntitled:
-        raise Problem("the title is not playable on this account")
+        raise Problem("the title is not playable on this account" if api.signed_in() else "the title needs an account")
     done, text = _get_manifest(api, url)
     return done, "%s, %d subtitle languages" % (text, len(subs))
 
@@ -224,7 +227,8 @@ def check_channels(api):
     return channels, "%d channels" % len(channels)
 
 
-def check_live_stream(api, channel):
+def check_live_stream(api, channels):
+    channel = next((c for c in channels if _open(api, c.get("access"))), channels[0])
     _info, url = api.live(channel["id"])
     return _get_manifest(api, url)
 
