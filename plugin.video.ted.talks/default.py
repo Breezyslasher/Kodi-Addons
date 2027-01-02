@@ -3,17 +3,20 @@
 import sys
 import urllib.parse
 
+import requests
 import xbmc
 import xbmcgui
 import xbmcplugin
 
 from lib import kodiutils as ku
 from lib import selftest
-from lib.api import (ApiError, Ted, dubbed_streams, image, kind, pick_streams, speaker_names,
+from lib.account import Account, BadLogin, NotSignedIn
+from lib.api import (ApiError, dubbed_streams, image, kind, pick_streams, speaker_names,
                      speaker_people)
 
 HANDLE = int(sys.argv[1]) if len(sys.argv) > 1 else -1
 BASE = sys.argv[0] if sys.argv else "plugin://plugin.video.ted.talks/"
+LOGIN_FILE = "login.json"                     # TED's sign-in cookies, never the password
 ICON = "special://home/addons/plugin.video.ted.talks/icon.png"
 
 
@@ -24,7 +27,16 @@ def url_for(**kw):
 def get_api():
     log = ku.log if ku.get_setting_bool("debug_log") else (lambda m: None)
     lang = (xbmc.getLanguage(xbmc.ISO_639_1) or "en").lower() if ku.get_setting_bool("own_language") else "en"
-    return Ted(log=log, language=lang)
+    return Account(login=ku.read_json(LOGIN_FILE), log=log, language=lang)
+
+
+def save_login(api):
+    """Keep what TED's cookies are now, or that nobody is signed in."""
+    data = api.login_data()
+    if not data:
+        ku.delete_file(LOGIN_FILE)
+    elif data != ku.read_json(LOGIN_FILE):
+        ku.write_json(LOGIN_FILE, data)
 
 
 def end(content="videos", cache=True):
@@ -81,8 +93,9 @@ def views(n):
     return str(n)
 
 
-def talk_item(t):
-    """A playable ListItem for a talk (from any list)."""
+def talk_item(t, api, mine=""):
+    """A playable ListItem for a talk (from any list). mine: the account's own
+    list it is shown in ("saved", "liked"), whose menu takes it out."""
     title = (t.get("title") or t.get("slug") or "").strip()
     speakers = speaker_names(t)
     label = "%s: %s" % (", ".join(speakers), title) if speakers and ku.get_setting_bool("speaker_in_label", True) else title
@@ -136,19 +149,29 @@ def talk_item(t):
         if isinstance(t.get("speakers"), dict) else {}
     for name in speakers[:2]:
         menu.append((filled(32120, name), "Container.Update(%s)" % url_for(action="speaker", name=name, id=numbers.get(name))))
+    if api.signed_in and t.get("id"):
+        for name, add, remove in (("saved", 32150, 32151), ("liked", 32152, 32153)):
+            menu.append((ku.localize(remove if mine == name else add), "RunPlugin(%s)" % url_for(
+                action="mark", what=name, id=t["id"], on=0 if mine == name else 1)))
     li.addContextMenuItems(menu)
     return li
 
 
-def add_talks(talks):
+def add_talks(api, talks, mine=""):
     for t in talks:
         if t.get("slug"):
-            xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play", slug=t["slug"]), talk_item(t), False)
+            xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play", slug=t["slug"]), talk_item(t, api, mine), False)
 
 
 # -- routes -------------------------------------------------------------------
 
 def root(api):
+    # The account: its lists, or the question to sign in (nothing needs it)
+    li = xbmcgui.ListItem(ku.localize(32142), offscreen=True)
+    li.setArt({"icon": "DefaultUser.png", "thumb": "DefaultUser.png"})
+    li.getVideoInfoTag().setPlot(ku.localize(32143))
+    li.setProperty("IsPlayable", "false")
+    xbmcplugin.addDirectoryItem(HANDLE, url_for(action="my" if api.signed_in else "sign_in"), li, api.signed_in)
     # ted.com's curated home-page rows ("Editor's Picks", the dubbed
     # "Multilingual TED Talks" ...): listed by name, as the site names them.
     try:
@@ -157,6 +180,8 @@ def root(api):
     except Exception as exc:  # noqa: BLE001  the menu works without them
         ku.log("home rows: %r" % (exc,))
     folder(ku.localize(32101), url_for(action="newest"), "DefaultRecentlyAddedEpisodes.png", ku.localize(32111))
+    folder(ku.localize(32154), url_for(action="popular"), "DefaultMusicTop100.png", ku.localize(32155))
+    folder(ku.localize(32156), url_for(action="surprise"), "DefaultAddonsUpdates.png", ku.localize(32157))
     folder(ku.localize(32102), url_for(action="topics"), "DefaultGenre.png", ku.localize(32112))
     folder(ku.localize(32103), url_for(action="playlists"), "DefaultPlaylist.png", ku.localize(32113))
     folder(ku.localize(32133), url_for(action="series"), "DefaultTVShows.png", ku.localize(32136))
@@ -171,8 +196,123 @@ def root(api):
     end("files")
 
 
+def sign_in(api):
+    """TED's email and password. True when signed in."""
+    email = (xbmcgui.Dialog().input(ku.localize(32158)) or "").strip()
+    password = ku.input_text(ku.localize(32159), hidden=True) if email else None
+    if not password:
+        return False
+    try:
+        api.login(email, password)
+    except BadLogin as exc:
+        # TED's own words, and what to do for an account made with Google,
+        # Apple or Facebook, which has no password yet
+        ku.ok_dialog("%s[CR]%s" % (exc, ku.localize(32160)))
+        return False
+    except (ApiError, ValueError, requests.RequestException) as exc:
+        ku.log_error("sign-in: %s" % type(exc).__name__)
+        ku.ok_dialog(ku.localize(32122))
+        return False
+    save_login(api)
+    ku.notify(ku.localize(32161))
+    return True
+
+
+def sign_out(api):
+    if not api.signed_in:
+        ku.notify(ku.localize(32163))
+        return
+    api.logout()
+    save_login(api)
+    ku.notify(ku.localize(32162))
+    xbmc.executebuiltin("Container.Refresh")
+
+
+def my(api):
+    """The account's lists, as ted.com has them."""
+    for number, action, icon in ((32144, "saved", "DefaultFavourites.png"), (32145, "liked", "DefaultFavourites.png"),
+                                 (32146, "my_playlists", "DefaultPlaylist.png"), (32147, "history", "DefaultInProgressShows.png"),
+                                 (32148, "recommended", "DefaultRecentlyAddedEpisodes.png"), (32149, "learning", "DefaultGenre.png")):
+        folder(ku.localize(number), url_for(action=action), icon)
+    end("files", cache=False)
+
+
+def my_talks(api, action, after=None, topic=None):
+    talks, cursor = {"saved": api.saved, "liked": api.likes}[action](after) if action != "history" else api.history(after, topic)
+    if not talks and not after:
+        ku.notify(ku.localize(32121))
+    add_talks(api, talks, mine=action)
+    if cursor:
+        next_page(action=action, after=cursor, topic=topic)
+    end("videos", cache=False)
+
+
+def recommended(api):
+    talks = api.recommended()
+    if not talks:
+        ku.notify(ku.localize(32164))
+    add_talks(api, talks)
+    end("videos", cache=False)
+
+
+def my_playlists(api):
+    mine, teds = api.playlists_of_mine()
+    for p in mine:
+        cover = (p.get("coverTalks") or [None])[0]
+        picture = image(cover) if cover else ""
+        folder("%s (%d)" % (p.get("title") or p["id"], p.get("talkCount") or 0),
+               url_for(action="my_playlist", id=p["id"], token=(p.get("shareMetadata") or {}).get("token")), "DefaultPlaylist.png",
+               p.get("description") or "", {"thumb": picture, "fanart": picture} if picture else None)
+    add_playlists(teds)
+    if not mine and not teds:
+        ku.notify(ku.localize(32121))
+    end("files", cache=False)
+
+
+def learning(api):
+    """TED's Learning Hub: the key takeaways saved, and the topics of the
+    talks watched with how many on each."""
+    folder(ku.localize(32165), url_for(action="takeaways"), "DefaultFavourites.png")
+    for name, slug, count in api.watched_topics():
+        folder("%s (%d)" % (name[:1].upper() + name[1:], count), url_for(action="history", topic=slug), "DefaultGenre.png")
+    end("files", cache=False)
+
+
+def takeaways(api, after=None):
+    """Saved key takeaways; each plays its talk."""
+    found, cursor = api.takeaways(after)
+    if not found and not after:
+        ku.notify(ku.localize(32121))
+    for head, body, t in found:
+        li = talk_item(t, api)
+        li.setLabel(head)
+        tag = li.getVideoInfoTag()
+        tag.setTitle(head)
+        tag.setPlot("%s\n\n[B]%s[/B]" % (body, t.get("title") or ""))
+        xbmcplugin.addDirectoryItem(HANDLE, url_for(action="play", slug=t["slug"]), li, False)
+    if cursor:
+        next_page(action="takeaways", after=cursor)
+    end("videos", cache=False)
+
+
+def mark(api, what, number, on):
+    (api.set_saved if what == "saved" else api.set_liked)(number, on)
+    ku.notify(ku.localize({("saved", True): 32166, ("saved", False): 32167,
+                           ("liked", True): 32168, ("liked", False): 32169}[(what, on)]))
+    if not on:
+        xbmc.executebuiltin("Container.Refresh")
+
+
+def popular(api, page=1):
+    talks, more = api.popular(page)
+    add_talks(api, talks)
+    if more:
+        next_page(action="popular", page=page + 1)
+    end("videos")
+
+
 def ribbon(api, index, name):
-    add_talks(api.ribbon_talks(index, name))
+    add_talks(api, api.ribbon_talks(index, name))
     end("videos", cache=False)
 
 
@@ -180,7 +320,7 @@ def related(api, slug):
     talks = api.related(slug)
     if not talks:
         ku.notify(ku.localize(32121))
-    add_talks(talks)
+    add_talks(api, talks)
     end("videos")
 
 
@@ -197,7 +337,7 @@ def choose_dub(api, slug):
 
 def newest(api, after=None):
     talks, cursor = api.newest(after)
-    add_talks(talks)
+    add_talks(api, talks)
     if cursor:
         next_page(action="newest", after=cursor)
     end("videos")
@@ -218,7 +358,7 @@ def topic(api, slug, after=None):
                 folder("%s (%d)" % (ku.localize(32103), count), url_for(action="topic_playlists", slug=slug), "DefaultPlaylist.png")
         except Exception as exc:  # noqa: BLE001  the talks are there without them
             ku.log("playlists of a topic: %r" % (exc,))
-    add_talks(talks)
+    add_talks(api, talks)
     if cursor:
         next_page(action="topic", slug=slug, after=cursor)
     end("videos")
@@ -309,7 +449,7 @@ def transcript(api, slug):
 
 
 def playlist(api, slug):
-    add_talks(api.playlist_talks(slug))
+    add_talks(api, api.playlist_talks(slug))
     end("videos")
 
 
@@ -329,7 +469,7 @@ def speaker(api, name, number=None):
     talks = api.speaker_talks(name, number)
     if not talks:
         ku.notify(ku.localize(32121))
-    add_talks(talks)
+    add_talks(api, talks)
     end("videos")
 
 
@@ -348,7 +488,7 @@ def search(api, query=None, page=1):
     talks, more = api.search(query, page)
     if not talks and page == 1:
         ku.notify(ku.localize(32121))
-    add_talks(talks)
+    add_talks(api, talks)
     if more:
         next_page(action="search", q=query, page=page + 1)
     end("videos", cache=False)
@@ -427,6 +567,11 @@ def play(api, slug, lang=None):
         li.setMimeType("video/mp4" if url == mp4 else "application/vnd.apple.mpegurl")
     ku.log("play %s: %s" % (slug, url.split("?")[0]))
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
+    if api.signed_in and not test and player.get("talk") and ku.get_setting_bool("history", True):
+        try:                                   # after the play has its address: it never waits for this
+            api.watched(player["talk"])
+        except (ApiError, ValueError, requests.RequestException) as exc:
+            ku.log("watch history: %s" % (exc if isinstance(exc, ApiError) else type(exc).__name__))
 
 
 def test_connection():
@@ -457,6 +602,9 @@ def test_connection():
     xbmcgui.Dialog().textviewer(name, report, usemono=True)
 
 
+DIALOGS = ("dubbed", "transcript", "mark", "sign_in", "sign_out")     # run, not opened as a folder
+
+
 def router(paramstring):
     params = dict(urllib.parse.parse_qsl(paramstring))
     action = params.get("action")
@@ -473,6 +621,33 @@ def router(paramstring):
         page = int(params.get("page") or 1)
         if action is None:
             root(api)
+        elif action == "sign_in":
+            if sign_in(api):
+                xbmc.executebuiltin("Container.Refresh")
+        elif action == "sign_out":
+            sign_out(api)
+        elif action == "my":
+            my(api)
+        elif action in ("saved", "liked", "history"):
+            my_talks(api, action, params.get("after"), params.get("topic"))
+        elif action == "recommended":
+            recommended(api)
+        elif action == "my_playlists":
+            my_playlists(api)
+        elif action == "my_playlist":
+            add_talks(api, api.user_playlist(params["id"], params.get("token")))
+            end("videos", cache=False)
+        elif action == "learning":
+            learning(api)
+        elif action == "takeaways":
+            takeaways(api, params.get("after"))
+        elif action == "mark":
+            mark(api, params["what"], params["id"], params.get("on") == "1")
+        elif action == "popular":
+            popular(api, page)
+        elif action == "surprise":
+            add_talks(api, api.surprise())
+            end("videos", cache=False)
         elif action == "ribbon":
             ribbon(api, int(params.get("index") or 0), params.get("name", ""))
         elif action == "related":
@@ -509,12 +684,23 @@ def router(paramstring):
             search(api, params.get("q"), page)
         elif action == "play":
             play(api, params["slug"], params.get("lang"))
+        if api.signed_in:
+            save_login(api)                    # TED renews its cookies now and then
+    except NotSignedIn:
+        # Signed out at TED meanwhile, or a favourite of a list of the account
+        api.forget()
+        save_login(api)
+        if action not in DIALOGS:
+            xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+        ku.notify(ku.localize(32163))
+        if sign_in(api) and action not in DIALOGS:
+            xbmc.executebuiltin("Container.Update(%s?%s)" % (BASE, paramstring))
     except Exception as exc:  # noqa: BLE001  surface, don't crash Kodi
         ku.log_error("%s failed: %r" % (action, exc))
         ku.notify(ku.localize(32122), icon=xbmcgui.NOTIFICATION_ERROR)
         if action == "play":
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
-        elif action in ("dubbed", "transcript"):
+        elif action in DIALOGS:
             pass
         elif action not in ("search", "search_prompt") or params.get("q"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)

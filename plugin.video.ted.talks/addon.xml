@@ -12,7 +12,7 @@
 	</extension>
 	<extension point="xbmc.addon.metadata">
 		<summary lang="en_GB">Watch talks from TED.com, ideas worth spreading</summary>
-		<description lang="en_GB">TED talks in Kodi: the newest talks, every topic, TED's playlists and series, the speaker directory, search, and TED's podcasts to listen to. Talks play in HD with subtitles in every language TED has for them, and have their transcript and key takeaways to read.
+		<description lang="en_GB">TED talks in Kodi: the newest talks, every topic, TED's playlists and series, the speaker directory, search, and TED's podcasts to listen to. Talks play in HD with subtitles in every language TED has for them, and have their transcript and key takeaways to read. No account is needed; with a free one, your saved talks, likes, playlists and watch history are here too.
 
 TED is a nonprofit devoted to spreading ideas, usually in the form of short, powerful talks. This add-on reads the public API ted.com's own website uses; no account is needed.</description>
 		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by TED Conferences LLC.</disclaimer>
@@ -26,6 +26,8 @@ TED is a nonprofit devoted to spreading ideas, usually in the form of short, pow
 		</assets>
 		<news>
 2027.1.2
+- Sign in to TED (optional): saved talks, likes, playlists, watch history, recommendations and the Learning Hub
+- Most popular talks, and Surprise me
 - Series: TED's own series, by season
 - Podcasts: 28 of them, with all their episodes
 - Transcript and key takeaways of a talk, in its context menu

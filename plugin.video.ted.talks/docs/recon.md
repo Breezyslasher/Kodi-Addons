@@ -42,9 +42,10 @@ id); a speaker's talks are a search for their name, filtered to their talks.
 
 ## More of the API (2027-01-02)
 
-Compared with the Android app 8.0.16, whose `gql.ted.com` names (`learningHub`,
-`page`, `recommendations`, `newestVideos`, `paginatedVideos`, `transcript`) do not
-exist on `graphql.ted.com`. Found there, by query:
+The names the Android app 8.0.16 uses inside (`learningHub`, `page`,
+`recommendations`, `newestVideos`, `transcript`) are not fields of the API, on
+`graphql.ted.com` or on `gql.ted.com`. The same things under their real names are
+in the website's scripts. Found by query:
 
 | | |
 |---|---|
@@ -59,6 +60,31 @@ exist on `graphql.ted.com`. Found there, by query:
 MP3s need nothing. TED Talks Daily's feed is 8.7 MB with 2,900 episodes, so the
 add-on stops reading at the page it needs.
 
-`videos` takes `channel`, an enum of which only `ALL` is known. There is no way to
-sort talks by views. Favourites, the watch-later list and personal
-recommendations need a TED account (OAuth 2, for TED's own apps): not used.
+`videos` takes `channel` (`ALL`, `FEATURED`) and `id: [..]` (answers in its own
+order). `search(q: "", category: VIDEOS, talkSort: POPULAR | NEWEST | RELEVANCE,
+talkFilters: {}, page, perPage)` is ted.com/talks' sorted index, 7,767 talks; a
+`SearchTalk.id` is not the talk's `id`.
+
+## The account (from ted.com's scripts, 2027-01-02)
+
+Sign-in, `auth.ted.com`: `GET /session/new.json` -> `authenticity_token`; `POST
+/session.json` with it, `user[email]`, `user[password]`, `user[remember_me]` (401 +
+`error` when refused). No captcha there; creating an account has one. Cookies
+carry it from then on; `GET /session/logout` ends it. There is no device code. The
+page also mails a sign-in link, which signs in the browser that opens it.
+
+`gql.ted.com/graphql`, same schema, with the cookies. `viewer` is null when signed out:
+
+| | |
+|---|---|
+| `viewer.savedTalks { nodes { itemId } }` | saved list ("My list") |
+| `viewer.favorites(filter) { nodes { favoriteable { id type } } }` | likes; `{type: "TalkTakeaway"}` + `favoriteableEntity` = saved takeaways |
+| `viewer.watchedVideos`, `watchedTopics`, `watchedVideosByTopic(topic)` | history; the Learning Hub's topics |
+| `viewer { userPlaylists savedUserPlaylists savedPlaylists }`, `userPlaylist(id, shareToken) { talks }` | playlists |
+| `yourListItem(itemId, itemType: VIDEO) { id }`, `doYouLikeItem(...)` | the entry, whose `id` removes it |
+| `saveVideoToYourList(id, secondsPlayed)`, `removeYourListItem(id)`, `likeItem(id, itemType)`, `unlikeItem(id)` | changes |
+| `addWatchedTalk(talkInput: {talkId, secondsPlayed, autoplayed})` | history |
+
+ted.com's own "recommended for you" row comes from Sailthru, a marketing service
+that follows the visitor; the add-on builds its list from `relatedVideos` of the
+talks watched last.

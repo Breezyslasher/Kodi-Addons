@@ -23,6 +23,7 @@ import xbmcaddon
 import xbmcgui
 
 from lib import kodiutils as ku
+from lib.account import Account
 from lib.api import ApiError, Ted, kind, pick_streams
 
 ADDON_ID = "plugin.video.ted.talks"
@@ -123,6 +124,11 @@ def run(on_step, with_playback=False, canceled=None):
     try:
         talks = report.step("Newest talks", lambda: check_newest(api))
         report.step("Topics", lambda: check_topics(api))
+        login = ku.read_json("login.json")
+        if login:
+            report.step("TED account", lambda: check_account(Account(login=login, log=log)))
+        else:
+            report.note("--  TED account: not signed in (not needed)")
         if talks:
             found = report.step("Talk details", lambda: check_details(api, talks))
             if found and report.step("Talk stream", lambda: check_stream(api, found[1])):
@@ -150,6 +156,11 @@ def check_newest(api):
     if not talks:
         raise RuntimeError("no talks")
     return talks, "%d on the first page%s" % (len(talks), ", more pages" if cursor else "")
+
+
+def check_account(api):
+    api.saved()
+    return True, "signed in"
 
 
 def check_topics(api):

@@ -24,6 +24,7 @@ No Kodi imports, so tools/ can drive it from plain Python.
 
 import html
 import json
+import random
 import re
 from email.utils import parsedate_to_datetime
 from xml.etree import ElementTree
@@ -141,11 +142,12 @@ class Ted(object):
         self.s.headers.update({"User-Agent": UA, "Origin": SITE, "Referer": SITE + "/"})
         self.log = log or (lambda msg: None)
         self.language = language or "en"
+        self.partial = False                   # the last answer came with errors
 
     # -- plumbing -------------------------------------------------------------
 
-    def _gql(self, query, variables=None):
-        r = self.s.post(GQL, json={"query": query, "variables": variables or {}}, timeout=25)
+    def _gql(self, query, variables=None, url=GQL):
+        r = self.s.post(url, json={"query": query, "variables": variables or {}}, timeout=25)
         try:
             body = clean(r.json())
         except ValueError:
@@ -153,7 +155,8 @@ class Ted(object):
         if body.get("errors") and not body.get("data"):
             raise ApiError("GraphQL: %s" % "; ".join(str(e.get("message") if isinstance(e, dict) else e)
                                                      for e in body["errors"])[:300])
-        if body.get("errors"):
+        self.partial = bool(body.get("errors"))
+        if self.partial:
             self.log("GraphQL partial answer: %s" % str(body["errors"])[:300])
         return body.get("data") or {}
 
@@ -334,6 +337,28 @@ class Ted(object):
         info = res.get("pageInfo") or {}
         return self.complete(talks), (info.get("page") or page) < (info.get("pageCount") or 0)
 
+    def _index(self, sort, page):
+        """(talks, pages) of ted.com/talks, sorted as its menu does."""
+        data = self._gql('{ search(q: "", category: VIDEOS, talkSort: %s, talkFilters: {}, page: %d, perPage: %d) {'
+                         " results { ... on SearchTalk { slug title description speakers publishedAt } }"
+                         " pageInfo { pageCount } } }" % (sort, page, PER_PAGE))
+        res = data.get("search") or {}
+        return ([t for t in res.get("results") or [] if t.get("slug")],
+                int((res.get("pageInfo") or {}).get("pageCount") or 0))
+
+    def popular(self, page=1):
+        """(talks, more), the most viewed first."""
+        talks, pages = self._index("POPULAR", page)
+        return self.complete(talks), page < pages
+
+    def surprise(self):
+        """Talks from anywhere in TED's archive, other ones each time."""
+        talks, pages = self._index("NEWEST", 1)
+        if pages > 1:
+            talks = self._index("NEWEST", random.randint(1, pages))[0] or talks
+        random.shuffle(talks)
+        return self.complete(talks)
+
     def complete(self, talks):
         """Every field a talk node has (VIDEO_FIELDS), in one query, for
         talks from lists that carry fewer: search results (no images,
@@ -402,10 +427,11 @@ class Ted(object):
 
     def player(self, slug):
         """A talk's playerData (title, duration, thumb, resources ...)."""
-        data = self._gql("{ video(%s) { title description playerData } }" % self._args(slug=slug))
+        data = self._gql("{ video(%s) { id title description playerData } }" % self._args(slug=slug))
         video = data.get("video") or {}
         if not video.get("playerData"):
             raise ApiError("no player data for %s" % slug)
         player = json.loads(video["playerData"])
         player.setdefault("description", video.get("description") or "")
+        player["talk"] = video.get("id")
         return player

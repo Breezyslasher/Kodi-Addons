@@ -3,7 +3,14 @@
 TED talks in Kodi: the newest talks, every topic, TED's playlists and series, the
 speaker directory, search, and TED's podcasts. Talks play in HD through InputStream Adaptive, with
 subtitles in every language TED has for them (often 40 or more), picked in
-Kodi's subtitle menu. No account.
+Kodi's subtitle menu. No account needed.
+
+**My TED** signs in with the email and password of a free TED account: saved
+talks, likes, playlists, watch history, recommendations and the Learning Hub.
+Talks can be saved and liked from their context menu, and the ones played go
+into the watch history (a setting). The password is not kept, only TED's own
+sign-in cookie. An account made with Google, Apple or Facebook first needs a
+password: "Forgot password" at auth.ted.com.
 
 A talk's context menu has its **Transcript** (in Kodi's language when TED has it)
 with TED's key takeaways, similar talks, other languages and the speaker's talks.

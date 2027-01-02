@@ -7,6 +7,9 @@
         <setting id="own_language" type="bool" label="32004" default="false" />
         <setting id="prefer_dubbed" type="bool" label="32005" default="false" />
         <setting id="ask_dubbed" type="bool" label="32006" default="true" enable="eq(-1,false)" />
+        <setting id="sign_in" type="action" label="32170" option="close" action="RunPlugin(plugin://plugin.video.ted.talks/?action=sign_in)" />
+        <setting id="sign_out" type="action" label="32171" option="close" action="RunPlugin(plugin://plugin.video.ted.talks/?action=sign_out)" />
+        <setting id="history" type="bool" label="32172" default="true" />
         <setting id="debug_log" type="bool" label="32002" default="false" />
     </category>
 </settings>

@@ -165,3 +165,127 @@ msgstr ""
 msgctxt "#32141"
 msgid "Key takeaways"
 msgstr ""
+
+msgctxt "#32142"
+msgid "My TED"
+msgstr ""
+
+msgctxt "#32143"
+msgid "With a free TED account: your saved talks, likes, playlists, watch history, recommendations and Learning Hub. Talks play without one."
+msgstr ""
+
+msgctxt "#32144"
+msgid "Saved talks"
+msgstr ""
+
+msgctxt "#32145"
+msgid "Likes"
+msgstr ""
+
+msgctxt "#32146"
+msgid "My playlists"
+msgstr ""
+
+msgctxt "#32147"
+msgid "Watch history"
+msgstr ""
+
+msgctxt "#32148"
+msgid "Recommended for you"
+msgstr ""
+
+msgctxt "#32149"
+msgid "Learning Hub"
+msgstr ""
+
+msgctxt "#32150"
+msgid "Save to my TED list"
+msgstr ""
+
+msgctxt "#32151"
+msgid "Remove from my TED list"
+msgstr ""
+
+msgctxt "#32152"
+msgid "Like on TED"
+msgstr ""
+
+msgctxt "#32153"
+msgid "Remove my like"
+msgstr ""
+
+msgctxt "#32154"
+msgid "Most popular"
+msgstr ""
+
+msgctxt "#32155"
+msgid "The most viewed talks."
+msgstr ""
+
+msgctxt "#32156"
+msgid "Surprise me"
+msgstr ""
+
+msgctxt "#32157"
+msgid "Talks from anywhere in TED's archive, other ones each time."
+msgstr ""
+
+msgctxt "#32158"
+msgid "Email of your TED account"
+msgstr ""
+
+msgctxt "#32159"
+msgid "Password"
+msgstr ""
+
+msgctxt "#32160"
+msgid "An account made with Google, Apple or Facebook has no password yet: 'Forgot password' at auth.ted.com sets one."
+msgstr ""
+
+msgctxt "#32161"
+msgid "Signed in to TED"
+msgstr ""
+
+msgctxt "#32162"
+msgid "Signed out of TED"
+msgstr ""
+
+msgctxt "#32163"
+msgid "You are not signed in to TED"
+msgstr ""
+
+msgctxt "#32164"
+msgid "Watch or save a talk first: TED's suggestions start from those"
+msgstr ""
+
+msgctxt "#32165"
+msgid "Saved takeaways"
+msgstr ""
+
+msgctxt "#32166"
+msgid "Saved to your TED list"
+msgstr ""
+
+msgctxt "#32167"
+msgid "Removed from your TED list"
+msgstr ""
+
+msgctxt "#32168"
+msgid "Liked"
+msgstr ""
+
+msgctxt "#32169"
+msgid "Like removed"
+msgstr ""
+
+msgctxt "#32170"
+msgid "Sign in to TED"
+msgstr ""
+
+msgctxt "#32171"
+msgid "Sign out"
+msgstr ""
+
+msgctxt "#32172"
+msgid "Add the talks I play to my TED watch history (when signed in)"
+msgstr ""
