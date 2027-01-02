@@ -364,6 +364,8 @@ def add_any(items):
             add_video(res)
         elif "station" in res.get("type", ""):
             add_station(res)
+        elif res.get("type") == "concerts":
+            add_concert(res)
         else:
             add_container(res)
 
@@ -379,6 +381,7 @@ def root():
     folder("Browse", action="browse")
     folder("Charts", action="charts")
     folder("Radio", action="radio")
+    folder("Concerts", action="concerts")
     if media_user_token():
         folder("Recently Played", action="recent")
         folder("Replay", action="replay")
@@ -565,14 +568,142 @@ def artist(api, artist_id, section=None):
                             ("Albums", "full-albums"), ("Singles & EPs", "singles"),
                             ("Live Albums", "live-albums"), ("Compilations", "compilation-albums"),
                             ("Appears On", "appears-on-albums"), ("Music Videos", "top-music-videos"),
-                            ("Playlists", "featured-playlists"), ("Similar Artists", "similar-artists")):
+                            ("Playlists", "featured-playlists"), ("Similar Artists", "similar-artists"),
+                            ("Upcoming Concerts", "concerts")):
             folder(label, action="artist", id=artist_id, section=view)
+        return end()
+    if section == "concerts":
+        shows = api.artist_concerts(artist_id)
+        for res in shows:
+            add_concert(res)
+        if not shows:
+            info_item("No upcoming concerts listed")
         return end()
     if section == "latest-release":
         add_any(api.artist_latest(artist_id))
         return end("albums")
     add_any(api.artist_view(artist_id, section))
     end({"top-songs": "songs", "top-music-videos": "musicvideos"}.get(section, "albums"))
+
+
+# -- concerts ---------------------------------------------------------------
+# The web player's Concerts page: the hub for a city (a geohash from its
+# city list, lib/api.py CONCERT_CITIES), then a concert's artists, venue and
+# ticket sellers. Kodi can't sell tickets, so the sellers are only named.
+
+CONCERTS_FILE = "concerts.json"
+
+
+def info_item(label, plot=""):
+    li = xbmcgui.ListItem(label)
+    if plot:
+        li.getMusicInfoTag().setComment(plot)
+    li.setProperty("IsPlayable", "false")
+    xbmcplugin.addDirectoryItem(HANDLE, url(action="noop"), li, False)
+
+
+def concert_place(api):
+    """(geohash, city name) chosen for Concerts; the storefront's first city
+    until one is chosen."""
+    saved = kodiutils.read_json(CONCERTS_FILE, {}) or {}
+    cities = api.concert_cities()
+    if saved.get("geohash") and saved.get("storefront") == api.storefront():
+        return saved["geohash"], saved.get("city") or saved["geohash"]
+    return cities[0]
+
+
+def concert_city(api):
+    cities = api.concert_cities()
+    current = concert_place(api)[0]
+    pick = xbmcgui.Dialog().select("Concerts near", [name for _, name in cities],
+                                   preselect=next((n for n, (g, _) in enumerate(cities) if g == current), 0))
+    if pick < 0:
+        return
+    geohash, city = cities[pick]
+    kodiutils.write_json(CONCERTS_FILE, {"geohash": geohash, "city": city, "storefront": api.storefront()})
+    xbmc.executebuiltin("Container.Refresh")
+
+
+def concert_when(a):
+    """The concert's local start, e.g. "Sat 2 Jan 2027, 19:00", from its UTC
+    start and time zone; the date alone if the zone can't be applied."""
+    start = a.get("startISODateTime") or ""
+    try:
+        from datetime import datetime
+        when = datetime.strptime(start[:19], "%Y-%m-%dT%H:%M:%S")
+        try:
+            from datetime import timezone
+            from zoneinfo import ZoneInfo
+            when = when.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(a["timezone"]))
+            return when.strftime("%a %d %b %Y, %H:%M")
+        except Exception:
+            return when.strftime("%a %d %b %Y")
+    except ValueError:
+        return start[:10]
+
+
+def concert_venue(res):
+    venue = ((((res.get("relationships") or {}).get("venues") or {}).get("data") or [{}])[0].get("attributes") or {})
+    place = venue.get("structuredAddress") or {}
+    where = ", ".join(x for x in (place.get("city"), place.get("region") or place.get("country")) if x)
+    return venue.get("name") or "", where, ", ".join(
+        x for x in (place.get("address"), place.get("city"), place.get("region"), place.get("postCode"),
+                    place.get("country")) if x)
+
+
+def concert_artists(res):
+    return ((res.get("relationships") or {}).get("artists") or {}).get("data") or []
+
+
+def add_concert(res):
+    a = res.get("attributes") or {}
+    venue, where, _ = concert_venue(res)
+    artists = concert_artists(res)
+    label = "%s  -  %s" % (concert_when(a), a.get("name") or "?")
+    li = xbmcgui.ListItem(label, label2=" / ".join(x for x in (venue, where) if x))
+    thumb = art((artists[0].get("attributes") or {}) if artists else {})
+    if thumb:
+        li.setArt({"thumb": thumb, "icon": thumb, "fanart": thumb})
+    tag = li.getMusicInfoTag()
+    tag.setTitle(a.get("name") or "")
+    tag.setArtist(", ".join((x.get("attributes") or {}).get("name", "") for x in artists))
+    tag.setComment("\n".join(x for x in (concert_when(a), venue, where) if x))
+    xbmcplugin.addDirectoryItem(HANDLE, url(action="concert", id=res["id"]), li, True)
+
+
+def concerts(api, section=None):
+    geohash, city = concert_place(api)
+    hub = api.concerts_hub(geohash)
+    if not section:
+        li = xbmcgui.ListItem("Location: %s (change)" % city)
+        xbmcplugin.addDirectoryItem(HANDLE, url(action="concertcity"), li, False)
+        for key, title, items in hub:
+            folder("%s (%d)" % (title, len(items)), action="concerts", section=key)
+        if not hub:
+            info_item("No concerts listed near %s" % city)
+        return end()
+    for key, _, items in hub:
+        if key == section:
+            for res in items:
+                add_concert(res)
+    end()
+
+
+def concert_page(api, concert_id):
+    res = api.concert(concert_id)
+    if not res:
+        info_item("This concert is no longer listed")
+        return end()
+    a = res.get("attributes") or {}
+    venue, _, address = concert_venue(res)
+    info_item(concert_when(a), a.get("name") or "")
+    if venue:
+        info_item("Venue: %s" % venue, address)
+    add_any(concert_artists(res))
+    sellers = [t.get("vendor") for t in (a.get("tickets") or []) if t.get("vendor")]
+    if sellers:
+        info_item("Tickets: %s" % ", ".join(sellers), a.get("url") or "")
+    end()
 
 
 # -- playback ---------------------------------------------------------------
@@ -2046,6 +2177,12 @@ def router(paramstring):
             end("songs")
         elif action == "artist":
             artist(api, p["id"], p.get("section"))
+        elif action == "concerts":
+            concerts(api, p.get("section"))
+        elif action == "concert":
+            concert_page(api, p["id"])
+        elif action == "concertcity":
+            concert_city(api)
         elif action == "video":
             play_video(api, p)
         elif action == "libadd":
