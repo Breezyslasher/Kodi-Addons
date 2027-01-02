@@ -12,9 +12,8 @@ name: Friendly TV recon
 #              so no secret is needed and none is referenced here. Research,
 #              so it never fails the job.
 #
-# This probe signs in to nothing. The add-on's signed-in smoke test
-# (tools/smoke_test.py) runs in the endpoint checks, which give the owner's
-# account (Actions secrets FRNDLY_EMAIL / FRNDLY_PASSWORD) to that check only.
+# Nothing here or in the endpoint checks (tools/smoke_test.py) signs in. What
+# needs an account is checked by the add-on's own Test connection.
 
 # Also on pull_request, not only on push. A push is filtered by the diff
 # between the two pushed commits, so a merge of the base branch into a branch

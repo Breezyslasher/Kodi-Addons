@@ -177,7 +177,7 @@ plays, with "too many devices" and no device actually watching.
 
 **Reporting a problem:** run *Settings → Account → Test connection* and add its
 report to the bug report. It checks the sign-in, the account's add-on
-packages, the Widevine setup, Home, a title's page, the live channels, the
+packages and linked devices, the Widevine setup, Home, a title's page, the live channels, the
 guide, one stream address, and playback itself -- a channel played muted for
 a couple of seconds, which is the only way to ask for a Widevine licence, and
 is asked for first and skipped if Kodi is already playing. Stream slots are
@@ -218,13 +218,13 @@ what is *not* known and where the gaps are.
 
 ## Checks
 
-The cloud dev container cannot reach Friendly TV, so the endpoint checks
-(`.github/workflows/endpoint-checks.yml`) run `tools/smoke_test.py` on
-GitHub's runners on every change and daily. It signs in with the owner's
-account (Actions secrets `FRNDLY_EMAIL` / `FRNDLY_PASSWORD`, given to this
-check only) and drives the add-on's own code: Home, live channels, the guide,
-search, a details page and one live stream, whose slot it gives straight
-back. It skips when the secrets are not set.
+The endpoint checks (`.github/workflows/endpoint-checks.yml`) run
+`tools/smoke_test.py` on GitHub's runners on every change and daily. It drives
+the addon's own code as a guest, with no account: a sign-in code and its QR,
+Home, live channels, the guide, search and a details page.
+
+What needs an account is checked by the addon itself, with your own sign-in:
+*Settings → Account → Test connection*.
 
 ## Licence
 

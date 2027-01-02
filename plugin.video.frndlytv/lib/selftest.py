@@ -130,8 +130,9 @@ def run(on_step, with_playback=False):
         if ready:
             if signed_in:
                 report.step("Add-on packages", lambda: check_packages(client))
+                report.step("Linked devices", lambda: check_devices(client))
             else:
-                report.note("--  Add-on packages: needs a sign-in")
+                report.note("--  Add-on packages, linked devices: need a sign-in")
             report.step("Widevine setup", check_widevine)
             rows = report.step("Home", lambda: check_home(client))
             if rows:
@@ -192,6 +193,14 @@ def check_packages(client):
     return True, "%d package(s), %d add-on(s) held, %d offered%s" % (
         len(active), len(held), len(packs.get("addons") or {}),
         ", from the day's cache" if from_cache else "")
+
+
+def check_devices(client):
+    """The list Settings -> Linked devices shows, read and not changed."""
+    devices = client.linked_devices()
+    if not devices:
+        raise Problem("the list is empty, and this device should be in it")
+    return True, "%d signed in to the account" % len(devices)
 
 
 def check_guest(session):

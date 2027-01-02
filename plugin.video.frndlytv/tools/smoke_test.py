@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
 """Does Friendly TV still answer the way plugin.video.frndlytv expects?
 
-Drives the add-on's own lib/ code (auth, api, parse, playback) against the
-live service with Kodi stubbed: the two-step sign-in, Home's rows, the live
-channel line-up, the guide, search, a details page, and one live stream --
-the manifest must answer, and the stream slot is given straight back
-(Friendly TV caps concurrent streams per account; the slot is released in a
-finally block even when a check fails).
+Drives the add-on's own lib/ code (auth, api, parse) against the live service
+with Kodi stubbed, as a guest. It needs no account and is given none: a guest
+session, a sign-in code and its QR, the poll that waits for one, the request
+that removes a device (for a device nobody has), Home's rows, the live channel
+line-up, the guide, search and a details page.
 
-Signs in with the repository owner's account from the environment
-(FRNDLY_EMAIL / FRNDLY_PASSWORD, Actions secrets given to this check only).
-Prints no credentials, session ids, poll keys or signed URLs. Skips (exit 0)
-when the secrets are not set. Runs on GitHub's runners (endpoint-checks.yml);
-the cloud dev container cannot reach Friendly TV. Exits non-zero on any
-failure.
+What does need an account -- signing in, its packages, devices and streams,
+and playing a channel -- is checked by the add-on itself, with the viewer's
+own sign-in: Settings -> Account -> Test connection (lib/selftest.py).
+
+Prints no codes, session ids or URLs. Exits non-zero on any failure.
 
     python3 plugin.video.frndlytv/tools/smoke_test.py
 """
@@ -23,22 +21,16 @@ import re
 import sys
 import tempfile
 import time
-import traceback
 import types
-import urllib.parse
+import uuid
 
 import requests
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ADDON = os.path.dirname(HERE)
-EMAIL = os.environ.get("FRNDLY_EMAIL", "")
-PASSWORD = os.environ.get("FRNDLY_PASSWORD", "")
-if not (EMAIL and PASSWORD):
-    print("FRNDLY_EMAIL / FRNDLY_PASSWORD not set; skipping")
-    sys.exit(0)
 
 PROFILE = tempfile.mkdtemp(prefix="frndly-profile-")
-SETTINGS = {"username": EMAIL, "password": PASSWORD}
+SETTINGS = {}
 failures = []
 
 
@@ -95,14 +87,14 @@ _mod("xbmcplugin")
 
 sys.path.insert(0, ADDON)
 from lib import api as api_mod  # noqa: E402
-from lib import auth, parse, playback  # noqa: E402
+from lib import auth, kodiutils, parse  # noqa: E402
 
 
 # -- reporting ------------------------------------------------------------------
 
-# A requests error quotes the url it failed on, and a Friendly TV manifest
-# url carries a signed token. This output goes to the job summary and into a
-# public issue, so no exception text reaches either with a url left in it.
+# A requests error quotes the url it failed on, and some carry an id. This
+# output goes to the job summary and into a public issue, so no exception
+# text reaches either with a url left in it.
 _URL = re.compile(r"https?://\S+")
 
 
@@ -138,11 +130,45 @@ api = api_mod.Api(session)
 found = {}
 
 
-def sign_in():
-    session.anonymous_token()
-    session.sign_in(EMAIL, PASSWORD)
-    assert session.signed_in, "no session after sign-in"
-    return "anonymous token, then signed in"
+def code():
+    """A code to sign in with, and the session everything for a guest uses."""
+    found["code"], lasts, every = session.request_code()
+    assert found["code"].isalnum(), "not a code"
+    return "%d characters, lasts %d min, asked about every %d s" % (
+        len(found["code"]), lasts // 60, every)
+
+
+def code_picture():
+    url = session.code_qr(found["code"])
+    assert url, "no QR image"
+    image = requests.get(url, timeout=30)
+    assert image.ok and image.content[:4] == b"\x89PNG", "not a PNG, HTTP %s" % image.status_code
+    return "PNG, %d bytes" % len(image.content)
+
+
+def code_wait():
+    """Nobody has claimed it, and the service has to say so in the one way
+    the add-on takes as "not yet". Any other answer is logged by poll_code."""
+    said, log = [], kodiutils.log
+    kodiutils.log = said.append
+    try:
+        claimed = session.poll_code(found["code"])
+    finally:
+        kodiutils.log = log
+    assert not claimed, "signed in with a code nobody claimed"
+    assert not said, scrub(said[0])
+    return "not claimed yet, as expected"
+
+
+def remove_device():
+    """The request is still understood. It is for a device that does not
+    exist, from a session that is not signed in, so it can remove nothing."""
+    try:
+        api.delink_device({"boxId": str(uuid.uuid4()), "deviceId": 5})
+    except api_mod.ApiError as exc:
+        assert "authorized" in str(exc), scrub(exc)
+        return "refused for a guest, as expected"
+    raise AssertionError("accepted from a guest")
 
 
 def home():
@@ -157,7 +183,6 @@ def live():
     cards = [parse.card(c, api) for c in raw]
     playable = [c for c in cards if c and c.get("path")]
     assert playable, "no channel with a path, of %d" % len(raw)
-    found["channel"] = playable[0]
     return "%d channels e.g. %s" % (len(playable), titles(playable))
 
 
@@ -191,46 +216,15 @@ def details():
     return "details for %s" % result.get("title")
 
 
-def stream():
-    channel = found.get("channel")
-    assert channel, "no live channel to play"
-    response = api.stream(channel["path"])
-    poll_key = (response.get("sessionInfo") or {}).get("streamPollKey") or ""
-    try:
-        picked = playback._pick(response.get("streams"))  # pylint: disable=protected-access
-        if not picked:
-            said = str((response.get("streamStatus") or {}).get("message") or "")
-            # Every stream on the account in use (the owner watching): not
-            # the add-on's fault, and nothing to check this time.
-            if "stream" in said.lower() and ("limit" in said.lower() or "concurren" in said.lower()):
-                return "account busy (%s); skipped" % said[:80]
-            raise AssertionError("no playable stream: %s" % said[:120])
-        url = picked.get("url") or ""
-        manifest = requests.get(url, headers={"User-Agent": auth.USER_AGENT, "Origin": auth.ORIGIN,
-                                              "Referer": auth.ORIGIN + "/"}, timeout=30)
-        head = manifest.text.lstrip()[:200]
-        assert manifest.ok and ("<MPD" in head or head.startswith("<?xml") or head.startswith("#EXTM3U")), \
-            "manifest HTTP %s" % manifest.status_code
-        return "%s: %s manifest from %s, %s licence" % (
-            channel.get("title"), picked.get("streamType") or "?", urllib.parse.urlsplit(url).netloc,
-            "with" if picked.get("licenseUrl") or picked.get("keyDelivery") or "widevine" in str(picked).lower() else "no")
-    finally:
-        if poll_key:
-            try:
-                api.end_session(poll_key)
-                print("      stream slot given back", flush=True)
-            except Exception as exc:  # noqa: BLE001
-                report(False, "give the stream slot back",
-                       "%s: %s" % (type(exc).__name__, scrub(exc, 120)))
-
-
 print("Friendly TV smoke test (the add-on's own lib/ code, Kodi stubbed)")
-if step("sign in", sign_in):
+if step("guest session and a code", code):
+    step("the code's QR", code_picture)
+    step("waiting for the code", code_wait)
+    step("removing a device", remove_device)
     step("Home rows", home)
     step("live channels", live)
     step("guide", guide)
     step("search", search)
     step("details page", details)
-    step("play a live channel", stream)
 print("\n%s" % ("all ok" if not failures else "FAILED: " + ", ".join(failures)))
 sys.exit(1 if failures else 0)
