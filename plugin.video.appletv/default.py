@@ -90,6 +90,12 @@ S = {
     "rentals": 32114,
     "shared_by": 32104,
     "season_n": 32105,
+    "trending": 32123,
+    "browse_genre": 32124,
+    "standings": 32125,
+    "points": 32126,
+    "playoff_line": 32127,
+    "wildcard_line": 32128,
 }
 
 
@@ -240,6 +246,13 @@ def apply_entry_info(tag, entry):
         try:
             tag.setPremiered(entry["premiered"])
         except (TypeError, ValueError, AttributeError):
+            pass
+    if entry.get("cast"):
+        try:
+            tag.setCast([xbmc.Actor(person["name"], person.get("role") or "",
+                                    order, (person.get("art") or {}).get("thumb") or "")
+                         for order, person in enumerate(entry["cast"])])
+        except (TypeError, ValueError, AttributeError, KeyError):
             pass
     if entry.get("watched"):
         # Apple says whether the account has finished a title; Kodi shows that
@@ -395,6 +408,8 @@ def add_playable(entry, cast=None):
 def main_menu(auth, api):
     # The featured Apple Originals hero shelf, as the TV app leads with it.
     add_dir(L("featured"), "featured")
+    add_dir(L("trending"), "mcp", path="trending")
+    add_dir(L("browse_genre"), "genres")
     # One entry per brand tab along the top of tv.apple.com's home page. The
     # list is read live from Apple's own nav (get_channels) rather than
     # hardcoded, so a brand Apple adds -- a new league, say -- shows up without
@@ -489,6 +504,58 @@ def add_item(entry, channel_id=APPLE_TV_PLUS_CHANNEL, cast=None):
                 team_id=entry["id"], channel_id=channel_id)
     else:
         add_playable(entry, cast)
+
+
+def show_genres(api):
+    for ident, name in api.get_genres():
+        add_dir(name, "mcp", path="apple-tv-browse-by-genre/%s" % ident, title=name)
+    xbmcplugin.endOfDirectory(HANDLE)
+
+
+def show_mcp(api, path, title=""):
+    name, items = api.get_mcp_shelf(path)
+    if title or name:
+        xbmcplugin.setPluginCategory(HANDLE, title or name)
+    show_items(items, content="videos")
+
+
+def _logo(row):
+    logo = (row.get("teamLogo") or {}).get("url") or ""
+    return logo.replace("{w}", "400").replace("{h}", "400").replace("{c}", "bb").replace("{f}", "png")
+
+
+def show_standings(api, league_id, channel_id, group=None):
+    """A league's tables. More than one (MLS' conferences) opens to a list
+    of them; each row opens the club's or team's page."""
+    tables = api.get_standings(league_id) if league_id else []
+    if not tables:
+        kodiutils.notify(L("no_results"))
+        return xbmcplugin.endOfDirectory(HANDLE)
+    if len(tables) > 1 and group is None:
+        for n, table in enumerate(tables):
+            add_dir(table["title"], "standings", league=league_id,
+                    channel_id=channel_id, group=str(n))
+        return xbmcplugin.endOfDirectory(HANDLE)
+    table = tables[int(group or 0)]
+    xbmcplugin.setPluginCategory(HANDLE, table["title"])
+    for n, row in enumerate(table["rows"], 1):
+        label = "%s. %s  -  %s %s" % (row.get("ranking") or n, row.get("title") or "",
+                                       row.get("points") or "0", L("points"))
+        if row.get("gamesPlayed") is not None:
+            label += "  (GP %s  -  W-T-L %s-%s-%s)" % (row.get("gamesPlayed"), row.get("wins") or "0",
+                                                      row.get("ties") or "0", row.get("losses") or "0")
+        logo = _logo(row)
+        add_dir(label, "team", art={"thumb": logo, "icon": logo} if logo else None,
+                team_id=row.get("id") or "", channel_id=channel_id)
+        # A cutoff's index counts the rows above Apple's line (MLS: 7 for the
+        # direct playoff places, 9 for the wild cards), not the ranking, which
+        # ties before the season starts.
+        cut = table["cutoffs"].get(n)
+        if cut and n < len(table["rows"]):
+            # Apple's kinds: Regular (the direct playoff places), Wildcard
+            line = xbmcgui.ListItem(label=L("wildcard_line" if cut == "Wildcard" else "playoff_line"))
+            xbmcplugin.addDirectoryItem(HANDLE, "", line, isFolder=False)
+    xbmcplugin.endOfDirectory(HANDLE)
 
 
 def show_people(people):
@@ -1449,8 +1516,18 @@ def router(paramstring):
         show_shelves(api, api.get_originals_shelves())
     elif action == "channel":
         channel_id = params.get("channel_id") or APPLE_TV_PLUS_CHANNEL
+        league = api.get_league_for_channel(channel_id) if channel_id in api.LEAGUE_CHANNELS.values() else None
+        if league:
+            add_dir(L("standings"), "standings", league=league, channel_id=channel_id)
         show_shelves(api, api.get_channel_shelves(channel_id),
                      channel_id, channel_id)
+    elif action == "standings":
+        show_standings(api, params.get("league"), params.get("channel_id") or APPLE_TV_PLUS_CHANNEL,
+                       params.get("group"))
+    elif action == "mcp":
+        show_mcp(api, params.get("path") or "trending", params.get("title") or "")
+    elif action == "genres":
+        show_genres(api)
     elif action == "room":
         room_id = params.get("room_id")
         brand = params.get("channel_id") or APPLE_TV_PLUS_CHANNEL
@@ -1487,8 +1564,9 @@ def router(paramstring):
         do_subscription(api)
     elif action == "shelf":
         brand = params.get("brand") or APPLE_TV_PLUS_CHANNEL
-        show_items(api.get_shelf_items(params.get("shelf_id"),
-                                       params.get("cache_key")),
+        show_items(api.add_title_details(
+                       api.get_shelf_items(params.get("shelf_id"),
+                                           params.get("cache_key"))),
                    channel_id=brand)
     elif action == "show":
         do_show(api, params.get("show_id"))
@@ -1498,9 +1576,9 @@ def router(paramstring):
                    content="episodes",
                    cast=api.get_cast(show_id, "Show"))
     elif action == "featured":
-        show_items(api.get_featured())
+        show_items(api.add_title_details(api.get_featured()))
     elif action == "continue_watching":
-        show_items(api.get_continue_watching())
+        show_items(api.add_title_details(api.get_continue_watching()))
     elif action == "itunes":
         do_itunes_library(api, auth)
     elif action == "itunes_movies":

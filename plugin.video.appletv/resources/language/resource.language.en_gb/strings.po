@@ -502,3 +502,27 @@ msgstr ""
 msgctxt "#32122"
 msgid "Also play a title for a few seconds, muted, to test the licence? It uses one of your Apple TV+ streams for a moment. Nothing is saved to your account."
 msgstr ""
+
+msgctxt "#32123"
+msgid "Trending"
+msgstr ""
+
+msgctxt "#32124"
+msgid "Browse by Genre"
+msgstr ""
+
+msgctxt "#32125"
+msgid "Standings"
+msgstr ""
+
+msgctxt "#32126"
+msgid "pts"
+msgstr ""
+
+msgctxt "#32127"
+msgid "---- Playoff line ----"
+msgstr ""
+
+msgctxt "#32128"
+msgid "---- Wild card line ----"
+msgstr ""

@@ -122,6 +122,10 @@ CANVAS_CACHE = "canvas_cache_%s.json"
 # (NotableMoment, Interview, KeyPlay, ...) that have no detail endpoint of
 # their own but carry a full set of playable assets in the shelf itself.
 STREAM_CACHE = "stream_cache.json"
+# Descriptions, ratings and cast of listed titles (add_title_details)
+TITLE_DETAILS_CACHE = "title_details.json"
+TITLE_DETAILS_AGE = 7 * 24 * 3600
+DETAILS_WAIT = 8
 STREAM_CACHE_LIMIT = 600
 
 # Shelf entries that are navigation, not something to play. Apple gives these
@@ -702,6 +706,165 @@ class AppleTVApi(object):
         if not isinstance(node, dict):
             return []
         return self._extract_items(node.get("items"))
+
+    # -- discovery and standings (uts/v3/mcp/*, /leagues, /league-standings) --
+    # Routes from Apple's UTS endpoint registry (/configurations), each
+    # answering the web caller's ordinary params and headers.
+
+    def get_mcp_shelf(self, path, max_pages=5):
+        """A discovery list (/mcp/trending, /mcp/apple-tv-browse-by-genre/{id},
+        ...): (title, entries), following its nextToken.
+
+        Trending spans every channel and the store: of 100 titles, 36 were
+        only on other services or for sale, and can't be played here. Those
+        are left out; one whose record didn't arrive stays."""
+        items, seen, title, token = [], set(), "", None
+        for _ in range(max_pages):
+            data = self._get_json("/mcp/%s" % path, {"nextToken": token} if token else {})
+            shelf = ((data or {}).get("data") or {}).get("shelf")
+            if not isinstance(shelf, dict):
+                break
+            title = title or ((shelf.get("header") or {}).get("title") or "")
+            page = self._extract_items(shelf.get("items"))
+            for item in page:
+                if item.get("id") not in seen:
+                    seen.add(item.get("id"))
+                    items.append(item)
+            token = shelf.get("nextToken") or None
+            if not token or not page:
+                break
+        self.add_title_details(items)
+        shown = [e for e in items if e.get("offered") is not False]
+        if len(shown) < len(items):
+            kodiutils.log("%s: %d title(s) not on Apple TV+ left out"
+                          % (path, len(items) - len(shown)))
+        return title, shown
+
+    def add_title_details(self, items):
+        """Fill in what a list item lacks (description, rating, studio, cast,
+        every genre) from each title's own record, /mcp/content-details/{id},
+        or /episodes/{id} for an episode, which the first answers empty for.
+
+        Apple's lists send a title, one genre, a date and a length, and the
+        batch route (/contents?ids=) has no descriptions either. The records
+        are fetched 16 at a time and kept for a week; after DETAILS_WAIT
+        seconds the list is shown with what has arrived.
+        """
+        wanted = [e for e in items if e.get("type") in ("Movie", "Show")
+                  or (e.get("type") == "Episode" and not e.get("plot"))]
+        if not wanted:
+            return items
+        scope = "%s_%s" % (self._storefront(), self._locale())
+        cache = kodiutils.read_json(TITLE_DETAILS_CACHE, default={}) or {}
+        now = time.time()
+        known = cache.get("titles") if cache.get("scope") == scope else None
+        known = {k: v for k, v in (known or {}).items()
+                 if now - v.get("at", 0) < TITLE_DETAILS_AGE and "premiered" in v}
+        missing = {e["id"]: e["type"] for e in wanted if e["id"] not in known}
+        if missing:
+            import concurrent.futures
+            params, headers = self._params(), self._uts_headers()
+
+            def fetch(content_id):
+                route = ("episodes" if missing[content_id] == "Episode"
+                         else "mcp/content-details")
+                resp = self.session.get(
+                    "%s/%s/%s" % (UTS_BASE, route, content_id),
+                    params=params, headers=headers, timeout=DETAILS_WAIT)
+                if resp.status_code != 200:
+                    return None
+                return resp.json().get("data") or None
+
+            pool = concurrent.futures.ThreadPoolExecutor(max_workers=16)
+            jobs = {pool.submit(fetch, cid): cid for cid in missing}
+            done, late = concurrent.futures.wait(jobs, timeout=DETAILS_WAIT)
+            for job in late:
+                job.cancel()
+            pool.shutdown(wait=False)
+            failed = len(late)
+            for job in done:
+                try:
+                    data = job.result()
+                except Exception:
+                    data = None
+                if data and data.get("content"):
+                    known[jobs[job]] = dict(self._title_details(data), at=now)
+                else:
+                    failed += 1
+            kodiutils.log("Title details: %d fetched, %d not available"
+                          % (len(missing) - failed, failed))
+            kodiutils.write_json(TITLE_DETAILS_CACHE, {"scope": scope, "titles": known})
+        for entry in wanted:
+            for key, value in (known.get(entry["id"]) or {}).items():
+                if key == "offered":
+                    entry[key] = value
+                # The record has every genre and the real description, where
+                # the item has one genre and at most a marketing line
+                elif key != "at" and value and (key in ("genres", "plot") or not entry.get(key)):
+                    entry[key] = value
+        return items
+
+    def _title_details(self, data):
+        content = data["content"]
+        playables = data.get("playables") or {}
+        if isinstance(playables, dict):
+            playables = list(playables.values())
+        # On Apple TV+, or something in it is free elsewhere (a first episode).
+        # Not the account's own entitlement: Apple's answers to this route
+        # differed for one account from request to request.
+        offered = any(p.get("channelId") == APPLE_TV_PLUS_CHANNEL or p.get("isEntitledToPlay")
+                      for p in playables if isinstance(p, dict)) if playables else None
+        premiered = self._release_date(content.get("releaseDate"))
+        rating = content.get("rating")
+        cast = []
+        for person in self._as_list((content.get("rolesSummary") or {}).get("castDetails")):
+            name = person.get("title") or person.get("name") if isinstance(person, dict) else None
+            if name:
+                cast.append({"name": name, "role": person.get("characterName") or "",
+                             "art": self._person_art(person.get("images") or {})})
+        return {
+            "plot": content.get("description") or content.get("heroDescription"),
+            "tagline": content.get("heroDescription"),
+            "genres": [g["name"] for g in self._as_list(content.get("genres"))
+                       if isinstance(g, dict) and g.get("name")],
+            "mpaa": rating.get("displayName") if isinstance(rating, dict) else None,
+            "studio": content.get("studio"),
+            "duration": content.get("duration"),
+            "premiered": premiered,
+            "year": premiered[:4] if premiered else None,
+            "cast": cast,
+            "offered": offered,
+        }
+
+    def get_genres(self):
+        """[(identifier, name)] of the discovery genres (/mcp/genres)."""
+        data = self._get_json("/mcp/genres", {})
+        return [(g["identifier"], g.get("name") or g["identifier"])
+                for g in ((data or {}).get("data") or {}).get("genres") or [] if g.get("identifier")]
+
+    # A brand tab's league, by the league's abbreviation in /leagues.
+    LEAGUE_CHANNELS = {"mls": MLS_CHANNEL, "formula1": F1_CHANNEL}
+
+    def get_league_for_channel(self, channel_id):
+        """The /leagues id of a sports brand tab (MLS, Formula 1), or None."""
+        data = self._get_json("/leagues", {})
+        for league in ((data or {}).get("data") or {}).get("leagues") or []:
+            if self.LEAGUE_CHANNELS.get(league.get("abbreviation")) == channel_id:
+                return league.get("id")
+        return None
+
+    def get_standings(self, league_id):
+        """A league's tables: [{"title", "rows", "cutoffs"}], rows as Apple
+        sends them (ranking, title, points, wins/ties/losses, gamesPlayed,
+        goalDifference, teamLogo, id, type); cutoffs are the rankings after
+        which Apple draws a playoff line, with its kind."""
+        data = self._get_json("/league-standings/%s" % league_id, {})
+        out = []
+        for group in ((data or {}).get("data") or {}).get("standings") or []:
+            out.append({"title": group.get("title") or "",
+                        "rows": group.get("teams") or [],
+                        "cutoffs": {c.get("index"): c.get("type") for c in group.get("playoffCutoffs") or []}})
+        return out
 
     # A match page carries these alongside its clubs and related games. Like
     # the clubs shelf they take no context parameters, and their items are the
@@ -4288,9 +4451,12 @@ class AppleTVApi(object):
 
     @staticmethod
     def _release_date(value):
-        """Apple's release dates are epoch milliseconds; Kodi wants a date."""
+        """Apple's release dates are epoch milliseconds; Kodi wants a date.
+
+        They are midnight UTC: read in local time, west of it, every title
+        premiered a day early."""
         try:
-            return time.strftime("%Y-%m-%d", time.localtime(float(value) / 1000.0))
+            return time.strftime("%Y-%m-%d", time.gmtime(float(value) / 1000.0))
         except (TypeError, ValueError, OverflowError, OSError):
             return None
 
@@ -4365,7 +4531,8 @@ class AppleTVApi(object):
         if not item_id or not title or item_type in CONTAINER_TYPES:
             return None
         rel = raw.get("releaseDate")
-        year = rel[:4] if isinstance(rel, str) and len(rel) >= 4 else None
+        year = (rel[:4] if isinstance(rel, str) and len(rel) >= 4
+                else (self._release_date(rel) or "")[:4] or None)
         long_desc = raw.get("longDescription")
         # A title's own page sends "description", but a shelf item does not:
         # it carries the marketing lines instead, so those stand in rather
