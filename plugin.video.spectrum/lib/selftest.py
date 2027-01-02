@@ -64,7 +64,7 @@ def run(on_step, api):
                 raise ApiError("manifest: HTTP %d" % r.status_code)
         finally:
             back = api.release(opened["aegis"])
-        return True, "opens%s" % ("" if back else ", not given back")
+        return True, "opens%s" % ("" if back else ", not given back" if opened["aegis"] else ", no session to give back")
 
     def on_demand():
         folders, titles = api.on_demand()

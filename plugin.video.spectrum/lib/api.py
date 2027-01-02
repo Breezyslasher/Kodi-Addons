@@ -970,6 +970,10 @@ class SpectrumTV(object):
         if not aegis:
             return False
         try:
-            return self._call("DELETE", VID + "/ipvs/api/smarttv/aegis/v1", params={"aegis": aegis}).ok
-        except ApiError:
+            r = self._call("DELETE", VID + "/ipvs/api/smarttv/aegis/v1", params={"aegis": aegis})
+        except ApiError as exc:
+            self.log("giving the stream session back: %s" % exc)
             return False
+        if not r.ok:
+            self.log("giving the stream session back: HTTP %s %s" % (r.status_code, self._reason(r)))
+        return r.ok

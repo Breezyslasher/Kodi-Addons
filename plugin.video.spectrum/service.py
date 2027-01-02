@@ -85,6 +85,7 @@ class Session(object):
         try:
             get_api().save_position(self.asset, self.at, self.length)
             self.saved = self.at
+            ku.log("position saved, %d min" % (self.at / 60))
             return True
         except NoAnswer as exc:
             ku.log("position not saved (%s)" % exc)
