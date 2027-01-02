@@ -36,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import types
+import uuid
 
 ADDON = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -126,6 +127,7 @@ def main():
     addon = stand_in_for_kodi(tempfile.mkdtemp())
     sys.path.insert(0, os.path.join(ADDON, 'resources', 'lib'))
     import tubi_api
+    import tubi_auth
     from tubi_auth import TubiAuth
 
     print('Tubi endpoint check (anonymous, driving the addon\'s own code)')
@@ -153,6 +155,28 @@ def main():
 
     auth_obj = TubiAuth(addon)
     api = tubi_api.TubiApi(found['headers'], auth_obj.deviceId)
+
+    def signin_code():
+        # What "Sign in with a code" starts with. Nobody is told about the
+        # code, and unused it simply expires.
+        code, token = auth_obj.startLink()
+        if auth_obj.checkLink(need(token, 'an activation token')) is not None:
+            raise AssertionError('a code nobody entered signed in')
+        return 'a %d character code, waiting to be entered' % len(need(code, 'an activation code'))
+
+    checks.run('signin_code', 'Signing in with a code. Browsing is unaffected.', signin_code)
+
+    def signin_link():
+        # Asked about a link nobody was sent: having one sent needs an address
+        try:
+            auth_obj._account('get', '/'.join([tubi_auth.MAGIC_LINK, str(uuid.uuid4())]), session=auth_obj._device())
+        except tubi_auth.TubiAuthError as err:
+            if 'link not found' in str(err):
+                return 'knows a link from none'
+            raise
+        raise AssertionError('a link nobody was sent signed in')
+
+    checks.run('signin_link', 'Signing in with an emailed link. Browsing is unaffected.', signin_link)
 
     # ---------------------------------------------------------------- browse
     def browse_list():
@@ -338,7 +362,7 @@ def main():
     # Settings -> Test connection, signed in and out.
     failed = 0
     for test in ('test_skipbuttons.py', 'test_audit_fixes.py', 'test_selftest.py',
-                 'test_playback.py'):
+                 'test_playback.py', 'test_signin.py'):
         print('\n===== offline: tools/%s' % test, flush=True)
         code = subprocess.call([sys.executable, '-I', '-u', os.path.join(ADDON, 'tools', test)])
         print('===== offline: %s' % ('passed' if code == 0 else 'FAILED (exit %d)' % code), flush=True)

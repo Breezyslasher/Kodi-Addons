@@ -69,7 +69,7 @@ except TubiAuthError as err:
 ma.defaultHeaders['Accept-Language'] = LANGUAGES[int(__settings__.getSetting('language') or 0)]
 
 ma.api = TubiApi(ma.defaultHeaders, ma.auth.deviceId, userId=ma.auth.userId,
-                 kids=__settings__.getSetting('kids_mode') == 'true')
+                 kids=ma.auth.kid is not None or __settings__.getSetting('kids_mode') == 'true')
 
 # Kodi hands back a query with the '=' trimmed off any empty value, e.g.
 # "?mode=GM&url", which t1mlib splits on '=' and chokes on. Put it back.

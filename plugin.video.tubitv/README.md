@@ -18,7 +18,11 @@ kept here so the sign-in can be maintained as Tubi changes its API.
 - Search the Tubi catalogue
 - Series listed by season, with episode numbers, cast, plot and artwork
 - Add a film or a whole show to the Kodi library as `.strm` files
-- Optional Tubi account sign-in
+- Optional Tubi account sign-in: a QR code to scan, a code to enter on your
+  phone (Google and emailed codes work there), or email and password
+- Kids profiles: switch to, add, rename and delete them, change their ages, and
+  set the PIN asked for on the way out
+- My Reminders and saved titles leaving soon, as rows in Home
 - PseudoTV Live recommendation service
 
 ## Which endpoints this uses
@@ -274,6 +278,58 @@ changes nothing on the account, so adding to My List, rating, progress reports
 and signing out are not tested. A failure shows its HTTP code or the kind of
 error, and the report holds no titles, names or addresses. Kodi's log has the
 full errors; read it before sharing it.
+
+## Signing in with a code
+
+**Settings → Sign in** offers Email / Password, Device Code, QR Code and Email
+Link. The two codes work the way Tubi's own TV apps do: enter the code at
+`tubitv.com/activate`, or scan `https://tubitv.com/activate?code=…&option=qr`,
+which fills it in. Whatever Tubi offers there works, Google and emailed codes
+included. None of them keeps a password; the email and password fields
+further down in the settings still do, and still work.
+
+The QR code is made by `resources/lib/qrcodegen.py` (Project Nayuki, MIT).
+
+1. `POST /user_device/code/generate` `{device_id, platform}` answers
+   `{activation_code, activation_token}`
+2. `POST /user_device/code/status` with the token answers `{"status":"pending"}`
+   until the code is entered, then what a password login answers
+3. `POST /user_device/login/refresh`, with the refresh token as the bearer,
+   renews it - there is no password to sign in with again
+
+Email Link is `POST /device/magic_link` `{email, device_id, platform}`, which
+answers `{uid}`, then `GET /device/magic_link/<uid>`: 404 `LINK_NOT_FOUND` until
+the link in the email is opened. Tubi answers the same for an address without an
+account, so the dialog shows the address and gives up after ten minutes. Tubi's
+apps also use an emailed code (`otp_code`) in places; the routes known
+for it, `/device/otp` and `/device/otp/validate`, are not served (2027-01-02).
+
+**Settings → Profiles** lists the account and its kids profiles
+(`GET /accounts/kids`), each with its own tokens. Leaving one asks for the
+account's PIN when it has one (`GET /user/settings`, then
+`POST /accounts/kids/pin/validate`), and so do signing out and changing any
+profile from there; if Tubi cannot be asked, it stays on the kids profile. It is
+not a lock on Kodi: a child who can reach the add-on's settings can still change
+others there.
+
+| | Request | Also sent |
+|---|---|---|
+| Add | `POST /accounts/kids` | `name`, `parental_rating_v2`, `pin` if set |
+| Rename | `PATCH /accounts/kids` | `tubi_id`, `name` |
+| Change ages | `PATCH /accounts/kids` | `tubi_id`, `parental_rating_v2`, `password` |
+| Set the PIN | `POST /accounts/kids/pin` | `pin`, `password` |
+| Delete | `DELETE /accounts/kids` | `tubi_id`, `password`, `reasons` |
+
+`parental_rating_v2` is 4 for ages 1-3, 0 for 4-6, 1 for 7-9 and 5 for 10-12. The
+password is typed each time and not kept. An account without one, made with
+Google, confirms those with an emailed code instead; how that is asked for is
+not known, so it is sent to Tubi's site.
+
+My Reminders is `GET user-queue…/api/v1/reminders`, and the saved titles leaving
+soon `GET user-queue…/api/v1/leaving_soon`. The public Leaving Soon category is
+a category like any other.
+
+The routes and bodies were read from Tubi's web client on 2027-01-02.
 
 ## How signing in works
 
