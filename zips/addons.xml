@@ -6541,7 +6541,7 @@ v0.2.5
         </assets>
     </extension>
 </addon>
-<addon id="plugin.video.frndlytv" name="Friendly TV" version="2027.1.2" provider-name="Breezyslasher">
+<addon id="plugin.video.frndlytv" name="Friendly TV" version="2027.1.2.1" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -6579,6 +6579,9 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.2.1
+- Test connection also checks the list of linked devices
+
 2027.1.2
 - One Login, in the menu and the settings: Email / Password, a Device Code
   to enter at watch.frndlytv.com/activate, or a QR Code to scan
@@ -6610,6 +6613,45 @@ Your subscription, your account, your lineup. Nothing is proxied through a third
 2026.12.13.1
 - Add-on information lists English as its language
 </news>
+	</extension>
+</addon>
+<addon id="plugin.video.frndlytv" name="Friendly TV" version="2027.1.2" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.3.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.service" library="service.py"/>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Friendly TV live channels, guide and on-demand for Kodi</summary>
+		<description lang="en_GB">Watch the live channel lineup, the programme guide and the on-demand catalogue from your own Friendly TV subscription, playing back through InputStream Adaptive with Widevine DRM.
+
+Friendly TV runs on Revlet, and this addon speaks the same private endpoints as the web player at watch.frndlytv.com. Sign in with the email address and password you already use, or with a code you enter on its website.
+
+Features:
+* Live TV: every channel in your lineup, each showing what is on right now
+* Guide: a day of schedule per channel
+* Search across the channel lineup and the next twelve hours of guide
+* Record an episode or a whole series, and stop or delete a recording
+* The service's own Home, Movies, TV and My Stuff pages
+* Widevine playback through InputStream Adaptive, with no licence proxy -- Friendly TV's licence server speaks raw Widevine, so Kodi talks to it directly
+* Concurrent-stream slots are released when playback stops, so the account does not lock itself out
+* Optional IPTV Manager integration, putting the lineup and guide in Kodi's own TV section
+
+Your subscription, your account, your lineup. Nothing is proxied through a third party.</description>
+		<disclaimer lang="en_GB">Not affiliated with or endorsed by Friendly Technologies or Frndly TV. This addon uses private, undocumented endpoints; use it with your own subscription.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-3.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.frndlytv" name="Friendly TV" version="2027.1.1" provider-name="Breezyslasher">
