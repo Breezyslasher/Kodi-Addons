@@ -1,9 +1,12 @@
 # TED Talks for Kodi
 
-TED talks in Kodi: the newest talks, every topic, TED's playlists, the speaker
-directory and search. Talks play in HD through InputStream Adaptive, with
+TED talks in Kodi: the newest talks, every topic, TED's playlists and series, the
+speaker directory, search, and TED's podcasts. Talks play in HD through InputStream Adaptive, with
 subtitles in every language TED has for them (often 40 or more), picked in
 Kodi's subtitle menu. No account.
+
+A talk's context menu has its **Transcript** (in Kodi's language when TED has it)
+with TED's key takeaways, similar talks, other languages and the speaker's talks.
 
 **This copy** (Breezyslasher/Kodi-Addons) is a rebuild of the Kodi-repository
 add-on by moreginger and rwparris2 (5.0.0), under the same id so it updates

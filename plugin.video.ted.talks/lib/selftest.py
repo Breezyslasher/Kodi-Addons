@@ -23,7 +23,7 @@ import xbmcaddon
 import xbmcgui
 
 from lib import kodiutils as ku
-from lib.api import Ted, kind, pick_streams
+from lib.api import ApiError, Ted, kind, pick_streams
 
 ADDON_ID = "plugin.video.ted.talks"
 CERTIFI_NEEDED = "2026.11.20"   # addon.xml's script.module.certifi
@@ -56,8 +56,10 @@ def reason(exc):
 
 
 def _detail(exc):
-    """What the log may hold of an error: the HTTP status.
-    A request's own text can hold signed addresses, tokens and logins."""
+    """What the log may hold of an error: the add-on's own words, or the HTTP
+    status. A request's own text can hold signed addresses, tokens and logins."""
+    if isinstance(exc, ApiError):
+        return str(exc)
     return getattr(getattr(exc, "response", None), "status_code", None) or ""
 
 

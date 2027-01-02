@@ -39,3 +39,26 @@ Server-rendered (`__NEXT_DATA__`):
 
 A speaker's page carries no talk list (and `speaker(id)` takes a numeric
 id); a speaker's talks are a search for their name, filtered to their talks.
+
+## More of the API (2027-01-02)
+
+Compared with the Android app 8.0.16, whose `gql.ted.com` names (`learningHub`,
+`page`, `recommendations`, `newestVideos`, `paginatedVideos`, `transcript`) do not
+exist on `graphql.ted.com`. Found there, by query:
+
+| | |
+|---|---|
+| `speaker(id) { videos { ... } }` | a speaker's talks, a plain list; `id` is in `/speakers` and in a talk's `speakers.nodes` |
+| `topic(slug) { playlists(first, after) { totalCount ... } }` | Science has 83 |
+| `series(slug) { name playlists { nodes { seasonNumber ... } } }` | TED's series; a season is a playlist. Which there are: the links on `/series` |
+| `translation(videoId, language) { paragraphs { cues { text time } } }` | the transcript (`time` in ms), null when there is none in that language |
+| `video { takeaways { nodes { text } } }` | `text` is JSON: `headline`, `body`; in English |
+| `playlists` nodes: `primaryImageSet`, `videos { totalCount }`, `seasonNumber` | |
+
+`/podcasts` -> `shows[]` with `rssUrl` (Acast); 28 of 30 have one. The episodes'
+MP3s need nothing. TED Talks Daily's feed is 8.7 MB with 2,900 episodes, so the
+add-on stops reading at the page it needs.
+
+`videos` takes `channel`, an enum of which only `ALL` is known. There is no way to
+sort talks by views. Favourites, the watch-later list and personal
+recommendations need a TED account (OAuth 2, for TED's own apps): not used.

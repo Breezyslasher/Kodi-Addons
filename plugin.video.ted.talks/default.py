@@ -32,6 +32,12 @@ def end(content="videos", cache=True):
     xbmcplugin.endOfDirectory(HANDLE, cacheToDisc=cache)
 
 
+def filled(number, value):
+    """A text with its %s filled in. Not with the % operator: Kodi gives ""
+    for the texts of an add-on copied in while it runs, and "" % x fails."""
+    return ku.localize(number).replace("%s", str(value))
+
+
 def folder(label, url, icon="DefaultFolder.png", plot="", art=None):
     li = xbmcgui.ListItem(label, offscreen=True)
     a = {"icon": icon, "thumb": icon}
@@ -40,6 +46,17 @@ def folder(label, url, icon="DefaultFolder.png", plot="", art=None):
     if plot:
         li.getVideoInfoTag().setPlot(plot)
     xbmcplugin.addDirectoryItem(HANDLE, url, li, True)
+
+
+def add_playlists(items, seasons=False):
+    """Playlists, or the seasons of a series (which are playlists too)."""
+    for p in items:
+        name, count = p.get("title") or p["slug"], (p.get("videos") or {}).get("totalCount")
+        if seasons and p.get("seasonNumber") and "season" not in name.lower():
+            name = ku.localize(32138).format(number=p["seasonNumber"], name=name)
+        picture = image(p)
+        folder("%s (%d)" % (name, count) if count else name, url_for(action="playlist", slug=p["slug"]), "DefaultPlaylist.png",
+               p.get("description") or "", {"thumb": picture, "fanart": picture, "poster": image(p, "1x1")} if picture else None)
 
 
 def next_page(**kw):
@@ -81,8 +98,8 @@ def talk_item(t):
     # What TED shows around a talk: the kind of talk, where and when it was
     # recorded, how often it was watched; then who the speakers are.
     facts = [x for x in (kind(t), t.get("videoContext"),
-                         ku.localize(32127) % t["recordedOn"] if t.get("recordedOn") else "",
-                         ku.localize(32128) % views(t["viewedCount"]) if t.get("viewedCount") else "") if x]
+                         filled(32127, t["recordedOn"]) if t.get("recordedOn") else "",
+                         filled(32128, views(t["viewedCount"])) if t.get("viewedCount") else "") if x]
     plot = t.get("description") or ""
     if facts:
         plot = "[B]%s[/B]\n%s" % (" \u00b7 ".join(facts), plot)
@@ -111,11 +128,14 @@ def talk_item(t):
         tag.setTags([kind(t)] + (["Featured"] if t.get("featured") else []))
     li.setProperty("IsPlayable", "true")
     slug = t.get("slug")
-    menu = [(ku.localize(32123), "Container.Update(%s)" % url_for(action="related", slug=slug))]
+    menu = [(ku.localize(32123), "Container.Update(%s)" % url_for(action="related", slug=slug)),
+            (ku.localize(32135), "RunPlugin(%s)" % url_for(action="transcript", slug=slug))]
     if t.get("hasDubbedStreams"):
         menu.append((ku.localize(32125), "RunPlugin(%s)" % url_for(action="dubbed", slug=slug)))
+    numbers = {name: n.get("id") for name, n in zip(speakers, t["speakers"].get("nodes") or [])} \
+        if isinstance(t.get("speakers"), dict) else {}
     for name in speakers[:2]:
-        menu.append((ku.localize(32120) % name, "Container.Update(%s)" % url_for(action="speaker", name=name)))
+        menu.append((filled(32120, name), "Container.Update(%s)" % url_for(action="speaker", name=name, id=numbers.get(name))))
     li.addContextMenuItems(menu)
     return li
 
@@ -139,7 +159,9 @@ def root(api):
     folder(ku.localize(32101), url_for(action="newest"), "DefaultRecentlyAddedEpisodes.png", ku.localize(32111))
     folder(ku.localize(32102), url_for(action="topics"), "DefaultGenre.png", ku.localize(32112))
     folder(ku.localize(32103), url_for(action="playlists"), "DefaultPlaylist.png", ku.localize(32113))
+    folder(ku.localize(32133), url_for(action="series"), "DefaultTVShows.png", ku.localize(32136))
     folder(ku.localize(32104), url_for(action="speakers"), "DefaultActor.png", ku.localize(32114))
+    folder(ku.localize(32134), url_for(action="podcasts"), "DefaultMusicSongs.png", ku.localize(32137))
     # Search is an action, not a folder: it asks for words, then opens the
     # results folder (whose URL carries them, so Back does not ask again).
     li = xbmcgui.ListItem(ku.localize(32105), offscreen=True)
@@ -189,6 +211,13 @@ def topics(api):
 
 def topic(api, slug, after=None):
     talks, cursor = api.topic_talks(slug, after)
+    if not after:
+        try:
+            _lists, _cursor, count = api.topic_playlists(slug, first=1)
+            if count:
+                folder("%s (%d)" % (ku.localize(32103), count), url_for(action="topic_playlists", slug=slug), "DefaultPlaylist.png")
+        except Exception as exc:  # noqa: BLE001  the talks are there without them
+            ku.log("playlists of a topic: %r" % (exc,))
     add_talks(talks)
     if cursor:
         next_page(action="topic", slug=slug, after=cursor)
@@ -197,12 +226,86 @@ def topic(api, slug, after=None):
 
 def playlists(api, after=None):
     items, cursor = api.playlists(after)
-    for p in items:
-        folder(p.get("title") or p["slug"], url_for(action="playlist", slug=p["slug"]), "DefaultPlaylist.png",
-               p.get("description") or "")
+    add_playlists(items)
     if cursor:
         next_page(action="playlists", after=cursor)
     end("files")
+
+
+def topic_playlists(api, slug, after=None):
+    items, cursor, _count = api.topic_playlists(slug, after)
+    add_playlists(items)
+    if cursor:
+        next_page(action="topic_playlists", slug=slug, after=cursor)
+    end("files")
+
+
+def series(api, name=None):
+    """TED's original series; one with more seasons opens on those."""
+    found = api.series()
+    if name:
+        add_playlists(next((seasons for n, seasons in found if n == name), []), seasons=True)
+        end("files")
+        return
+    for title, seasons in found:
+        if len(seasons) == 1:
+            add_playlists([dict(seasons[0], title=title)])
+            continue
+        picture = image(seasons[-1])
+        folder("%s (%d)" % (title, sum(p["videos"]["totalCount"] for p in seasons)), url_for(action="series", name=title),
+               "DefaultTVShows.png", seasons[0].get("description") or "", {"thumb": picture, "fanart": picture} if picture else None)
+    end("files")
+
+
+def podcasts(api):
+    for s in api.podcasts():
+        label = "%s  [COLOR gray](%s)[/COLOR]" % (s["title"], ku.localize(32139)) if s["ended"] else s["title"]
+        folder(label, url_for(action="podcast", slug=s["slug"]), "DefaultMusicSongs.png", s["description"],
+               {"thumb": s["image"], "poster": s["image"]} if s["image"] else None)
+    end("files")
+
+
+def podcast(api, slug, page=1):
+    """A podcast's episodes: sound only, played from where the feed has them."""
+    show, episodes, more = api.episodes(slug, page)
+    for e in episodes:
+        li = xbmcgui.ListItem(e["title"], offscreen=True)
+        li.setArt({"thumb": e["image"], "icon": e["image"] or "DefaultMusicSongs.png", "poster": e["image"]})
+        li.setMimeType("audio/mpeg")
+        li.setContentLookup(False)
+        tag = li.getVideoInfoTag()
+        tag.setMediaType("video")
+        tag.setTitle(e["title"])
+        tag.setTvShowTitle(show["title"])
+        tag.setPlot(e["description"])
+        if e["duration"]:
+            tag.setDuration(e["duration"])
+        if e["date"]:
+            tag.setPremiered(e["date"])
+            tag.setYear(int(e["date"][:4]))
+        li.setProperty("IsPlayable", "true")
+        xbmcplugin.addDirectoryItem(HANDLE, e["url"], li, False)
+    if more:
+        next_page(action="podcast", slug=slug, page=page + 1)
+    end("videos")
+
+
+def transcript(api, slug):
+    """A talk's key takeaways and transcript, to read: in Kodi's language when
+    TED has it."""
+    mine = (xbmc.getLanguage(xbmc.ISO_639_1) or "en").lower()
+    title, takeaways, lines = api.transcript(slug, mine)
+    if not takeaways and not lines:
+        ku.notify(ku.localize(32140))
+        return
+    text = []
+    if takeaways:
+        text.append("[B]%s[/B]" % ku.localize(32141))
+        text += ["[B]%s[/B]\n%s" % point for point in takeaways]
+    if lines:
+        text.append("[B]%s[/B]" % ku.localize(32135))
+        text += ["[COLOR gray]%d:%02d[/COLOR]  %s" % (at // 60000, at // 1000 % 60, words) for at, words in lines]
+    xbmcgui.Dialog().textviewer(title, "\n\n".join(text))
 
 
 def playlist(api, slug):
@@ -215,15 +318,15 @@ def speakers(api, page=1):
     for p in people:
         name = p.get("fullName") or p.get("slug")
         avatar = p.get("avatar") or ""
-        folder(name, url_for(action="speaker", name=name), avatar or "DefaultActor.png", p.get("description") or "",
+        folder(name, url_for(action="speaker", name=name, id=p.get("id")), avatar or "DefaultActor.png", p.get("description") or "",
                {"poster": avatar} if avatar else None)
     if more:
         next_page(action="speakers", page=page + 1)
     end("files")
 
 
-def speaker(api, name):
-    talks = api.speaker_talks(name)
+def speaker(api, name, number=None):
+    talks = api.speaker_talks(name, number)
     if not talks:
         ku.notify(ku.localize(32121))
     add_talks(talks)
@@ -280,7 +383,7 @@ def play(api, slug, lang=None):
         # this cannot be switched later in Kodi's audio menu.
         native = player.get("nativeLanguage") or "en"
         codes = [native] + sorted((c for c in dubs if c != native), key=language_name)
-        pick = xbmcgui.Dialog().select(ku.localize(32125), [ku.localize(32131) % language_name(native)] +
+        pick = xbmcgui.Dialog().select(ku.localize(32125), [filled(32131, language_name(native))] +
                                        [language_name(c) for c in codes[1:]])
         if pick < 0:
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
@@ -389,7 +492,17 @@ def router(paramstring):
         elif action == "speakers":
             speakers(api, page)
         elif action == "speaker":
-            speaker(api, params["name"])
+            speaker(api, params["name"], params.get("id"))
+        elif action == "topic_playlists":
+            topic_playlists(api, params["slug"], params.get("after"))
+        elif action == "series":
+            series(api, params.get("name"))
+        elif action == "podcasts":
+            podcasts(api)
+        elif action == "podcast":
+            podcast(api, params["slug"], page)
+        elif action == "transcript":
+            transcript(api, params["slug"])
         elif action == "search_prompt":
             search_prompt()
         elif action == "search":
@@ -401,7 +514,7 @@ def router(paramstring):
         ku.notify(ku.localize(32122), icon=xbmcgui.NOTIFICATION_ERROR)
         if action == "play":
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
-        elif action == "dubbed":
+        elif action in ("dubbed", "transcript"):
             pass
         elif action not in ("search", "search_prompt") or params.get("q"):
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)

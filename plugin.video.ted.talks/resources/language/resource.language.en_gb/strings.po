@@ -129,3 +129,39 @@ msgstr ""
 msgctxt "#32132"
 msgid "This talk is only on YouTube for now: install the YouTube add-on to play it"
 msgstr ""
+
+msgctxt "#32133"
+msgid "Series"
+msgstr ""
+
+msgctxt "#32134"
+msgid "Podcasts"
+msgstr ""
+
+msgctxt "#32135"
+msgid "Transcript"
+msgstr ""
+
+msgctxt "#32136"
+msgid "TED's own series, by season."
+msgstr ""
+
+msgctxt "#32137"
+msgid "TED's podcasts, to listen to."
+msgstr ""
+
+msgctxt "#32138"
+msgid "Season {number}: {name}"
+msgstr ""
+
+msgctxt "#32139"
+msgid "ended"
+msgstr ""
+
+msgctxt "#32140"
+msgid "TED has no transcript of this talk yet"
+msgstr ""
+
+msgctxt "#32141"
+msgid "Key takeaways"
+msgstr ""

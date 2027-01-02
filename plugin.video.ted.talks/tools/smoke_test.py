@@ -254,6 +254,74 @@ named = [(u, li) for u, li, f in spk if f and "page=" not in u]
 if named:
     step("  talks by %s" % named[0][1].label[:20], q(named[0][0]))
 
+# A speaker with more talks than a search for the name finds first: by number
+import lib.api as tedapi  # noqa: E402
+
+
+def verdict(ok, name, detail=""):
+    print("%s  %-34s %s" % ("OK  " if ok else "FAIL", name, detail))
+    if not ok:
+        failures.append(name)
+
+
+verdict(named and "id=" in named[0][0], "speakers carry their number")
+robinson = tedapi.Ted().speaker_talks("Nobody Called This", "69")
+verdict(len(robinson) > 1, "a speaker's talks by number", "%d" % len(robinson))
+
+# Topic playlists, series, podcasts, transcript
+if sci:
+    lists = [(u, li) for u, li, f in run(q(sci[0][0])).get("items") or [] if "topic_playlists" in u]
+    verdict(lists, "a topic has its playlists", lists[0][1].label if lists else "")
+    if lists:
+        found = step("  topic playlists", q(lists[0][0]))
+        verdict(with_images([(u, li, False) for u, li, _f in found]) > 20 and any("after=" in u for u, _l, _f in found),
+                "  with pictures and a next page")
+shows = step("Series", "action=series")
+verdict(len(shows) > 10, "TED's series", "%d" % len(shows))
+many = [u for u, li, f in shows if "action=series" in u]
+verdict(many, "  one has more seasons")
+if many:
+    seasons = step("  its seasons", q(many[0]))
+    if seasons:
+        step("    a season", q(seasons[0][0]))
+casts = step("Podcasts", "action=podcasts")
+verdict(len(casts) > 20, "TED's podcasts", "%d" % len(casts))
+if casts:
+    eps = step("  " + casts[0][1].label[:24], q(casts[0][0]))
+    sounds = [(u, li) for u, li, f in eps if not f]
+    verdict(len(sounds) == tedapi.EPISODES and len(eps) == len(sounds) + 1, "  a page and a next page")
+    again = [u for u, li, f in run(q(eps[-1][0])).get("items") or [] if not f] if eps else []
+    verdict(again and not set(again) & {u for u, _li in sounds}, "  page 2 has other episodes")
+    if sounds:
+        # As Kodi asks for it: Acast refuses Python's own name (403)
+        r = requests.get(sounds[0][0], stream=True, timeout=20, headers={"User-Agent": "Kodi/22.0 (X11; Linux x86_64) Version/22.0"})
+        verdict(r.ok and r.headers.get("content-type", "").startswith("audio/"), "  an episode plays", r.headers.get("content-type"))
+for u, li, f in casts:                         # one that has ended, and is short: read to its end
+    if "zigzag" in u or "jar-jar" in u:
+        verdict(run(q(u)).get("items"), "  " + li.label[:30])
+        break
+READ = []
+Dialog.textviewer = lambda self, heading, text, **k: READ.append((heading, text))
+TALK = "sir_ken_robinson_do_schools_kill_creativity"
+run("action=transcript&slug=" + TALK)
+verdict(READ and "Key takeaways" in READ[-1][1] and "How are you?" in READ[-1][1] and "0:02" in READ[-1][1], "transcript and takeaways",
+        "%d characters" % len(READ[-1][1]) if READ else "")
+spoken = xbmc.getLanguage
+xbmc.getLanguage = lambda *a: "de"
+run("action=transcript&slug=" + TALK)
+verdict("Guten Morgen" in READ[-1][1], "  in Kodi's language")
+xbmc.getLanguage = lambda *a: "xx"
+run("action=transcript&slug=" + TALK)
+verdict("How are you?" in READ[-1][1], "  else in the talk's own")
+xbmc.getLanguage = spoken
+verdict(tedapi.clean({"a": ["x\ud83d", 1]}) == {"a": ["x?", 1]}, "half an emoji is taken out")
+blank = default.ku.localize
+default.ku.localize = lambda n: ""
+verdict(len(run("action=newest").get("items") or []) > 20 and not [l for l in LOG[-5:] if "failed" in l], "lists open while Kodi has no texts yet")
+default.ku.localize = blank
+verdict(tedapi.seconds("1:02:03") == 3723 and tedapi.seconds("90") == 90 and tedapi.seconds("x") == 0, "episode lengths")
+verdict(tedapi.plain("<p>One &amp; two</p><p>Three<br>four</p><hr><p>Hosted on Acast.</p>") == "One & two\nThree\nfour", "episode texts")
+
 # The Search entry asks for words, then opens the results folder.
 search_entry = [u for u, li, f in root if "action=search_prompt" in u]
 Dialog.input = lambda self, *a, **k: "climate change"
