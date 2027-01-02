@@ -445,6 +445,7 @@ run(q(found[1][0]))
 check(RESULT["ok"], "a search result plays")
 
 OURS = "plugin://plugin.video.spectrum/?action=play_live&id="
+VOD = "plugin://plugin.video.spectrum/?action=play_vod&asset=asset-1"
 
 
 def last(part):
@@ -475,17 +476,17 @@ check(not s.aegis, "  and is given back when another one starts")
 s = service.Session()
 film = {"aegis": "vod", "asset": "asset-1", "at": 4}
 s.tick(film, "", 0)
-s.tick(film, OURS, 3, 5, 5400)
-s.tick(film, OURS, 70, 72, 5400)
+s.tick(film, VOD, 3, 5, 5400)
+s.tick(film, VOD, 70, 72, 5400)
 check(last("/bookmarks/v2/asset-1")[4]["playMarker"] == 72, "position saved while playing")
-s.tick(film, OURS, 90, 90, 5400)
+s.tick(film, VOD, 90, 90, 5400)
 s.tick(film, "", 91)
 check(last("/bookmarks/v2/asset-1")[4]["playMarker"] == 90 and last("/bookmarks/v2/asset-1")[4]["runtime"] == 5400,
       "  and when it stops")
 SETTINGS["resume"] = "false"
 n = sum("/bookmarks/" in c[1] for c in CALLS)
 s.tick(dict(film, at=5), "", 100)
-s.tick(dict(film, at=5), OURS, 103, 300, 5400)
+s.tick(dict(film, at=5), VOD, 103, 300, 5400)
 s.tick(dict(film, at=5), "", 104)
 check(sum("/bookmarks/" in c[1] for c in CALLS) == n, "  not when the setting is off")
 SETTINGS["resume"] = "true"
@@ -637,6 +638,68 @@ closing.finish(closing=True)
 service.get_api = real_api
 check(tried == ["save"] and not closing.aegis, "Kodi closing, no answer: not asked twice", str(tried))
 check(real_api().timeout == 5, "the service's requests are short")
+
+# The area is looked up while the service renews the sign-in: the new token stays.
+default.ku.delete_file(default.REGION)
+slow = default.get_api()
+real_get = slow._get
+
+
+def renewed_meanwhile(url, params=None):
+    got = real_get(url, params)
+    if "/vodportal/frontdoor" in url:
+        default.ku.write_json("signin.json", dict(slow.signin, access="NEWER", refresh="NEWER-R"))
+    return got
+
+
+before, slow._get = open(kept).read(), renewed_meanwhile
+check(slow.region()["division"] == "ABC" and json.load(open(kept))["refresh"] == "NEWER-R",
+      "looking up the area leaves a renewed sign-in alone")
+open(kept, "w").write(before)
+n = len(CALLS)
+check(default.get_api().region()["division"] == "ABC" and len(CALLS) == n, "  and is asked once a day")
+other = default.get_api()
+other.signin = dict(other.signin, device="another")
+other.region()
+check(len(CALLS) > n, "  again after a new sign-in")
+
+# A film that fails to start, then a channel: the film gets no position.
+for channel_address in ("pvr://channels/tv/5", OURS + "1"):
+    s = service.Session()
+    s.tick(dict(film, at=9), OURS + "old", 0)
+    n = len(CALLS)
+    s.tick(dict(film, at=9), channel_address, 25, 4000, 5400)
+    s.tick(dict(film, at=9), channel_address, 50, 4025, 5400)
+    check(not any("/bookmarks/" in c[1] for c in CALLS[n:]) and not s.aegis, "a failed film takes no channel position")
+
+# Kodi closes while a request waits: nothing more is asked, no window opens.
+Monitor, waits = sys.modules["xbmc"].Monitor, []
+closing_now = [False]
+Monitor.abortRequested = lambda s: closing_now[0]
+
+
+def silent(self, method, url, **k):
+    waits.append(k.get("timeout"))
+    closing_now[0] = True
+    raise requests.ConnectionError("silent")
+
+
+requests.Session.request = silent
+for choice, typed in ((0, ["user@example.com", "secret"]), (1, [])):
+    closing_now[0], waits[:], INPUTS[:] = False, [], typed
+    SELECTS.append(choice)
+    n = len(SHOWN)
+    run("action=sign_in")
+    check(waits == [5] and len(SHOWN) == n, "Kodi closing during sign-in: one short wait, no window", str(waits))
+closing_now[0], waits[:] = False, []
+n = len(SHOWN)
+run("action=test_connection")
+check(waits == [5] and len(SHOWN) == n, "  nor during Test connection", str(waits))
+requests.Session.request = request
+closing_now[0] = False
+
+numbers = re.findall(r'msgctxt "(#\d+)"', PO)
+check(len(numbers) == len(set(numbers)), "each text has its own number")
 
 run("action=test_connection")
 check("No problem found" in SHOWN[-1] and "Channel 1" not in SHOWN[-1], "test connection", SHOWN[-1].replace("\n", " | ")[:200])

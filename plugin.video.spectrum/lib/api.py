@@ -3,11 +3,10 @@
 Everything real needs a signed-in Spectrum account. Signing in uses Spectrum's
 living-room TV client (`stva-androidtv`) with username and password and public
 PKCE, which works away from home with no captcha; or the automatic in-home
-no-password sign-in on the account's own Spectrum home internet (directly, or
-routed there over a VPN). From then on the add-on lives off the OAuth2 refresh
-token, which needs no home network - Spectrum rotates the refresh token on
-every renewal, so the new one is saved each time and the session keeps itself
-alive from anywhere.
+no-password sign-in on the account's own Spectrum home internet. From then on
+the add-on lives off the OAuth2 refresh token, which needs no home network -
+Spectrum rotates the refresh token on every renewal, so the new one is saved
+each time and the session keeps itself alive from anywhere.
 
 Hosts (from the public web api-config,
 https://assets.spectrum.net/oneapp-ovp/apiconfig/envs/prod/pi_nxt/1.0.json):
@@ -126,7 +125,8 @@ def image(uri, width=400, logo=False):
 
 class SpectrumTV(object):
 
-    def __init__(self, signin=None, save=None, log=None, session=None, load=None, timeout=TIMEOUT, stop=None):
+    def __init__(self, signin=None, save=None, log=None, session=None, load=None, timeout=TIMEOUT, stop=None,
+                 load_region=None, save_region=None):
         # signin: {access, refresh, expires, device, client, version} as the
         # automatic sign-in builds it. save(signin): persist it, because
         # Spectrum rotates the refresh token on each renewal.
@@ -135,6 +135,11 @@ class SpectrumTV(object):
         # load(): the saved sign-in as it is now. The menus and the service
         # are separate scripts; whichever renews first, the other reads it.
         self.load = load
+        # The account's area, kept apart from the sign-in: saving it there
+        # could put an old token back over one the service just renewed.
+        self.load_region = load_region or (lambda: None)
+        self.save_region = save_region or (lambda r: None)
+        self._region = None
         self.log = log or (lambda m: None)
         self.timeout = timeout
         # stop(): True once Kodi is closing, so a loop of requests can give up
@@ -172,6 +177,8 @@ class SpectrumTV(object):
         stale."""
         if not force and self._reload():
             return
+        if self.stop():
+            raise NoAnswer("Kodi is closing")
         refresh = self.signin.get("refresh")
         if not refresh:
             raise AuthError("no refresh token; sign in again")
@@ -301,8 +308,10 @@ class SpectrumTV(object):
         client_headers = {"x-client-id": client, "x-client-device-id": device, "x-client-version": version,
                           "x-client-os-version": os_version, "x-client-quantum-visit-id": self._visit}
         client_headers.update(headers or {})
+        if self.stop():
+            raise NoAnswer("Kodi is closing")
         try:
-            r = self.s.post(AUTH + path, data=data, headers=client_headers, timeout=TIMEOUT)
+            r = self.s.post(AUTH + path, data=data, headers=client_headers, timeout=self.timeout)
         except requests.RequestException as exc:
             raise ApiError("sign-in: no answer (%s)" % type(exc).__name__)
         name = self._reason_code(r).upper()
@@ -326,8 +335,10 @@ class SpectrumTV(object):
     def _exchange(self, code, device, verifier, client=None, version=None, os_version=None):
         """Turn an authorize code into the saved sign-in."""
         client, version, os_version = client or CLIENT, version or CLIENT_VERSION, os_version or OS_VERSION
+        if self.stop():
+            raise NoAnswer("Kodi is closing")
         try:
-            r = self.s.post(AUTH + "/auth/oauth/v2/token", timeout=TIMEOUT,
+            r = self.s.post(AUTH + "/auth/oauth/v2/token", timeout=self.timeout,
                             headers={"x-client-id": client, "x-client-device-id": device,
                                      "x-client-version": version, "x-client-os-version": os_version,
                                      "x-client-quantum-visit-id": self._visit},
@@ -354,6 +365,8 @@ class SpectrumTV(object):
         device = str(uuid.uuid4())
         home = None
         for path in AUTO_PATHS:
+            if self.stop():
+                raise NoAnswer("Kodi is closing")
             try:
                 code, verifier = self._authorize(path, device)
             except NeedsHomeNetwork as exc:
@@ -588,16 +601,16 @@ class SpectrumTV(object):
         """{lineup, vodId, division} of the account, looked up once a day.
         The division is only in the links of the On Demand front page; search
         answers 400 without it."""
-        kept = self.signin.get("region") or {}
-        if not kept.get("division") or time.time() - float(kept.get("at") or 0) > REGION_AGE:
+        device = self.signin.get("device") or ""        # new with each sign-in, which may be another account
+        kept = self._region or self.load_region() or {}
+        if not kept.get("division") or kept.get("device") != device or time.time() - float(kept.get("at") or 0) > REGION_AGE:
             j = self._get(VID + "/lantern/api/smarttv/lineup/v1")
-            self._reload()          # keep a token the service renewed meanwhile
             kept = {"lineup": j.get("lineupId") or "", "vodId": j.get("vodId") or ""}
             front = self._get(NNS + FRONT, params=dict(kept, profile=NNS_PROFILE))
             links = [dict(parse_qsl(urlsplit(r.get("uri") or "").query)) for r in front.get("results") or []]
-            kept.update(division=next((x["division"] for x in links if x.get("division")), ""), at=time.time())
-            self.signin["region"] = kept
-            self.save(self.signin)
+            kept.update(division=next((x["division"] for x in links if x.get("division")), ""), at=time.time(), device=device)
+            self.save_region(kept)
+        self._region = kept
         return {k: kept[k] for k in ("lineup", "vodId", "division") if kept[k]}
 
     def on_demand(self, uri="", shelf=None):
@@ -748,10 +761,14 @@ class SpectrumTV(object):
         def one(uri):
             try:
                 return read(uri)
-            except ApiError:
+            except ApiError as exc:
+                self.log("a title's page: %s" % exc)
                 return None
         with ThreadPoolExecutor(6) as pool:
-            return [t for t in pool.map(one, uris) if t]
+            found = [t for t in pool.map(one, uris) if t]
+        if len(found) < len(uris):
+            self.log("%d of %d titles left out: no page, or nothing to play" % (len(uris) - len(found), len(uris)))
+        return found
 
     def continue_watching(self):
         return self._pages(["/nns/V1/event/providerassetid/" + quote(a, safe="") for a in self.positions()], self.movie)
@@ -957,6 +974,10 @@ class SpectrumTV(object):
         if not aegis:
             return False
         try:
-            return self._call("DELETE", VID + "/ipvs/api/smarttv/aegis/v1", params={"aegis": aegis}).ok
-        except ApiError:
+            r = self._call("DELETE", VID + "/ipvs/api/smarttv/aegis/v1", params={"aegis": aegis})
+        except ApiError as exc:
+            self.log("giving the stream session back: %s" % exc)
             return False
+        if not r.ok:
+            self.log("giving the stream session back: HTTP %s %s" % (r.status_code, self._reason(r)))
+        return r.ok

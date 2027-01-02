@@ -48,7 +48,7 @@ class Session(object):
         if not (self.aegis or self.asset):
             return
         if not self.address:
-            if self.ours(address) and (address != self.before or now - self.opened > SETTLE):
+            if self.ours(address, self.asset) and (address != self.before or now - self.opened > SETTLE):
                 self.address = address
             elif now - self.opened > START:
                 self.finish()
@@ -70,7 +70,11 @@ class Session(object):
                 self.next = now + 30
 
     @staticmethod
-    def ours(address):
+    def ours(address, asset=""):
+        # With an asset it is a title or recording: a channel in the player is
+        # not it (the title failed to start), and its position is not the title's.
+        if asset:
+            return ku.ADDON_ID in address and "action=play_live" not in address
         # pvr://: a channel in Kodi's TV section (IPTV Manager, IPTV Merge)
         return ku.ADDON_ID in address or address.startswith("pvr://")
 
@@ -81,6 +85,7 @@ class Session(object):
         try:
             get_api().save_position(self.asset, self.at, self.length)
             self.saved = self.at
+            ku.log("position saved, %d min" % (self.at / 60))
             return True
         except NoAnswer as exc:
             ku.log("position not saved (%s)" % exc)

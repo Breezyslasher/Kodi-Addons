@@ -38,17 +38,10 @@ Choose **Sign in to Spectrum**:
   from home with no browser or captcha. The password is only used for that
   sign-in: it is never stored or logged; only the OAuth tokens are kept.
 - **Automatic** — no password, on the account's own Spectrum home internet.
-  At home it just works. Away from home, route Kodi's traffic back through your
-  home connection with a VPN whose exit node is at home (for example
-  [Tailscale](https://tailscale.com) with your home machine as the exit node),
-  then sign in. Spectrum sees the request coming from your own Spectrum line
-  and grants it. This is your own account over your own connection — nothing is
-  spoofed or impersonated.
+  Away from home, use your username and password.
 
 Once signed in, the add-on keeps itself signed in by renewing the OAuth token,
-which does **not** need the home network — so the VPN is only needed for that
-first sign-in, not for staying signed in or watching afterwards. You would sign
-in again only if the session is ended (for example by signing in elsewhere, or
+which works from anywhere. You would sign in again only if the session is ended (for example by signing in elsewhere, or
 if the box is offline long enough for the refresh token to expire).
 
 ## Reporting a problem

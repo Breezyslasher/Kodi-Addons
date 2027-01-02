@@ -177,7 +177,7 @@ jobs:
             'plugin.video.jafc',
             'plugin.program.netflixgames',
             'plugin.video.youtubetv',
-            'plugin.audio.tunein'
+            'plugin.audio.tunein',
             'plugin.video.spectrum'
         ]
         
