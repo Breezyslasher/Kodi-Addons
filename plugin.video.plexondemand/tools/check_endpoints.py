@@ -2,7 +2,7 @@
 """Does Plex still answer the way plugin.video.plexondemand expects?
 
 The one entry for Plex On Demand in .github/workflows/endpoint-checks.yml. It
-runs four checks in turn and fails if any of them fails:
+runs five checks in turn and fails if any of them fails:
 
   1. spec     - tools/endpoints.json through the shared engine
                 (.github/endpoint-check/check_endpoints.py): token, PIN,
@@ -14,6 +14,8 @@ runs four checks in turn and fails if any of them fails:
                 with Kodi stubbed; no network.
   4. offline  - tools/test_offline.py: failure paths (offline, revoked
                 sign-in, ISA secure-decoder flag, channel without an id).
+  5. elsewhere - tools/test_elsewhere.py: the addresses of other add-ons that
+                "Open in" makes of Plex's links; no network.
 
     python3 plugin.video.plexondemand/tools/check_endpoints.py
 
@@ -32,6 +34,7 @@ PARTS = [
     ("addon", [os.path.join(TOOLS, "smoke_test.py")]),
     ("service", [os.path.join(TOOLS, "test_service.py")]),
     ("offline", [os.path.join(TOOLS, "test_offline.py")]),
+    ("elsewhere", [os.path.join(TOOLS, "test_elsewhere.py")]),
 ]
 
 

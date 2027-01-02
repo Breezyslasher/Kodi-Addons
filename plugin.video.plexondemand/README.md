@@ -7,8 +7,24 @@ PlexKodiConnect for that), and not Plex Live TV.
 ## What works without an account
 Plex hands out **anonymous tokens** (`POST plex.tv/api/v2/users/anonymous`), and an
 anonymous token is enough to browse and play the whole free catalogue. Signing in
-with **plex.tv/link** (4-character PIN) is optional; it only puts watch progress on
-your real Plex account.
+is optional; it only puts watch progress on your real Plex account. **Login** asks
+which way: **Email / Password** (used once, not kept; two-factor codes are asked
+for), a **Device Code** to enter at plex.tv/link, or a **QR Code** to scan, which
+opens that page with the code filled in. An account made with Google, Apple or
+Facebook has no password: use a code.
+
+## Discover
+**Discover** lists titles from every service: Plex's rows (new trailers, trending,
+coming soon ...) and titles by genre, award and decade. A title that is free on Plex
+plays; another opens a page with its trailer, the Watchlist and **where to watch** it,
+which is also in every title's context menu.
+
+**Open in ...** plays the title, or opens the show, in the service's own Kodi add-on
+when that is installed: Netflix, Disney+ (SlyGuy), Apple TV, Tubi, Shout! TV and
+Adult Swim; for movies also Fawesome, Prime Video (Amazon VOD), Peacock (SkyOTT)
+and Paramount+ (SlyGuy). `lib/elsewhere.py` turns the service's link that Plex
+gives into the add-on's address. You need the service's subscription, signed in
+in its add-on.
 
 ## Confirmed endpoints (captured from GitHub Actions, US)
 | What | Call |
@@ -18,6 +34,10 @@ your real Plex account.
 | Genres | `GET {vod}/library/sections/movies/genre?type=1` (movies) / `type=2` (shows) |
 | Genre listing | `GET {vod}/library/sections/movies/all?genre=<id>&type=1&availabilityType=free` (paged with `X-Plex-Container-Start/Size`; 404 without a genre; without `availabilityType=free` movie genres mix in rental titles) |
 | Title / children | `GET {vod}/library/metadata/<ratingKey>[/children]` |
+| Discover rows | `GET discover.provider.plex.tv/hubs`, each `key` a list (`placeholder` entries are ads); genres, awards and decades lead to more rows; `/zeroState` is the most watchlisted. `{vod}/hubs/promoted` only repeats 12 of the `/hubs` rows, and `/hero` is 404 on every provider |
+| Free here? | `GET {vod}/library/metadata/<rk>,<rk>...` (20 at a time: more are ignored): a free movie has `Media` and no price, a free show a `leafCount`; the rest are left out. The ratingKeys are Discover's too, so `/library/metadata/matches` is not needed |
+| Where to watch | `GET discover.provider.plex.tv/library/metadata/<rk>/availabilities` (plural; one title at a time) |
+| Password sign-in | `POST plex.tv/api/v2/users/signin` `login`, `password`, `verificationCode` -> `authToken`; refused: 401 code 1001 |
 | Search | `GET discover.provider.plex.tv/library/search?searchProviders=discover,plexAVOD` -> section `id=plex` |
 | Stream | `Media[].Part[].key` -> `/library/parts/<id>-hls.m3u8` and `-dash.mpd`; the manifest needs `X-Plex-Token`, segments on `vod-content.plexvideos.com` need nothing |
 | DRM | about half the titles (`Media.drm: true`): HLS is FairPlay, **DASH is Widevine**; licence `POST {vod}/library/parts/<id>-dash/license` with header **`X-Plex-DRM: widevine`** (else 400 "Missing DRM") |
