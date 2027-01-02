@@ -47,6 +47,9 @@ RENEW_BEFORE = 60            # ... and a renewal is refused (429) until 90 s bef
 RPP = 25
 DELETED_HIDE_S = 2 * 86400     # a deleted list stays hidden this long at most
 REDELETE_S = 120               # ask again this often while the server still lists it
+# What belongs to one login (or guest) and goes with it
+LOGIN_KEYS = ("token", "refresh", "token_at", "account", "guest", "wl_owner", "by_code", "fav_channels",
+              "fav_channels_at")
 EXTRAS_TTL = 24 * 3600          # how long "Popular has nothing" and the favourite channels are remembered
 # What the add-on can play, for /api/v5/manifest: clear HLS, or DASH with Widevine.
 PLAYER = {"mediaCapabilities": [
@@ -248,8 +251,7 @@ class ShoutTV(object):
             self._refresh()
 
     def logout(self):
-        for k in ("token", "refresh", "token_at", "account", "guest", "wl_owner", "by_code", "fav_channels",
-                  "fav_channels_at"):
+        for k in LOGIN_KEYS:
             self.state.pop(k, None)
 
     def _get(self, path, params=None, url=None):
