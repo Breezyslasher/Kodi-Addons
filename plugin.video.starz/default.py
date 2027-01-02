@@ -1,5 +1,6 @@
 """Starz addon entry point and router."""
 
+import os
 import re
 import sys
 import time
@@ -15,9 +16,11 @@ from lib.auth import StarzAuth, StarzAuthError, NotReadyError
 from lib.api import (StarzApi, PLAYING_FILE, LIVE_ID, LIVE_CHANNEL,
                      PARENTAL_PIN_NEEDED, PARENTAL_PIN_WRONG)
 from lib.license_relay import relay_url, LICENSE_FILE, note_for_test, TEST_PLAY
+from lib import account
 from lib import iptv
 from lib.channels import CHANNELS, NAMES, logo
 from lib import programme as programme_info
+from lib import qr
 from lib import selftest
 from lib.api import to_item
 
@@ -324,11 +327,15 @@ def show_row(api, row_id):
 # -- account -----------------------------------------------------------------
 
 def do_sign_in(auth):
-    choice = xbmcgui.Dialog().select(L(32014), [L(32055), L(32056)])
-    if choice == 0:
+    """One Sign in, in the menu and in the settings: asks which way, as the
+    Friendly TV add-on does, then does it."""
+    way = xbmcgui.Dialog().contextmenu([L(32055), L(32056), L(32207)])
+    if way == 0:
         _sign_in_password(auth)
-    elif choice == 1:
-        _sign_in_code(auth)
+    elif way == 1:
+        _sign_in_code(auth, CodeDialog)
+    elif way == 2:
+        _sign_in_code(auth, QrWindow)
     else:
         return
     if auth.signed_in:
@@ -337,7 +344,7 @@ def do_sign_in(auth):
 
 
 def _sign_in_password(auth):
-    username = kodiutils.input_text(L(32020))
+    username = kodiutils.input_text(L(32020), default=auth.username or "")
     if not username:
         return
     password = kodiutils.input_text(L(32021), hidden=True)
@@ -350,27 +357,114 @@ def _sign_in_password(auth):
         kodiutils.ok_dialog("%s\n\n%s" % (L(32024), exc))
 
 
-def _sign_in_code(auth):
+class CodeDialog(object):
+    """Device Code: the code to type in, in Kodi's own progress dialog."""
+
+    def __init__(self, code, link):
+        self.text = L(32057) % (link, code)
+        self.dialog = xbmcgui.DialogProgress()
+        self.dialog.create(L(32056), self.text)
+
+    def update(self, left, lifetime):
+        self.dialog.update(int(100 * left / lifetime), self.text)
+
+    def given_up(self):
+        return self.dialog.iscanceled()
+
+    def done(self):
+        self.dialog.close()
+
+
+class QrWindow(xbmcgui.WindowDialog):
+    """QR Code: a card with the picture to scan, over whatever Kodi is showing.
+    Back gives up. Laid out on 1280x720, which Kodi scales to the real screen.
+
+    The picture is starz.com/activate/<code>: the website's own route, which
+    opens its sign-in page with the code already taken (email, Google, Apple
+    or a TV provider)."""
+
+    BACK = (9, 10, 92)      # parent folder, previous menu, back
+
+    def __init__(self, code, link):
+        super(QrWindow, self).__init__()
+        self.cancelled = False
+        # A new name each time: Kodi keeps showing a picture it has cached
+        self.picture = os.path.join(kodiutils.profile_dir(),
+                                    "signin_%d.png" % int(time.time() * 1000))
+        qr.png("%s/%s" % (link.rstrip("/"), code), self.picture)
+        # One white square, stretched and tinted, is every plain shape here.
+        white = "special://home/addons/%s/resources/media/white.png" % kodiutils.ADDON_ID
+
+        def box(left, top, width, height, color):
+            return xbmcgui.ControlImage(left, top, width, height, white,
+                                        colorDiffuse=color)
+
+        def line(top, height, text, color):
+            # 2 centres it across, 4 down.
+            return xbmcgui.ControlLabel(390, top, 500, height, text, font="font13",
+                                        textColor=color, alignment=2 | 4)
+        self.clock = line(608, 42, "", "FFBBBBBB")
+        self.addControls([
+            box(0, 0, 1280, 720, "99000000"),
+            box(390, 60, 500, 600, "FF082125"),
+            box(390, 60, 500, 58, "FF2DBFC4"),
+            line(60, 58, L(32208), "FF082125"),
+            xbmcgui.ControlImage(405, 133, 470, 470, self.picture),
+            self.clock])
+        self.show()
+
+    def onAction(self, action):
+        if action.getId() in self.BACK:
+            self.cancelled = True
+
+    def update(self, left, lifetime):
+        self.clock.setLabel(L(32209) % ("%d:%02d" % divmod(int(left), 60)))
+
+    def given_up(self):
+        return self.cancelled
+
+    def done(self):
+        self.close()
+        try:
+            os.remove(self.picture)
+        except OSError:
+            pass
+
+
+def _wait_for_code(auth, screen):
+    """Show a new code until it is used. True, False if given up, None if it
+    ran out. On a monotonic clock: a box sets its time in its first minutes."""
+    monitor, shown = xbmc.Monitor(), screen(*auth.activation_code())
+    started = time.monotonic()
+    poll_at = started + ACTIVATION_POLL_SECS
     try:
-        code, link = auth.activation_code()
+        while True:
+            left = ACTIVATION_TIMEOUT_SECS - (time.monotonic() - started)
+            if left <= 0:
+                return None
+            shown.update(left, ACTIVATION_TIMEOUT_SECS)
+            if monitor.waitForAbort(0.5) or shown.given_up():
+                return False
+            if time.monotonic() >= poll_at:
+                try:
+                    if auth.poll_activation():
+                        return True
+                except requests.RequestException as exc:
+                    # A dropped connection: the code is still good, ask again
+                    kodiutils.log("Activation poll: %s" % type(exc).__name__)
+                poll_at = time.monotonic() + ACTIVATION_POLL_SECS
+    finally:
+        shown.done()
+
+
+def _sign_in_code(auth, screen):
+    """Sign in with a code, typed in at starz.com/activate or scanned."""
+    try:
+        while _wait_for_code(auth, screen) is None:
+            if not xbmcgui.Dialog().yesno(kodiutils.ADDON_NAME, L(32058)):
+                return
     except StarzAuthError as exc:
         kodiutils.ok_dialog("%s\n\n%s" % (L(32024), exc))
-        return
-    progress = xbmcgui.DialogProgress()
-    progress.create(kodiutils.ADDON_NAME, L(32057) % (link, code))
-    monitor = xbmc.Monitor()
-    started = time.time()
-    try:
-        while time.time() - started < ACTIVATION_TIMEOUT_SECS:
-            if progress.iscanceled() or monitor.waitForAbort(ACTIVATION_POLL_SECS):
-                return
-            elapsed = time.time() - started
-            progress.update(int(100 * elapsed / ACTIVATION_TIMEOUT_SECS))
-            if auth.poll_activation():
-                return
-        kodiutils.ok_dialog(L(32058))
-    finally:
-        progress.close()
 
 
 def pick_profile(auth):
@@ -1085,6 +1179,19 @@ def _after_account_action(auth):
         xbmc.executebuiltin("Container.Refresh")
 
 
+def show_account(auth, api):
+    """Settings -> Account and subscription. On screen only, never logged"""
+    user, details = api.account()
+    try:
+        devices = len(api.devices())
+    except (StarzAuthError, requests.RequestException):
+        devices = None                  # the plan is still worth showing
+    rows = account.lines(user, details, auth.username, devices, L,
+                         xbmc.getRegion("dateshort") or "%Y-%m-%d")
+    text = "\n".join("[B]%s:[/B] %s" % row for row in rows)
+    xbmcgui.Dialog().textviewer(L(32183), text or L(32064))
+
+
 def test_connection(auth, api):
     """Settings -> Test connection: checks the addon here, shows a report without private data"""
     name = L(32180)
@@ -1239,6 +1346,8 @@ def router(paramstring):
             do_test_play(api, params.get("content_id"))
         elif action == "play":
             do_play(api, params.get("content_id"), auth)
+        elif action == "account":
+            show_account(auth, api)
         elif action == "test_connection":
             # From Settings (RunPlugin): no listing to end
             test_connection(auth, api)

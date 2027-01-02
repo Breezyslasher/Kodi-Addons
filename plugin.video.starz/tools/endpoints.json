@@ -121,6 +121,17 @@
       "note": "An unlinked device should get 412 'Not registered'; the addon relies on that to detect a removed device."
     },
     {
+      "id": "account_details_route",
+      "url": "https://auth.starz.com/api/v4/StoreUser/AccountDetails",
+      "expect": {
+        "status": 401,
+        "json_paths": [
+          "errorDetails"
+        ]
+      },
+      "note": "Settings > Account and subscription. Signed out it answers 401 'Session token is required'; a route Starz removed answers 404."
+    },
+    {
       "id": "catalogue_blocks",
       "url": "https://playdata.starz.com/metadata-service/play/partner/Web/v8/blocks",
       "params": {
