@@ -58,6 +58,7 @@ xbmc.ISO_639_1 = 0
 xbmcgui = types.ModuleType("xbmcgui")
 xbmcgui.ListItem, xbmcgui.Window = _ListItem, _Window
 xbmcgui.NOTIFICATION_INFO = xbmcgui.NOTIFICATION_ERROR = ""
+xbmcgui.WindowDialog = object
 xbmcgui.Dialog = lambda: types.SimpleNamespace(notification=lambda *a: None, ok=lambda *a: None)
 xbmcaddon = types.ModuleType("xbmcaddon")
 xbmcaddon.Addon = _Addon
@@ -68,6 +69,8 @@ for m in (xbmc, xbmcgui, xbmcaddon, xbmcvfs):
 
 from lib.api import PlexVodApi, TYPE_MOVIE, TYPE_SHOW  # noqa: E402
 from lib import playback  # noqa: E402
+
+import requests  # noqa: E402
 
 FAIL = []
 
@@ -116,6 +119,23 @@ check("show in show genre", bool(show))
 seasons, _ = api.children(show["ratingKey"])
 eps, _ = api.children(seasons[0]["ratingKey"])
 check("seasons/episodes", bool(seasons) and bool(eps), "%d seasons, %d eps" % (len(seasons), len(eps)))
+rows = api.discover_hubs()
+by_id = {h.get("hubIdentifier"): h for h in rows}
+check("Discover rows", len(rows) > 8 and "home.genres" in by_id, len(rows))
+_f, found, seen, total = api.discover_list(by_id["home.top_watchlisted"]["key"])
+check("Discover row, without its ads", bool(found) and all(x.get("title") for x in found), "%d of %d" % (len(found), total))
+_f, clips, _s, _t = api.discover_list(by_id["home.recently-released-trailers"]["key"])
+clip = api.clip_url(clips[0]["key"]) if clips else None
+check("Discover trailer plays", bool(clip) and requests.get(clip[1], timeout=20).text.startswith("#EXTM3U"))
+folders, _i, _s, _t = api.discover_list(by_id["home.genres"]["key"])
+check("Discover genre opens", bool(folders) and bool(api.discover_list(folders[0]["key"])[0]), len(folders))
+check("most watchlisted", len(api.discover_list("/zeroState")[1]) > 10)
+free = api.free_here([m["ratingKey"] for m in movies[:3]] + [show["ratingKey"], "000000000000000000000000"])
+check("free on Plex is told apart", free == set([m["ratingKey"] for m in movies[:3]] + [show["ratingKey"]]), len(free))
+many = [m["ratingKey"] for m in movies if m.get("type") == "movie"][:45]
+check("  more than one call's worth", api.free_here(many) == set(many), len(many))
+offers = api.where_to_watch(movies[0]["ratingKey"])
+check("where to watch", ("Plex", "free") in [o[:2] for o in offers], [o[:3] for o in offers[:3]])
 res = api.search("star")
 check("search free section", bool(res), [r.get("title") for r in res[:3]])
 

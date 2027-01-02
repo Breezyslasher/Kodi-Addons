@@ -46,6 +46,7 @@ xbmc.ISO_639_1 = 0
 xbmc.executebuiltin = lambda *a: None
 xbmcgui = types.ModuleType("xbmcgui")
 xbmcgui.ListItem = _ListItem
+xbmcgui.WindowDialog = object
 xbmcgui.Window = lambda *a: types.SimpleNamespace(setProperty=lambda *a: None, getProperty=lambda *a: "1",
                                                   clearProperty=lambda *a: None)
 xbmcgui.NOTIFICATION_INFO = xbmcgui.NOTIFICATION_ERROR = ""
