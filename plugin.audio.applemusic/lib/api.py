@@ -468,7 +468,7 @@ class Api:
     def artist_concerts(self, artist_id, geohash=None):
         """An artist's upcoming concerts (artist page section
         all-upcoming-concerts), soonest first."""
-        params = {"include[concerts]": "venues", "extend[concerts]": "tickets"}
+        params = {"include[concerts]": "venues,artists", "extend[concerts]": "tickets"}
         if geohash:
             params["geoHashLocation"] = geohash
         return self.get(self.cat("/artists/%s/view/all-upcoming-concerts" % artist_id), params).get("data") or []
