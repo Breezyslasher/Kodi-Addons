@@ -8,11 +8,16 @@ one of the account's stream slots held.
 
 One step does play, briefly and on purpose: a licence can only be asked for by
 a playing stream, so the last step plays a channel muted for a couple of
-seconds and stops it. It is skipped rather than interrupting anything Kodi is
-already playing. The report holds counts, HTTP codes and
-the names of exception types only - no titles, channel or account names and
-no addresses - so it can be pasted into a bug report. The full errors go to
-the Kodi log. No dialogs in here.
+seconds and stops it. It is asked for before it runs, and skipped rather than
+interrupting anything Kodi is already playing. The report holds counts, HTTP
+codes and the names of exception types only - no titles, channel or account
+names and no addresses - so it can be pasted into a bug report.
+
+The log holds no more than the report does. An error's own text can carry a
+signed address or a token, so `_detail` keeps it out of the log just as
+`_reason` keeps it out of the report, and what is left is the step's own
+words or an HTTP status. Nothing here is worth reading the log for; the rest
+of the add-on still logs normally. No dialogs in here.
 
 Playing needs a signed-in Friendly TV account. Without one the login step
 fails ("not signed in") and only what the service shows a guest is tested:

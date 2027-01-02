@@ -166,10 +166,12 @@ report to the bug report. It checks the sign-in, the account's add-on
 packages, the Widevine setup, Home, a title's page, the live channels, the
 guide, one stream address, and playback itself -- a channel played muted for
 a couple of seconds, which is the only way to ask for a Widevine licence, and
-is skipped if Kodi is already playing. Stream slots are given straight back
-and the release is checked. It
-holds no titles, names or addresses. The log has the full errors; read it
-before sharing it.
+is asked for first and skipped if Kodi is already playing. Stream slots are
+given straight back and the release is checked. It holds no titles, names or
+addresses, and neither does what it writes to the log: an error's own text can
+carry a signed address or a token, so the report and the log alike are limited
+to the step's own words and an HTTP status. The report is the whole of what
+the test found.
 
 Turn on Kodi's debug logging (*Settings → System → Logging*) and look for lines
 tagged `[plugin.video.frndlytv]`. The addon logs its platform and ISA version
