@@ -13,6 +13,7 @@ From gamdl's source (glomatico/gamdl, 3.x, gamdl/api/apple_music.py):
 """
 
 import json
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -440,7 +441,19 @@ class Api:
     # -- concerts (the web player's requests, music.apple.com's index bundle) --
 
     def concert_cities(self):
+        """The web player's cities for this storefront: the default place."""
         return CONCERT_CITIES.get(self.storefront(), CONCERT_CITIES_GLOBAL)
+
+    @staticmethod
+    def concert_places():
+        """Every city of 15,000 people or more, by country and then state or
+        region, largest first (resources/concert_cities.json, built from
+        GeoNames by tools/concert_cities.py): {country code: {"name",
+        "states": {state: [[city, geohash], ...]}}}."""
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "resources", "concert_cities.json")
+        with open(path, "r", encoding="utf-8") as fh:
+            return json.load(fh)["countries"]
 
     def concerts_hub(self, geohash):
         """The concerts hub for a place: [(section id, title, concerts)] in

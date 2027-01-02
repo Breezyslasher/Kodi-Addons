@@ -603,25 +603,55 @@ def info_item(label, plot=""):
 
 
 def concert_place(api):
-    """(geohash, city name) chosen for Concerts; the storefront's first city
-    until one is chosen."""
+    """(geohash, place name) chosen for Concerts; the storefront's first city
+    in the web player's list until one is chosen."""
     saved = kodiutils.read_json(CONCERTS_FILE, {}) or {}
-    cities = api.concert_cities()
-    if saved.get("geohash") and saved.get("storefront") == api.storefront():
-        return saved["geohash"], saved.get("city") or saved["geohash"]
-    return cities[0]
+    if saved.get("geohash"):
+        return saved["geohash"], saved.get("name") or saved.get("city") or saved["geohash"]
+    return api.concert_cities()[0]
 
 
 def concert_city(api):
-    cities = api.concert_cities()
-    current = concert_place(api)[0]
-    pick = xbmcgui.Dialog().select("Concerts near", [name for _, name in cities],
-                                   preselect=next((n for n, (g, _) in enumerate(cities) if g == current), 0))
-    if pick < 0:
+    """Pick a city: its country (the storefront's first), then its state or
+    region, then the city, largest first. Back goes up a level."""
+    places = api.concert_places()
+    saved = kodiutils.read_json(CONCERTS_FILE, {}) or {}
+    mine = api.storefront().upper()
+    codes = sorted(places, key=lambda c: (c != mine, places[c]["name"]))
+    dialog = xbmcgui.Dialog()
+    country = state = None
+    while True:
+        if country is None:
+            pick = dialog.select("Concerts near: country", [places[c]["name"] for c in codes],
+                                 preselect=codes.index(saved["country"]) if saved.get("country") in codes else 0)
+            if pick < 0:
+                return
+            country = codes[pick]
+            states = sorted(places[country]["states"])
+            state = states[0] if len(states) == 1 else None
+        states = sorted(places[country]["states"])
+        if state is None:
+            pick = dialog.select("Concerts near: %s" % places[country]["name"], states,
+                                 preselect=states.index(saved["state"]) if saved.get("state") in states else 0)
+            if pick < 0:
+                country = None
+                continue
+            state = states[pick]
+        cities = places[country]["states"][state]
+        names = [name for name, _ in cities]
+        pick = dialog.select("Concerts near: %s" % (state or places[country]["name"]), names,
+                             preselect=names.index(saved["city"]) if saved.get("city") in names else 0)
+        if pick < 0:
+            state = None
+            if len(states) == 1:
+                country = None
+            continue
+        city, geohash = cities[pick]
+        name = ", ".join(x for x in (city, state or places[country]["name"]) if x)
+        kodiutils.write_json(CONCERTS_FILE, {"geohash": geohash, "name": name, "city": city,
+                                             "state": state, "country": country})
+        xbmc.executebuiltin("Container.Refresh")
         return
-    geohash, city = cities[pick]
-    kodiutils.write_json(CONCERTS_FILE, {"geohash": geohash, "city": city, "storefront": api.storefront()})
-    xbmc.executebuiltin("Container.Refresh")
 
 
 def concert_when(a):
