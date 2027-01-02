@@ -114,3 +114,32 @@ GitHub's runners: after a few hundred probe requests to `/v1/heartbeat`,
 Shout! TV's firewall (Akamai) answered the runners with 403 HTML pages, on
 My List calls as well, for a while; so the smoke test's heartbeat check is
 opt-in.
+
+## Checked live on 2027-01-02 (guest session) against the Android app 4.1.0
+
+Used by the add-on since 2027.1.2:
+
+| | |
+|---|---|
+| `POST /api/v5/manifest/<video\|event>/<id>?includePlaybackDetails=URL` with `{"mediaCapabilities": [{protocols, audioCodecs, videoCodecs, keySystems?}]}` | title, `sessionId`, `streams[]` (`url`, `protocol`, `subtitles`, `adUnits`); MediaTailor inserts the ads. Fallback when v4 fails |
+| `GET /api/v1/view/content-grid?facet=contentType:<VOD\|SERIES\|PLAYLIST>&sort=title&lastSeen=` | the whole catalogue; no `sort` is newest first; a direction (`title:ASC` and the like) is refused |
+| `GET /api/v4/playlist/<id>?rpp=` | a collection, `vods[]` |
+| `GET /api/v2/favourite/vods?rpp=&p=`, `PUT`/`DELETE /api/v2/favourite/vods/<id>` | favourites, in `events[]`; a change shows within some 4 s |
+| `POST /api/v2/epg/favourite/channel/<add\|remove>` `{"channels": [<channelId>]}` | `favouriteChannel` is only in `/api/v4/event/<id>` |
+| `GET /api/v2/popular`, `GET /api/v2/event/upcoming` | both empty |
+| `POST /api/v3/token/alt/pin` `{"meta": {}}` | sign-in code: `{pin, anchor, expiry}`, good for about 5 minutes, entered at watch.shout-tv.com/tv-login |
+| `POST /api/v2/token/alt/pin` `{"anchor", "pin"}` | 404 `failedAuthentication` until it was entered, then the tokens |
+| `POST /api/v3/token/alt/pin/<pin>/session`, then `POST /api/v3/token/alt/pin/session/<id>` `{"refreshToken", "journey": "SIGN_IN"}` | how the website approves a code (only the test does) |
+| `POST /api/v2/token/refresh` `{"refreshToken"}` | a token lives 10 minutes, a refresh token 60 days; 429 until 90 s before the token ends |
+| `GET /api/v2/licence` | the plans, each `status` ACTIVE or INACTIVE |
+
+Not used:
+
+- `/api/v1/token/alt/otp` takes the refresh token of a session already signed in
+  (it hands a sign-in on to another app); it does not send a code by email.
+- Profiles: 404 "Profiles feature is disabled for realm"; `parentalControlStatus`
+  and `scheduleSection` are DISABLED, and `/api/v1/view/schedule` has no entries.
+- `/devices/` and `/devices-apns2/` are PubNub's push registration, not DICE's.
+- `/v1/subscriptions/...` and `/v1/products/` are 404 here: another service's.
+- Widevine: `X-DRM-INFO` is base64 of `{"system": "com.widevine.alpha"}`, next to the
+  stream's own `jwtToken`. No title with DRM was seen.
