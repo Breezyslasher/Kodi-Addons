@@ -289,3 +289,127 @@ msgstr ""
 msgctxt "#32172"
 msgid "Add the talks I play to my TED watch history (when signed in)"
 msgstr ""
+
+msgctxt "#32173"
+msgid "Save this playlist on TED"
+msgstr ""
+
+msgctxt "#32174"
+msgid "Remove this playlist from my TED list"
+msgstr ""
+
+msgctxt "#32175"
+msgid "Add to one of my playlists..."
+msgstr ""
+
+msgctxt "#32176"
+msgid "Remove from this playlist"
+msgstr ""
+
+msgctxt "#32177"
+msgid "Save a key takeaway..."
+msgstr ""
+
+msgctxt "#32178"
+msgid "Browse talks"
+msgstr ""
+
+msgctxt "#32179"
+msgid "Talks by topic, length and subtitle language."
+msgstr ""
+
+msgctxt "#32180"
+msgid "All videos, with TEDx"
+msgstr ""
+
+msgctxt "#32181"
+msgid "Everything on TED.com, newest first. Most TEDx talks are on YouTube and need the YouTube add-on."
+msgstr ""
+
+msgctxt "#32182"
+msgid "Clear the whole saved list"
+msgstr ""
+
+msgctxt "#32183"
+msgid "New playlist..."
+msgstr ""
+
+msgctxt "#32184"
+msgid "Rename playlist"
+msgstr ""
+
+msgctxt "#32185"
+msgid "Delete playlist"
+msgstr ""
+
+msgctxt "#32186"
+msgid "Last 7 days"
+msgstr ""
+
+msgctxt "#32187"
+msgid "Last 30 days"
+msgstr ""
+
+msgctxt "#32188"
+msgid "This year"
+msgstr ""
+
+msgctxt "#32189"
+msgid "Remove every talk from your saved list on TED? This cannot be undone."
+msgstr ""
+
+msgctxt "#32190"
+msgid "Done"
+msgstr ""
+
+msgctxt "#32191"
+msgid "Name of the playlist"
+msgstr ""
+
+msgctxt "#32192"
+msgid "Delete the playlist {name} on TED? This cannot be undone."
+msgstr ""
+
+msgctxt "#32193"
+msgid "TED has no key takeaways of this talk"
+msgstr ""
+
+msgctxt "#32194"
+msgid "Show the talks"
+msgstr ""
+
+msgctxt "#32195"
+msgid "Topic"
+msgstr ""
+
+msgctxt "#32196"
+msgid "Length"
+msgstr ""
+
+msgctxt "#32197"
+msgid "Subtitles"
+msgstr ""
+
+msgctxt "#32198"
+msgid "Any"
+msgstr ""
+
+msgctxt "#32199"
+msgid "Up to {longest} minutes"
+msgstr ""
+
+msgctxt "#32200"
+msgid "{shortest} to {longest} minutes"
+msgstr ""
+
+msgctxt "#32201"
+msgid "Over {shortest} minutes"
+msgstr ""
+
+msgctxt "#32202"
+msgid "Order"
+msgstr ""
+
+msgctxt "#32203"
+msgid "Notes"
+msgstr ""

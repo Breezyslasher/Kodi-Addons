@@ -7,7 +7,8 @@ Kodi's subtitle menu. No account needed.
 
 **My TED** signs in with the email and password of a free TED account: saved
 talks, likes, playlists, watch history, recommendations and the Learning Hub.
-Talks can be saved and liked from their context menu, and the ones played go
+Playlists can be made, renamed and deleted there. Talks can be saved, liked and
+put in a playlist from their context menu, and the ones played go
 into the watch history (a setting). The password is not kept, only TED's own
 sign-in cookie. An account made with Google, Apple or Facebook first needs a
 password: "Forgot password" at auth.ted.com.

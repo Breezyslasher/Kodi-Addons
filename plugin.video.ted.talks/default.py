@@ -1,5 +1,6 @@
 """TED Talks for Kodi: router and ListItem building."""
 
+import datetime
 import sys
 import urllib.parse
 
@@ -50,25 +51,36 @@ def filled(number, value):
     return ku.localize(number).replace("%s", str(value))
 
 
-def folder(label, url, icon="DefaultFolder.png", plot="", art=None):
+def folder(label, url, icon="DefaultFolder.png", plot="", art=None, menu=None, is_folder=True):
     li = xbmcgui.ListItem(label, offscreen=True)
     a = {"icon": icon, "thumb": icon}
     a.update(art or {})
     li.setArt(a)
     if plot:
         li.getVideoInfoTag().setPlot(plot)
-    xbmcplugin.addDirectoryItem(HANDLE, url, li, True)
+    if menu:
+        li.addContextMenuItems(menu)
+    if not is_folder:                          # asks something, and opens nothing by itself
+        li.setProperty("IsPlayable", "false")
+    xbmcplugin.addDirectoryItem(HANDLE, url, li, is_folder)
 
 
-def add_playlists(items, seasons=False):
-    """Playlists, or the seasons of a series (which are playlists too)."""
+def menu_item(number, **kw):
+    return ku.localize(number), "RunPlugin(%s)" % url_for(**kw)
+
+
+def add_playlists(api, items, seasons=False, saved=False):
+    """Playlists, or the seasons of a series (which are playlists too).
+    saved: the ones the account saved, whose menu takes them out."""
     for p in items:
         name, count = p.get("title") or p["slug"], (p.get("videos") or {}).get("totalCount")
         if seasons and p.get("seasonNumber") and "season" not in name.lower():
             name = ku.localize(32138).format(number=p["seasonNumber"], name=name)
         picture = image(p)
         folder("%s (%d)" % (name, count) if count else name, url_for(action="playlist", slug=p["slug"]), "DefaultPlaylist.png",
-               p.get("description") or "", {"thumb": picture, "fanart": picture, "poster": image(p, "1x1")} if picture else None)
+               p.get("description") or "", {"thumb": picture, "fanart": picture, "poster": image(p, "1x1")} if picture else None,
+               [menu_item(32174 if saved else 32173, action="mark", what="playlist", id=p["id"], on=0 if saved else 1)]
+               if api.signed_in and p.get("id") else None)
 
 
 def next_page(**kw):
@@ -95,13 +107,16 @@ def views(n):
 
 def talk_item(t, api, mine=""):
     """A playable ListItem for a talk (from any list). mine: the account's own
-    list it is shown in ("saved", "liked"), whose menu takes it out."""
+    list it is shown in ("saved", "liked", "playlist:<id>"), whose menu takes
+    it out."""
     title = (t.get("title") or t.get("slug") or "").strip()
     speakers = speaker_names(t)
     label = "%s: %s" % (", ".join(speakers), title) if speakers and ku.get_setting_bool("speaker_in_label", True) else title
     audio_only = "audio only" in kind(t).lower()
     if audio_only:
         label += "  [COLOR gray](%s)[/COLOR]" % ku.localize(32129)
+    if t.get("on_youtube"):
+        label += "  [COLOR gray](YouTube)[/COLOR]"
     li = xbmcgui.ListItem(label, offscreen=True)
     thumb, poster = image(t, "16x9"), image(t, "4x3")
     li.setArt({"thumb": thumb, "icon": thumb, "fanart": thumb, "poster": poster or thumb, "landscape": thumb})
@@ -153,6 +168,10 @@ def talk_item(t, api, mine=""):
         for name, add, remove in (("saved", 32150, 32151), ("liked", 32152, 32153)):
             menu.append((ku.localize(remove if mine == name else add), "RunPlugin(%s)" % url_for(
                 action="mark", what=name, id=t["id"], on=0 if mine == name else 1)))
+        if mine.startswith("playlist:"):
+            menu.append(menu_item(32176, action="playlist_remove", list=mine[9:], id=t["id"]))
+        menu.append(menu_item(32175, action="playlist_add", id=t["id"]))
+        menu.append(menu_item(32177, action="takeaway", slug=slug))
     li.addContextMenuItems(menu)
     return li
 
@@ -182,6 +201,8 @@ def root(api):
     folder(ku.localize(32101), url_for(action="newest"), "DefaultRecentlyAddedEpisodes.png", ku.localize(32111))
     folder(ku.localize(32154), url_for(action="popular"), "DefaultMusicTop100.png", ku.localize(32155))
     folder(ku.localize(32156), url_for(action="surprise"), "DefaultAddonsUpdates.png", ku.localize(32157))
+    folder(ku.localize(32178), url_for(action="browse"), "DefaultAddonsSearch.png", ku.localize(32179))
+    folder(ku.localize(32180), url_for(action="everything"), "DefaultVideo.png", ku.localize(32181))
     folder(ku.localize(32102), url_for(action="topics"), "DefaultGenre.png", ku.localize(32112))
     folder(ku.localize(32103), url_for(action="playlists"), "DefaultPlaylist.png", ku.localize(32113))
     folder(ku.localize(32133), url_for(action="series"), "DefaultTVShows.png", ku.localize(32136))
@@ -233,17 +254,18 @@ def my(api):
     for number, action, icon in ((32144, "saved", "DefaultFavourites.png"), (32145, "liked", "DefaultFavourites.png"),
                                  (32146, "my_playlists", "DefaultPlaylist.png"), (32147, "history", "DefaultInProgressShows.png"),
                                  (32148, "recommended", "DefaultRecentlyAddedEpisodes.png"), (32149, "learning", "DefaultGenre.png")):
-        folder(ku.localize(number), url_for(action=action), icon)
+        folder(ku.localize(number), url_for(action=action), icon,
+               menu=[menu_item(32182, action="clear_saved")] if action == "saved" else None)
     end("files", cache=False)
 
 
-def my_talks(api, action, after=None, topic=None):
-    talks, cursor = {"saved": api.saved, "liked": api.likes}[action](after) if action != "history" else api.history(after, topic)
+def my_talks(api, action, after=None, topic=None, since=None):
+    talks, cursor = {"saved": api.saved, "liked": api.likes}[action](after) if action != "history" else api.history(after, topic, since)
     if not talks and not after:
         ku.notify(ku.localize(32121))
     add_talks(api, talks, mine=action)
     if cursor:
-        next_page(action=action, after=cursor, topic=topic)
+        next_page(action=action, after=cursor, topic=topic, since=since)
     end("videos", cache=False)
 
 
@@ -257,24 +279,33 @@ def recommended(api):
 
 def my_playlists(api):
     mine, teds = api.playlists_of_mine()
+    folder("[B]%s[/B]" % ku.localize(32183), url_for(action="playlist_new"), "DefaultAddSource.png", is_folder=False)
     for p in mine:
         cover = (p.get("coverTalks") or [None])[0]
         picture = image(cover) if cover else ""
-        folder("%s (%d)" % (p.get("title") or p["id"], p.get("talkCount") or 0),
-               url_for(action="my_playlist", id=p["id"], token=(p.get("shareMetadata") or {}).get("token")), "DefaultPlaylist.png",
-               p.get("description") or "", {"thumb": picture, "fanart": picture} if picture else None)
-    add_playlists(teds)
-    if not mine and not teds:
-        ku.notify(ku.localize(32121))
+        name = p.get("title") or p["id"]
+        folder("%s (%d)" % (name, p.get("talkCount") or 0),
+               url_for(action="my_playlist", id=p["id"], token=(p.get("shareMetadata") or {}).get("token"), own=1 if p.get("own") else None),
+               "DefaultPlaylist.png", p.get("description") or "", {"thumb": picture, "fanart": picture} if picture else None,
+               [menu_item(32184, action="playlist_rename", id=p["id"], name=name),
+                menu_item(32185, action="playlist_delete", id=p["id"], name=name)] if p.get("own") else None)
+    add_playlists(api, teds, saved=True)
     end("files", cache=False)
 
 
-def learning(api):
+def learning(api, since=None):
     """TED's Learning Hub: the key takeaways saved, and the topics of the
-    talks watched with how many on each."""
-    folder(ku.localize(32165), url_for(action="takeaways"), "DefaultFavourites.png")
-    for name, slug, count in api.watched_topics():
-        folder("%s (%d)" % (name[:1].upper() + name[1:], count), url_for(action="history", topic=slug), "DefaultGenre.png")
+    talks watched with how many on each; since a date, for its periods."""
+    if not since:
+        folder(ku.localize(32165), url_for(action="takeaways"), "DefaultFavourites.png")
+        today = datetime.date.today()
+        periods = ((32186, today - datetime.timedelta(days=7)), (32187, today - datetime.timedelta(days=30)),
+                   (32188, today.replace(month=1, day=1)))
+        dates = [day.isoformat() for _number, day in periods]
+        for (number, _day), day, count in zip(periods, dates, api.watched_counts(dates)):
+            folder("%s (%d)" % (ku.localize(number), count), url_for(action="learning", since=day), "DefaultYear.png")
+    for name, slug, count in api.watched_topics(since):
+        folder("%s (%d)" % (name[:1].upper() + name[1:], count), url_for(action="history", topic=slug, since=since), "DefaultGenre.png")
     end("files", cache=False)
 
 
@@ -296,11 +327,147 @@ def takeaways(api, after=None):
 
 
 def mark(api, what, number, on):
-    (api.set_saved if what == "saved" else api.set_liked)(number, on)
-    ku.notify(ku.localize({("saved", True): 32166, ("saved", False): 32167,
-                           ("liked", True): 32168, ("liked", False): 32169}[(what, on)]))
+    {"saved": api.set_saved, "liked": api.set_liked, "playlist": api.set_playlist_saved}[what](number, on)
+    ku.notify(ku.localize({("saved", True): 32166, ("saved", False): 32167, ("liked", True): 32168, ("liked", False): 32169,
+                           ("playlist", True): 32166, ("playlist", False): 32167}[(what, on)]))
     if not on:
         xbmc.executebuiltin("Container.Refresh")
+
+
+def changed(number):
+    ku.notify(ku.localize(number))
+    xbmc.executebuiltin("Container.Refresh")
+
+
+def clear_saved(api):
+    if xbmcgui.Dialog().yesno(ku.localize(32182), ku.localize(32189)):
+        api.clear_saved()
+        changed(32190)
+
+
+def playlist_new(api, number=None):
+    title = (ku.input_text(ku.localize(32191)) or "").strip()
+    if title:
+        api.new_playlist(title, number)
+        changed(32190)
+
+
+def playlist_add(api, number):
+    """Pick one of the own playlists, or a new one, for a talk."""
+    lists = [(i, title) for i, title, there in api.playlists_with(number) if not there]
+    pick = xbmcgui.Dialog().select(ku.localize(32175), [ku.localize(32183)] + [title for _i, title in lists])
+    if pick == 0:
+        playlist_new(api, number)
+    elif pick > 0:
+        api.add_to_playlist(lists[pick - 1][0], number)
+        ku.notify(ku.localize(32190))
+
+
+def playlist_rename(api, number, name):
+    title = (xbmcgui.Dialog().input(ku.localize(32191), defaultt=name) or "").strip()
+    if title and title != name:
+        api.rename_playlist(number, title)
+        changed(32190)
+
+
+def playlist_delete(api, number, name):
+    if xbmcgui.Dialog().yesno(ku.localize(32185), ku.localize(32192).format(name=name)):
+        api.delete_playlist(number)
+        changed(32190)
+
+
+def takeaway(api, slug):
+    """Save one of a talk's key takeaways to the Learning Hub."""
+    points = [p for p in api.transcript(slug)[1] if p[2]]
+    if not points:
+        ku.notify(ku.localize(32193))
+        return
+    pick = xbmcgui.Dialog().select(ku.localize(32177), [head for head, _body, _n in points])
+    if pick >= 0:
+        api.set_takeaway(points[pick][2], True)
+        ku.notify(ku.localize(32190))
+
+
+# ted.com/talks' lengths, in minutes: from, up to
+LENGTHS = {"6": (0, 6), "12": (6, 12), "18": (12, 18), "more": (18, 0)}
+FILTERS = ("topic", "length", "subtitles", "sort")
+
+
+def length_name(length):
+    shortest, longest = LENGTHS[length]
+    if not shortest:
+        return ku.localize(32199).format(longest=longest)
+    return ku.localize(32200).format(shortest=shortest, longest=longest) if longest else ku.localize(32201).format(shortest=shortest)
+
+
+def api_filters(chosen):
+    shortest, longest = LENGTHS.get(chosen.get("length"), (0, 0))
+    return {"topic": chosen.get("topic"), "subtitles": chosen.get("subtitles"), "shortest": shortest * 60, "longest": longest * 60}
+
+
+def browse(api, chosen):
+    """ted.com/talks: choose a topic, a length, subtitles and the order."""
+    count, topics_found, languages = api.filter_choices(**api_filters(chosen))
+    anything = ku.localize(32198)
+    names = {value: name for name, value, _n in topics_found + languages}
+    shown = {"topic": names.get(chosen.get("topic"), chosen.get("topic")) or anything,
+             "length": length_name(chosen["length"]) if chosen.get("length") in LENGTHS else anything,
+             "subtitles": names.get(chosen.get("subtitles"), chosen.get("subtitles")) or anything,
+             "sort": ku.localize(32154 if chosen.get("sort") == "POPULAR" else 32101)}
+    folder("[B]%s (%d)[/B]" % (ku.localize(32194), count), url_for(action="filtered", **chosen), "DefaultVideo.png")
+    for key, number in zip(FILTERS, (32195, 32196, 32197, 32202)):
+        folder("%s: [COLOR gray]%s[/COLOR]" % (ku.localize(number), shown[key]), url_for(action="choose", what=key, **chosen),
+               "DefaultAddonsSearch.png", is_folder=False)
+    end("files", cache=False)
+
+
+def choose(api, what, chosen):
+    """One of browse()'s filters; the choices fit the other ones."""
+    others = {k: v for k, v in chosen.items() if k != what}
+    if what == "sort":
+        options = [(ku.localize(32101), None), (ku.localize(32154), "POPULAR")]
+    elif what == "length":
+        options = [(ku.localize(32198), None)] + [(length_name(k), k) for k in LENGTHS]
+    else:
+        found = api.filter_choices(**api_filters(others))[1 if what == "topic" else 2]
+        options = [(ku.localize(32198), None)] + [("%s (%d)" % (name, n), value) for name, value, n in sorted(found)]
+    pick = xbmcgui.Dialog().select(ku.localize(dict(zip(FILTERS, (32195, 32196, 32197, 32202)))[what]), [name for name, _v in options])
+    if pick >= 0:
+        xbmc.executebuiltin("Container.Update(%s,replace)" % url_for(action="browse", **dict(others, **{what: options[pick][1]})))
+
+
+def filtered(api, chosen, page=1):
+    talks, more = api.filtered(chosen.get("sort") or "NEWEST", page, **api_filters(chosen))
+    if not talks and page == 1:
+        ku.notify(ku.localize(32121))
+    add_talks(api, talks)
+    if more:
+        next_page(action="filtered", page=page + 1, **chosen)
+    end("videos")
+
+
+def everything(api, after=None):
+    talks, cursor = api.everything(after)
+    add_talks(api, talks)
+    if cursor:
+        next_page(action="everything", after=cursor)
+    end("videos")
+
+
+def found_playlists(api, query, page=1):
+    items, more = api.search_playlists(query, page)
+    add_playlists(api, items)
+    if more:
+        next_page(action="search_playlists", q=query, page=page + 1)
+    end("files", cache=False)
+
+
+def found_speakers(api, query, page=1):
+    people, more = api.search_speakers(query, page)
+    add_speakers(people)
+    if more:
+        next_page(action="search_speakers", q=query, page=page + 1)
+    end("files", cache=False)
 
 
 def popular(api, page=1):
@@ -366,7 +533,7 @@ def topic(api, slug, after=None):
 
 def playlists(api, after=None):
     items, cursor = api.playlists(after)
-    add_playlists(items)
+    add_playlists(api, items)
     if cursor:
         next_page(action="playlists", after=cursor)
     end("files")
@@ -374,7 +541,7 @@ def playlists(api, after=None):
 
 def topic_playlists(api, slug, after=None):
     items, cursor, _count = api.topic_playlists(slug, after)
-    add_playlists(items)
+    add_playlists(api, items)
     if cursor:
         next_page(action="topic_playlists", slug=slug, after=cursor)
     end("files")
@@ -384,12 +551,12 @@ def series(api, name=None):
     """TED's original series; one with more seasons opens on those."""
     found = api.series()
     if name:
-        add_playlists(next((seasons for n, seasons in found if n == name), []), seasons=True)
+        add_playlists(api, next((seasons for n, seasons in found if n == name), []), seasons=True)
         end("files")
         return
     for title, seasons in found:
         if len(seasons) == 1:
-            add_playlists([dict(seasons[0], title=title)])
+            add_playlists(api, [dict(seasons[0], title=title)])
             continue
         picture = image(seasons[-1])
         folder("%s (%d)" % (title, sum(p["videos"]["totalCount"] for p in seasons)), url_for(action="series", name=title),
@@ -434,17 +601,19 @@ def transcript(api, slug):
     """A talk's key takeaways and transcript, to read: in Kodi's language when
     TED has it."""
     mine = (xbmc.getLanguage(xbmc.ISO_639_1) or "en").lower()
-    title, takeaways, lines = api.transcript(slug, mine)
-    if not takeaways and not lines:
+    title, points, lines, extras = api.transcript(slug, mine)
+    if not points and not lines:
         ku.notify(ku.localize(32140))
         return
     text = []
-    if takeaways:
+    if points:
         text.append("[B]%s[/B]" % ku.localize(32141))
-        text += ["[B]%s[/B]\n%s" % point for point in takeaways]
+        text += ["[B]%s[/B]\n%s" % point[:2] for point in points]
     if lines:
         text.append("[B]%s[/B]" % ku.localize(32135))
         text += ["[COLOR gray]%d:%02d[/COLOR]  %s" % (at // 60000, at // 1000 % 60, words) for at, words in lines]
+    for name, words in extras:
+        text += ["[B]%s[/B]" % (name or ku.localize(32203)), words]
     xbmcgui.Dialog().textviewer(title, "\n\n".join(text))
 
 
@@ -453,13 +622,17 @@ def playlist(api, slug):
     end("videos")
 
 
-def speakers(api, page=1):
-    people, more = api.speakers(page)
+def add_speakers(people):
     for p in people:
         name = p.get("fullName") or p.get("slug")
         avatar = p.get("avatar") or ""
         folder(name, url_for(action="speaker", name=name, id=p.get("id")), avatar or "DefaultActor.png", p.get("description") or "",
                {"poster": avatar} if avatar else None)
+
+
+def speakers(api, page=1):
+    people, more = api.speakers(page)
+    add_speakers(people)
     if more:
         next_page(action="speakers", page=page + 1)
     end("files")
@@ -486,6 +659,15 @@ def search(api, query=None, page=1):
         return
     ku.log("search %r page %d" % (query, page), xbmc.LOGDEBUG)
     talks, more = api.search(query, page)
+    if page == 1:
+        try:
+            counts = api.search_counts(query)
+            for kind_of, number, action, icon in (("PLAYLISTS", 32103, "search_playlists", "DefaultPlaylist.png"),
+                                                  ("PEOPLE", 32104, "search_speakers", "DefaultActor.png")):
+                if counts.get(kind_of):
+                    folder(ku.localize(number), url_for(action=action, q=query), icon)
+        except Exception as exc:  # noqa: BLE001  the talks are there without them
+            ku.log("search counts: %r" % (exc,))
     if not talks and page == 1:
         ku.notify(ku.localize(32121))
     add_talks(api, talks)
@@ -602,7 +784,9 @@ def test_connection():
     xbmcgui.Dialog().textviewer(name, report, usemono=True)
 
 
-DIALOGS = ("dubbed", "transcript", "mark", "sign_in", "sign_out")     # run, not opened as a folder
+# Run, not opened as a folder
+DIALOGS = ("dubbed", "transcript", "mark", "sign_in", "sign_out", "choose", "clear_saved", "takeaway",
+           "playlist_new", "playlist_add", "playlist_remove", "playlist_rename", "playlist_delete")
 
 
 def router(paramstring):
@@ -629,16 +813,46 @@ def router(paramstring):
         elif action == "my":
             my(api)
         elif action in ("saved", "liked", "history"):
-            my_talks(api, action, params.get("after"), params.get("topic"))
+            my_talks(api, action, params.get("after"), params.get("topic"), params.get("since"))
         elif action == "recommended":
             recommended(api)
         elif action == "my_playlists":
             my_playlists(api)
         elif action == "my_playlist":
-            add_talks(api, api.user_playlist(params["id"], params.get("token")))
+            add_talks(api, api.user_playlist(params["id"], params.get("token")),
+                      mine="playlist:" + params["id"] if params.get("own") else "")
             end("videos", cache=False)
         elif action == "learning":
-            learning(api)
+            learning(api, params.get("since"))
+        elif action == "clear_saved":
+            clear_saved(api)
+        elif action == "takeaway":
+            takeaway(api, params["slug"])
+        elif action == "playlist_new":
+            playlist_new(api)
+        elif action == "playlist_add":
+            playlist_add(api, params["id"])
+        elif action == "playlist_remove":
+            api.remove_from_playlist(params["list"], params["id"])
+            changed(32190)
+        elif action == "playlist_rename":
+            playlist_rename(api, params["id"], params.get("name", ""))
+        elif action == "playlist_delete":
+            playlist_delete(api, params["id"], params.get("name", ""))
+        elif action in ("browse", "choose", "filtered"):
+            chosen = {k: params[k] for k in FILTERS if params.get(k)}
+            if action == "browse":
+                browse(api, chosen)
+            elif action == "choose":
+                choose(api, params["what"], chosen)
+            else:
+                filtered(api, chosen, page)
+        elif action == "everything":
+            everything(api, params.get("after"))
+        elif action == "search_playlists":
+            found_playlists(api, params["q"], page)
+        elif action == "search_speakers":
+            found_speakers(api, params["q"], page)
         elif action == "takeaways":
             takeaways(api, params.get("after"))
         elif action == "mark":
@@ -687,14 +901,13 @@ def router(paramstring):
         if api.signed_in:
             save_login(api)                    # TED renews its cookies now and then
     except NotSignedIn:
-        # Signed out at TED meanwhile, or a favourite of a list of the account
+        # Signed out at TED meanwhile, or a favourite of a list of the account.
+        # No question here: a skin's widget opens lists too.
         api.forget()
         save_login(api)
         if action not in DIALOGS:
             xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
         ku.notify(ku.localize(32163))
-        if sign_in(api) and action not in DIALOGS:
-            xbmc.executebuiltin("Container.Update(%s?%s)" % (BASE, paramstring))
     except Exception as exc:  # noqa: BLE001  surface, don't crash Kodi
         ku.log_error("%s failed: %r" % (action, exc))
         ku.notify(ku.localize(32122), icon=xbmcgui.NOTIFICATION_ERROR)

@@ -130,17 +130,24 @@ class Account(Ted):
             if talks or not after:
                 return talks, after
 
-    def history(self, after=None, topic=None):
-        """Watched talks, all of them or those on a topic."""
+    def history(self, after=None, topic=None, since=None):
+        """Watched talks, all of them or those on a topic; since: a date."""
         field = "watchedVideosByTopic" if topic else "watchedVideos"
         talks, cursor = self._edges(self._viewer(
             "%s(%s) { edges { node { %s } } pageInfo { hasNextPage endCursor } }"
-            % (field, self._args(topic=topic, first=PER_PAGE, after=after), VIDEO_FIELDS)).get(field))
+            % (field, self._args(topic=topic, watchedAfter=since, first=PER_PAGE, after=after), VIDEO_FIELDS)).get(field))
         return talks, cursor
 
-    def watched_topics(self):
+    def watched_counts(self, dates):
+        """How many talks were watched since each of these dates."""
+        parts = " ".join("d%d: watchedTopics(%s) { totalVideoCount }" % (i, self._args(watchedAfter=d)) for i, d in enumerate(dates))
+        found = self._viewer(parts)
+        return [int((found.get("d%d" % i) or {}).get("totalVideoCount") or 0) for i in range(len(dates))]
+
+    def watched_topics(self, since=None):
         """[(name, slug, talks)] of the Learning Hub, the most watched first."""
-        found = (self._viewer("watchedTopics { topics { topic { name slug } count } }").get("watchedTopics") or {}).get("topics")
+        found = (self._viewer("watchedTopics%s { topics { topic { name slug } count } }"
+                              % ("(%s)" % self._args(watchedAfter=since) if since else "")).get("watchedTopics") or {}).get("topics")
         out = [(t["topic"].get("name") or t["topic"]["slug"], t["topic"]["slug"], int(t.get("count") or 0))
                for t in found or [] if (t.get("topic") or {}).get("slug")]
         return sorted(out, key=lambda t: -t[2])
@@ -167,6 +174,8 @@ class Account(Ted):
         fields = "id title description talkCount coverTalks { primaryImageSet { url aspectRatioName } }"
         v = self._viewer("userPlaylists { %s } savedUserPlaylists { %s shareMetadata { token } } savedPlaylists { %s }"
                          % (fields, fields, PLAYLIST_FIELDS))
+        for p in v.get("userPlaylists") or []:
+            p["own"] = True                               # can be renamed and deleted
         return ([p for p in (v.get("userPlaylists") or []) + (v.get("savedUserPlaylists") or []) if p and p.get("id")],
                 [p for p in v.get("savedPlaylists") or [] if p and p.get("slug")])
 
@@ -229,6 +238,42 @@ class Account(Ted):
             self._change("likeItem(%s, itemType: VIDEO) { errors }" % self._args(id=str(number)))
         elif entry and not on:
             self._change("unlikeItem(%s) { errors }" % self._args(id=str(entry)))
+
+    def clear_saved(self):
+        self._change("clearSavedTalks { deletedCount errors }")
+
+    def set_playlist_saved(self, number, on):
+        """Save one of TED's own playlists, or take it out."""
+        self._change("toggleSavedPlaylist(%s, shouldSaveForLater: %s) { updatedPlaylists { id } }"
+                     % (self._args(playlistId=str(number)), "true" if on else "false"))
+
+    def set_takeaway(self, number, on):
+        self._change('toggleFavorite(favoriteable: {id: %s, type: "TalkTakeaway"}, shouldFavorite: %s) { viewer { id } }'
+                     % (json.dumps(str(number)), "true" if on else "false"))
+
+    def playlists_with(self, number):
+        """[(id, title, whether this talk is in it)] of the own playlists."""
+        found = self._viewer("userPlaylists { id title containsTalk(%s) }" % self._args(id=str(number))).get("userPlaylists")
+        return [(p["id"], p.get("title") or p["id"], bool(p.get("containsTalk"))) for p in found or [] if p and p.get("id")]
+
+    def new_playlist(self, title, number=None):
+        talks = ", talkIds: [%s]" % json.dumps(str(number)) if number else ""
+        self._change("createUserPlaylist(%s%s) { errors }" % (self._args(title=title), talks))
+
+    def add_to_playlist(self, playlist, number):
+        """TED takes the whole list of playlists a talk is to be in."""
+        ids = [i for i, _title, there in self.playlists_with(number) if there or str(i) == str(playlist)]
+        self._change("updateUserPlaylistTalkMemberships(playlistIds: %s, %s) { errors }"
+                     % (json.dumps([str(i) for i in ids]), self._args(talkId=str(number))))
+
+    def remove_from_playlist(self, playlist, number):
+        self._change("removeUserPlaylistTalk(%s) { errors }" % self._args(playlistId=str(playlist), talkId=str(number)))
+
+    def rename_playlist(self, playlist, title):
+        self._change("updateUserPlaylist(%s) { errors }" % self._args(id=str(playlist), title=title))
+
+    def delete_playlist(self, playlist):
+        self._change("deleteUserPlaylist(%s) { errors }" % self._args(id=str(playlist)))
 
     def watched(self, number):
         """Put a talk in the watch history, as the website does when one starts."""

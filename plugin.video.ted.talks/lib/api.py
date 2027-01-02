@@ -42,7 +42,7 @@ VIDEO_FIELDS = ("id slug title description duration presenterDisplayName publish
                 "speakers { nodes { id slug firstname middlename lastname photoUrl whoTheyAre } }")
 
 
-PLAYLIST_FIELDS = ("slug title description author seasonNumber videos { totalCount } "
+PLAYLIST_FIELDS = ("id slug title description author seasonNumber videos { totalCount } "
                    "primaryImageSet { url aspectRatioName }")
 EPISODES = 50                                  # of a podcast on a page
 ITUNES = "{http://www.itunes.com/dtds/podcast-1.0.dtd}"
@@ -197,6 +197,17 @@ class Ted(object):
                          % (self._args(first=PER_PAGE, after=after, language=self.language), VIDEO_FIELDS))
         return self._edges(data.get("videos"))
 
+    def everything(self, after=None):
+        """(talks, cursor) of all TED has, newest first: also the TEDx talks,
+        most of which are on YouTube only (on_youtube)."""
+        data = self._gql("{ videos(%s, channel: ALL, isPublished: true) { edges { node { %s videoPlayerData { external { service } } } }"
+                         " pageInfo { hasNextPage endCursor } } }" % (self._args(first=PER_PAGE, after=after), VIDEO_FIELDS))
+        talks, cursor = self._edges(data.get("videos"))
+        for t in talks:
+            service = ((t.pop("videoPlayerData", None) or {}).get("external") or {}).get("service")
+            t["on_youtube"] = (service or "").lower() == "youtube"
+        return talks, cursor
+
     def topics(self):
         """[(name, slug)] of every topic, A-Z (ted.com/topics)."""
         out = []
@@ -337,14 +348,66 @@ class Ted(object):
         info = res.get("pageInfo") or {}
         return self.complete(talks), (info.get("page") or page) < (info.get("pageCount") or 0)
 
-    def _index(self, sort, page):
+    @staticmethod
+    def _filters(topic=None, subtitles=None, shortest=None, longest=None):
+        """ted.com/talks' filters; lengths in seconds."""
+        out = ["topicGroups: [[%s]]" % json.dumps(topic)] if topic else []
+        if subtitles:
+            out.append("subtitleLanguage: %s" % json.dumps(subtitles))
+        if shortest:
+            out.append("minDuration: %d" % int(shortest))
+        if longest:
+            out.append("maxDurationExclusive: %d" % int(longest))
+        return "{%s}" % ", ".join(out)
+
+    def filter_choices(self, **filters):
+        """(how many talks, [(topic, its value, talks)], [(language, its value,
+        talks)]) there are with these filters."""
+        data = self._gql('{ search(q: "", category: VIDEOS, talkSort: NEWEST, talkFilters: %s, perPage: 1) { pageInfo { totalCount }'
+                         " talkFacets { topics { value label count } subtitleLanguages { value label count } } } }" % self._filters(**filters))
+        res = data.get("search") or {}
+        facets = res.get("talkFacets") or {}
+        lists = [[(f.get("label") or f["value"], f["value"], f.get("count") or 0) for f in facets.get(k) or [] if f.get("value")]
+                 for k in ("topics", "subtitleLanguages")]
+        return (res.get("pageInfo") or {}).get("totalCount") or 0, lists[0], lists[1]
+
+    def filtered(self, sort="NEWEST", page=1, **filters):
+        """(talks, more) with these filters."""
+        talks, pages = self._index("POPULAR" if sort == "POPULAR" else "NEWEST", page, **filters)
+        return self.complete(talks), page < pages
+
+    def _index(self, sort, page, **filters):
         """(talks, pages) of ted.com/talks, sorted as its menu does."""
-        data = self._gql('{ search(q: "", category: VIDEOS, talkSort: %s, talkFilters: {}, page: %d, perPage: %d) {'
+        data = self._gql('{ search(q: "", category: VIDEOS, talkSort: %s, talkFilters: %s, page: %d, perPage: %d) {'
                          " results { ... on SearchTalk { slug title description speakers publishedAt } }"
-                         " pageInfo { pageCount } } }" % (sort, page, PER_PAGE))
+                         " pageInfo { pageCount } } }" % (sort, self._filters(**filters), page, PER_PAGE))
         res = data.get("search") or {}
         return ([t for t in res.get("results") or [] if t.get("slug")],
                 int((res.get("pageInfo") or {}).get("pageCount") or 0))
+
+    def search_counts(self, query):
+        """{"PLAYLISTS": 127, "PEOPLE": 217 ...} found for these words."""
+        found = self._gql("{ search(%s) { categories { category count } } }" % self._args(q=query, perPage=1)).get("search") or {}
+        return {c.get("category"): c.get("count") or 0 for c in found.get("categories") or []}
+
+    def search_playlists(self, query, page=1):
+        """(playlists, more) for these words."""
+        data = self._gql("{ search(%s, category: PLAYLISTS) { results { ... on SearchPlaylist { id slug title description talkCount"
+                         " thumbnailUrl } } pageInfo { pageCount } } }" % self._args(q=query, page=page, perPage=PER_PAGE))
+        res = data.get("search") or {}
+        out = [{"id": p.get("id"), "slug": p["slug"], "title": p.get("title"), "description": p.get("description"),
+                "videos": {"totalCount": p.get("talkCount")}, "thumb": p.get("thumbnailUrl") or ""}
+               for p in res.get("results") or [] if p.get("slug")]
+        return out, page < ((res.get("pageInfo") or {}).get("pageCount") or 0)
+
+    def search_speakers(self, query, page=1):
+        """(speakers as speakers() has them, more) for these words."""
+        data = self._gql("{ search(%s, category: PEOPLE) { results { ... on SearchPerson { id kind name role avatarUrl } }"
+                         " pageInfo { pageCount } } }" % self._args(q=query, page=page, perPage=PER_PAGE))
+        res = data.get("search") or {}
+        out = [{"id": p.get("id"), "fullName": p["name"], "avatar": p.get("avatarUrl"), "description": p.get("role")}
+               for p in res.get("results") or [] if p.get("name") and p.get("kind") == "SPEAKER"]
+        return out, page < ((res.get("pageInfo") or {}).get("pageCount") or 0)
 
     def popular(self, page=1):
         """(talks, more), the most viewed first."""
@@ -396,10 +459,12 @@ class Ted(object):
         return out
 
     def transcript(self, slug, language="en"):
-        """(title, [(headline, text)] key takeaways, [(milliseconds, paragraph)])
-        of a talk; the transcript in this language, else in the talk's own or
+        """(title, [(headline, text, number)] key takeaways, [(milliseconds,
+        paragraph)], [(title, text)] TED's notes and reading list) of a talk; the transcript in this language, else in the talk's own or
         English. TED's takeaways are in English."""
-        data = self._gql("{ video(%s) { id title takeaways { nodes { text } } playerData } }" % self._args(slug=slug))
+        data = self._gql("{ video(%s) { id title takeaways(active: true) { nodes { id text } } playerData"
+                         " talkExtras { footnotes { annotation timecode text title author source } recommendations { recLists { title"
+                         " recItems { headline note blurb linkUrl } } } } } }" % self._args(slug=slug))
         video = data.get("video") or {}
         if not video.get("id"):
             raise ApiError("no talk %s" % slug)
@@ -407,9 +472,10 @@ class Ted(object):
         for node in (video.get("takeaways") or {}).get("nodes") or []:
             try:
                 point = json.loads(node.get("text") or "")
-                takeaways.append((clean(point["headline"]), clean(point.get("body") or "")))
+                takeaways.append((clean(point["headline"]), clean(point.get("body") or ""), node.get("id")))
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue
+        extras = self._extras(video.get("talkExtras") or {})
         try:
             native = json.loads(video.get("playerData") or "{}").get("nativeLanguage") or "en"
         except ValueError:
@@ -420,8 +486,26 @@ class Ted(object):
             lines = [(int(p["cues"][0].get("time") or 0), " ".join((c.get("text") or "").replace("\n", " ") for c in p["cues"]))
                      for p in found.get("paragraphs") or [] if p.get("cues")]
             if lines:
-                return video.get("title") or "", takeaways, lines
-        return video.get("title") or "", takeaways, []
+                return video.get("title") or "", takeaways, lines, extras
+        return video.get("title") or "", takeaways, [], extras
+
+    @staticmethod
+    def _extras(extras):
+        """[(title, text)]: the notes ("" as title) and the reading lists."""
+        def words(*parts):
+            # [words](address), which the notes are full of, without the address
+            text = " ".join(str(p).strip() for p in parts if p)
+            return re.sub(r"\s+", " ", re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)).strip("> ")
+        notes = [words(n.get("timecode"), n.get("author"), n.get("title"), n.get("source"), n.get("text"), n.get("annotation"))
+                 for n in extras.get("footnotes") or []]
+        out = [("", "\n\n".join(n for n in notes if n))] if any(notes) else []
+        for block in extras.get("recommendations") or []:
+            for found in block.get("recLists") or []:
+                items = ["%s\n%s" % (words(i.get("headline")), words(i.get("note"), i.get("blurb"), i.get("linkUrl")))
+                         for i in found.get("recItems") or []]
+                if items:
+                    out.append((found.get("title") or "", "\n\n".join(i.strip() for i in items)))
+        return out
 
     # -- playback -------------------------------------------------------------
 
