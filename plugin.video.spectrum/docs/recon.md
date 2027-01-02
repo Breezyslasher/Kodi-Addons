@@ -282,3 +282,29 @@ now treats a token-blacklisted 403 like a 401 (refresh and retry); only when
 the refresh is itself rejected does it ask for a new sign-in. Repeated sign-ins
 while testing will retire earlier tokens, so a stored sign-in can go dead even
 with time left on the clock.
+
+## Cloud DVR (2027-01-02)
+
+Read from the public code of the website (18.2.0) and the TV app (33.18.1) and
+from the api-config; **never seen with an account that has Cloud DVR**.
+
+- **Has the plan it?** `GET /lantern/api/smarttv/user/capabilities/v3` ->
+  `cdvr.authorized`, which Spectrum's apps go by. Seen without it: `false`,
+  `cdvr/v1/quota` 403 and the two lists below 504.
+- **Lists:** `GET {nns}/nns/V1/cdvr/recorded` and `.../scheduled` with
+  `cdvrEnabled=true` -> `media[]` in the catalogue's layout. A series has
+  `tmsSeriesId`, `totalCdvrRecordings` and `details.latest_episode`; its page
+  (`uri`) has the episodes.
+- **A recording** is `streamList[].streamProperties.cdvrRecording`:
+  `recordingId`, `cdvrState` (`scheduled`, `inProgress`, `completed`, `failed`),
+  `startTimeSec`, `stopTimeSec`; `bookmark` next to it has the resume point.
+- **Play:** `POST /ipvs/api/smarttv/stream/cdvr/v3/{recordingId}`, with the body,
+  `csid` and licence of On Demand. Without an `x-set-ast` header in the answer the
+  TV app gets it from `GET /ipvs/api/smarttv/ast/cdvr/v2/{recordingId}`.
+- **Resume:** `POST /ipvs/api/smarttv/action/dvr/v1/bookmark/{recordingId}`, with
+  the body of `bookmarks/v2`.
+- **Not used:** `action/dvr/v2/show/{tmsGuideId}/{tmsProgramId}` and `/series/...`
+  (record), `DELETE action/dvr/v1/show/{recordingId}` (delete), the older
+  `cdvr/v1/programs`, `dvrmanager/frontdoor`, `jwtdrm/cdvr/v1`.
+- The Android app's `channels/v4` and `capabilities/v4` are 404 for this sign-in;
+  `bookmarks/v3` answers with as many resume points as `v2`.

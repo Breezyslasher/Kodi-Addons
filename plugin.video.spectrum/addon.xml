@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.spectrum" name="Spectrum TV" version="2027.1.2" provider-name="Breezyslasher">
+<addon id="plugin.video.spectrum" name="Spectrum TV" version="2027.1.3" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -26,6 +26,9 @@ EXPERIMENTAL: Spectrum has no public API; the add-on uses the calls of its websi
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.3
+- Cloud DVR: Recordings lists, plays and resumes what you recorded, and shows what is scheduled. Only there when your plan has Cloud DVR; not tried with a real recording yet
+
 2027.1.2
 - A save that is cut off no longer signs you out
 - Quitting Kodi waits less when Spectrum does not answer

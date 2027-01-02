@@ -74,6 +74,7 @@ VOD_BODY = {"drmEncodings": [{"drm": "cenc", "encoding": "dash"}]}
 NNS_PROFILE = "ovp_acc_v14"                 # the website's page layout
 FRONT = "/nns/V1/vodportal/frontdoor"         # On Demand
 ORIGINALS = "/datum/vod/v1/spectrum-originals.json"
+RECORDING = "dvr:"                           # before a recording's id, where On Demand has an asset
 REGION_AGE = 86400                           # look the lineup up once a day
 WIDEVINE_LICENCE = DRM + "/drm/licenseServer/widevine/v2"
 
@@ -655,12 +656,11 @@ class SpectrumTV(object):
         rights = self.vod_rights()
         return None if rights is None or not providers else any(p in rights for p in providers)
 
-    def _title(self, r):
-        """A movie, episode or series for a list; None when it only comes as
-        a rental, or has no stream at all (live only)."""
+    def _about(self, r):
+        """What a page says of a movie, episode or series, without how to play it."""
         d = r.get("details") or {}
         series = r.get("type") == "episode_list"
-        t = {"kind": "series" if series else "episode" if d.get("episode_number") else "movie",
+        return {"kind": "series" if series else "episode" if d.get("episode_number") else "movie",
              "title": r.get("title") or "", "uri": r.get("uri") or "", "image": image(r.get("image_uri")),
              "plot": d.get("long_desc") or d.get("short_desc") or "", "year": d.get("year") or 0,
              "genres": [g.get("name") for g in d.get("genres") or [] if g.get("name")],
@@ -675,7 +675,12 @@ class SpectrumTV(object):
              "people": [{"id": c.get("tmsPersonId"), "name": c.get("name") or "", "as": c.get("character") or c.get("role") or "",
                          "kind": "director" if "direct" in (c.get("role") or "").lower() else "actor"}
                         for c in d.get("crew") or [] if c.get("tmsPersonId")]}
-        if series:
+
+    def _title(self, r):
+        """A movie, episode or series for a list; None when it only comes as
+        a rental, or has no stream at all (live only)."""
+        t = self._about(r)
+        if t["kind"] == "series":
             return t
         rights = self.vod_rights()
         free = [(s.get("streamProperties") or {}, (s.get("network") or {}).get("product_provider"))
@@ -724,7 +729,10 @@ class SpectrumTV(object):
                 for r in rows if r.get("providerAssetId") and not r.get("hidden") and not r.get("complete")}
 
     def save_position(self, asset, seconds, length):
-        self._send("POST", SMARTTV + "bookmarks/v2/" + quote(asset, safe=""), {
+        """asset: of an On Demand title, or RECORDING + a recording's id."""
+        path = "action/dvr/v1/bookmark/" + quote(asset[len(RECORDING):], safe="") if asset.startswith(RECORDING) \
+            else "bookmarks/v2/" + quote(asset, safe="")
+        self._send("POST", SMARTTV + path, {
             "playMarker": int(seconds), "entertainmentPlayMarker": int(seconds), "runtime": int(length),
             "apiRequestTimestampUTC": int(time.time())})
 
@@ -802,6 +810,68 @@ class SpectrumTV(object):
                 elif kind == "results" and r.get("uri"):
                     folders.append({"name": name, "uri": r["uri"], "shelf": None, "image": image(r.get("image_uri"))})
         return channels, titles, folders
+
+    # -- Cloud DVR --------------------------------------------------------------
+    # From the code of Spectrum's website and TV app (docs/recon.md); not seen
+    # with an account that has it.
+
+    def has_dvr(self):
+        """Whether the plan has Cloud DVR, as Spectrum's own apps ask it."""
+        return bool((self._get(ACCOUNT + "user/capabilities/v3").get("cdvr") or {}).get("authorized"))
+
+    def _recording(self, r):
+        """A recorded (or scheduled) movie, episode or other programme as a
+        title, with recording (its id), state ("scheduled", "inProgress",
+        "completed", "failed"), start (epoch) and left (seconds); None when
+        nothing of it is recorded."""
+        found = [s.get("streamProperties") or {} for s in r.get("streamList") or []]
+        props = next((p for p in found if (p.get("cdvrRecording") or {}).get("recordingId")), None)
+        if not props:
+            return None
+        rec, mark, t = props["cdvrRecording"], props.get("bookmark") or {}, self._about(r)
+        start, stop = int(rec.get("startTimeSec") or 0), int(rec.get("stopTimeSec") or 0)
+        t.update(recording=str(rec["recordingId"]), state=rec.get("cdvrState") or "",
+                 start=start or int(props.get("startTime") or 0) // 1000,
+                 duration=int(props.get("runtimeInSeconds") or 0) or max(0, stop - start), entitled=True,
+                 left=0 if mark.get("complete") else int(mark.get("playMarkerSeconds") or 0),
+                 rating=props.get("rating") or t["rating"])
+        return t
+
+    def recordings(self, scheduled=False):
+        """The recorded programmes, or those still to come. A series of which
+        more is recorded is one title, whose page has its episodes."""
+        page = self._nns("/nns/V1/cdvr/" + ("scheduled" if scheduled else "recorded"), cdvrEnabled="true")
+        out = []
+        for r in page.get("media") or []:
+            latest = (r.get("details") or {}).get("latest_episode") or {}
+            if (r.get("tmsSeriesIdStr") or r.get("tmsSeriesId")) and r.get("uri") and not scheduled:
+                t = self._about(r)
+                t.update(kind="series", count=int(r.get("totalCdvrRecordings") or 0), image=t["image"] or image(latest.get("image_uri")))
+            else:
+                t = self._recording(r) or self._recording(latest)
+                if t and t["title"] != r.get("title") and r.get("title") and not t["show"]:
+                    t["show"] = r["title"]
+            if t:
+                out.append(t)
+        return sorted(out, key=lambda t: t["start"]) if scheduled else out
+
+    def recorded_episodes(self, uri):
+        """What is recorded of a series, newest season first as Spectrum lists them."""
+        page = self._nns(uri, app="ondemand", cdvrEnabled="true")
+        out = []
+        for s in page.get("seasons") or []:
+            for t in (self._recording(e) for e in s.get("episodes") or []):
+                if t and t["state"] in ("inProgress", "completed"):
+                    t.update(kind="episode", show=page.get("title") or "", in_series=True)
+                    out.append(t)
+        return out
+
+    def recording_stream(self, recording, pin=""):
+        opened = self._stream("/ipvs/api/smarttv/stream/cdvr/v3/" + quote(recording, safe=""), VOD_CSID, VOD_BODY, pin)
+        if not opened["license_headers"]["AST-Authorization"]:       # then it is asked for, as Spectrum's app does
+            r = self._call("GET", SMARTTV + "ast/cdvr/v2/" + quote(recording, safe=""))
+            opened["license_headers"]["AST-Authorization"] = r.headers.get("x-set-ast") or ""
+        return opened
 
     # -- playing ---------------------------------------------------------------
 

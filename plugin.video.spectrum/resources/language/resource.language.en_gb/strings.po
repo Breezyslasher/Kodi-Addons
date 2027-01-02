@@ -269,3 +269,19 @@ msgstr ""
 msgctxt "#30098"
 msgid "Show My Library (recordings and rentals; needs Cloud DVR)"
 msgstr ""
+
+msgctxt "#30099"
+msgid "Recordings"
+msgstr ""
+
+msgctxt "#30100"
+msgid "Scheduled recordings"
+msgstr ""
+
+msgctxt "#30101"
+msgid "recording now"
+msgstr ""
+
+msgctxt "#30102"
+msgid "not recorded"
+msgstr ""
