@@ -28,6 +28,8 @@ on:
       - '.github/workflows/frndlytv-recon.yml'
       - 'plugin.video.frndlytv/tools/probe_markers.py'
       - 'plugin.video.frndlytv/tools/test_service.py'
+      - 'plugin.video.frndlytv/tools/test_signin.py'
+      - 'plugin.video.frndlytv/default.py'
       - 'plugin.video.frndlytv/service.py'
       - 'plugin.video.frndlytv/lib/**'
   push:
@@ -51,6 +53,8 @@ jobs:
         run: python3 -m pip install --quiet requests
       - name: Service state machine, offline (fails the job on error)
         run: python3 plugin.video.frndlytv/tools/test_service.py
+      - name: Signing in with a code, offline (fails the job on error)
+        run: python3 plugin.video.frndlytv/tools/test_signin.py
       - name: Skip markers probe (research; never fails the job)
         run: |
           python3 plugin.video.frndlytv/tools/probe_markers.py \
