@@ -142,7 +142,21 @@
 		</category>
 		<category id="account" label="30052">
 			<group id="1">
-				<!-- Only for the experimental code sign-in. Your own Google API
+				<setting id="login" type="action" label="30106" help="30107">
+					<level>0</level>
+					<data>RunPlugin(plugin://plugin.video.youtubetv/?action=login)</data>
+					<control type="button" format="action">
+						<close>true</close>
+					</control>
+				</setting>
+				<setting id="signout" type="action" label="30108" help="30112">
+					<level>0</level>
+					<data>RunPlugin(plugin://plugin.video.youtubetv/?action=signout)</data>
+					<control type="button" format="action">
+						<close>true</close>
+					</control>
+				</setting>
+				<!-- Only for Login, and only if nothing else has one. Your own Google API
 				     project, the same pair plugin.video.youtube asks for; the
 				     add-on ships none. -->
 				<setting id="oauth_client_id" type="string" label="30053" help="30054">

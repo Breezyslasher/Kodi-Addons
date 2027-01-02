@@ -178,11 +178,15 @@ suspended, sign-in breaks for everyone simultaneously and there is nothing the
 installed addon can do. Personal builds are a different matter -- bake it and
 hand out the zip.
 
-**Then, in Kodi:** open the addon and choose **Sign in**. It shows a short code
-and a URL; open that on any device signed in to the account with the YouTube TV
-subscription and enter the code. The addon immediately asks YouTube TV for the
+**Then, in Kodi:** open the addon and choose **Login** (it is in the settings
+too, under **Account**, with **Logout**). It shows a short code and how long it
+lasts: open `google.com/device` on any device signed in to the account with the
+YouTube TV subscription and type it in.
+
+There is no email and password option: Google does not let an addon sign in with
+one. Once the code is approved the addon immediately asks YouTube TV for the
 lineup with the new token and tells you how many channels it sees, so a token
-the service will not accept fails at the dialog rather than at the first play.
+the service will not accept fails there and then rather than at the first play.
 
 The token is stored in the addon's profile directory rather than in
 `settings.xml`, which ends up in backups and bug reports.
@@ -192,7 +196,7 @@ The token is stored in the addon's profile directory rather than in
 The token refreshes itself, so the usual causes are outside the addon:
 revoking the addon's access in your Google account, deleting the API project,
 or the subscription lapsing. The symptom is HTTP 401/403 and a message saying
-the stored sign-in was refused. Choose **Sign in again**; nothing else needs
+the stored sign-in was refused. Choose **Login** again; nothing else needs
 redoing.
 
 ## Settings

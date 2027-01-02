@@ -49,6 +49,14 @@ TOKEN_URL = "https://www.googleapis.com/oauth2/v4/token"
 SCOPE = "https://www.googleapis.com/auth/youtube"
 GRANT_TYPE = "http://oauth.net/grant_type/device/1.0"
 
+# Where the code is typed, should Google's answer not say.
+DEVICE_PAGE = "https://www.google.com/device"
+
+# What one ask about a code can say, besides the token itself.
+PENDING = "pending"
+SLOW_DOWN = "slow_down"
+EXPIRED = "expired"
+
 TOKEN_FILE = "oauth.json"
 TIMEOUT = 20
 
@@ -200,46 +208,47 @@ def request_code(client_id):
     return data
 
 
-def poll_for_token(client_id, secret, device_code, interval, deadline,
-                   cancelled=lambda: False):
-    """Wait for the account to authorise this device.
+def poll_token(client_id, secret, device_code):
+    """Ask once whether the code has been authorised.
 
-    ``authorization_pending`` is the normal answer until someone types the
-    code; ``slow_down`` means back off. Anything else is a real refusal and
-    is raised rather than retried forever.
+    The token, or PENDING, SLOW_DOWN (ask less often) or EXPIRED. A dropped
+    connection is PENDING too: the code is still good, and whoever is signing
+    in may be halfway through on their phone. Anything else is a real refusal
+    and is raised rather than asked again.
     """
-    wait = max(float(interval or 5), 1.0)
-    while time.time() < deadline:
-        if cancelled():
-            return None
-        time.sleep(wait)
-        try:
-            response = requests.post(
-                TOKEN_URL,
-                data={"client_id": client_id, "client_secret": secret,
-                      "code": device_code, "grant_type": GRANT_TYPE},
-                headers={"User-Agent": UA},
-                timeout=TIMEOUT)
-        except requests.RequestException as exc:
-            raise OAuthError("could not reach Google: %s" % exc)
-        try:
-            data = response.json()
-        except ValueError:
-            raise OAuthError("Google answered HTTP %d with no JSON"
-                             % response.status_code)
-        error = data.get("error")
-        if not error:
-            if not data.get("access_token"):
-                raise OAuthError("no access token in Google's answer")
-            return data
-        if error == "authorization_pending":
-            continue
-        if error == "slow_down":
-            wait += 2
-            continue
-        raise OAuthError("Google refused: %s (%s)"
-                         % (error, data.get("error_description") or ""))
-    raise OAuthError("the code expired before it was entered")
+    try:
+        response = requests.post(
+            TOKEN_URL,
+            data={"client_id": client_id, "client_secret": secret,
+                  "code": device_code, "grant_type": GRANT_TYPE},
+            headers={"User-Agent": UA},
+            timeout=TIMEOUT)
+    except requests.RequestException as exc:
+        kodiutils.log("oauth: asking again, Google was not reached (%s)"
+                      % type(exc).__name__)
+        return PENDING
+    try:
+        data = response.json()
+    except ValueError:
+        if response.status_code >= 500:
+            return PENDING
+        raise OAuthError("Google answered HTTP %d with no JSON"
+                         % response.status_code)
+    error = data.get("error")
+    if not error:
+        if not data.get("access_token"):
+            raise OAuthError("no access token in Google's answer")
+        return data
+    if error == "authorization_pending":
+        return PENDING
+    if error == "slow_down":
+        return SLOW_DOWN
+    if error == "expired_token":
+        return EXPIRED
+    if error == "access_denied":
+        raise OAuthError("The login was declined on the other device.")
+    raise OAuthError("Google refused: %s (%s)"
+                     % (error, data.get("error_description") or ""))
 
 
 def save(token, client_name=None):
@@ -263,8 +272,13 @@ def load():
     return kodiutils.read_json(TOKEN_FILE, default={}) or {}
 
 
+def restore(stored):
+    """Put back what load() returned, as it was."""
+    kodiutils.write_json(TOKEN_FILE, stored)
+
+
 def forget():
-    kodiutils.write_json(TOKEN_FILE, {})
+    restore({})
 
 
 def refresh(client_id, secret, refresh_token):
@@ -308,7 +322,7 @@ def access_token():
         kodiutils.log_error("oauth refresh failed: %s" % exc)
         if "invalid_grant" in str(exc):
             # Revoked, or the project's grant gone: the stored token will
-            # never work again, and keeping it hid "Sign in" from the menu
+            # never work again, and keeping it hid Login from the menu
             # while every call failed after a refresh that could not succeed.
             forget()
             kodiutils.log_error("oauth: the sign-in was revoked; signed out")

@@ -169,7 +169,7 @@ def run(on_step, with_playback=False):
 
 def check_sign_in():
     if not auth.signed_in():
-        raise Problem("not signed in (choose Sign in on the add-on's menu)")
+        raise Problem("not signed in (choose Login on the add-on's menu)")
     source = oauth.credentials_source()
     return True, "signed in, Google API project from %s" % (
         source or "nowhere (the token cannot be renewed)")

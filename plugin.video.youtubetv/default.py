@@ -10,7 +10,7 @@ import xbmc
 import xbmcgui
 import xbmcplugin
 
-from lib import api, auth, epg, kodiutils, oauth, playback
+from lib import api, auth, epg, kodiutils, playback
 
 HANDLE = int(sys.argv[1]) if len(sys.argv) > 1 else -1
 BASE_URL = sys.argv[0] if sys.argv else "plugin://plugin.video.youtubetv/"
@@ -43,7 +43,7 @@ def _sort_label(label):
 
 
 def add_dir(label, art=None, plot=None, fanart=None, sort_label=None,
-            **params):
+            folder=True, **params):
     item = xbmcgui.ListItem(label=label)
     if sort_label:
         setter = getattr(item.getVideoInfoTag(), "setSortTitle", None)
@@ -61,10 +61,10 @@ def add_dir(label, art=None, plot=None, fanart=None, sort_label=None,
         item.setArt(shown)
     if plot:
         item.getVideoInfoTag().setPlot(plot)
-    xbmcplugin.addDirectoryItem(HANDLE, url(**params), item, isFolder=True)
+    xbmcplugin.addDirectoryItem(HANDLE, url(**params), item, isFolder=folder)
 
 
-def finish(content=""):
+def finish(content="", update=False):
     """End the directory, keeping the order this addon put things in.
 
     Nothing here set a sort method, which does not mean "unsorted" -- it
@@ -78,6 +78,8 @@ def finish(content=""):
     NONE is added first because the first one added is the default. LABEL
     is offered after it so alphabetical is still one press away for anyone
     who wants it.
+
+    ``update`` draws over the listing on screen instead of opening another.
     """
     if content:
         xbmcplugin.setContent(HANDLE, content)
@@ -89,137 +91,7 @@ def finish(content=""):
             xbmcplugin.addSortMethod(HANDLE, method)
         except Exception as exc:
             kodiutils.log("could not set a sort method: %s" % exc)
-    xbmcplugin.endOfDirectory(HANDLE)
-
-
-# -- sign-in ---------------------------------------------------------------
-
-def _sign_in():
-    """The device-code flow: the only way in.
-
-    Google shows a short code, the account authorises it on another device,
-    and InnerTube is called with a bearer token. This is what the regular
-    YouTube addon does, and tv.youtube.com honours it -- as
-    TVHTML5_UNPLUGGED, which _verify_bearer establishes rather than assumes.
-
-    The addon used to take a cookie jar exported from a signed-in browser
-    instead, which needed no Google API project but went stale every few
-    days. This needs a project once and then refreshes itself.
-
-    The token is put straight to work fetching the account's own lineup and
-    kept only if that works: a stored credential that silently fails is
-    worse than none.
-    """
-    client_id, secret = oauth.credentials()
-    if not client_id:
-        # Trimmed to what someone has to do, in the order they do it. The
-        # long version was four sentences of reassurance around two
-        # instructions and arrived cut off in the ok box.
-        kodiutils.ok_dialog(
-            "Signing in needs a Google API project. None was found.\n\n"
-            "Easiest: set up the YouTube add-on (plugin.video.youtube) as "
-            "its instructions describe. This add-on reuses that project "
-            "automatically -- nothing to paste, and none of its quota is "
-            "spent.\n\n"
-            "Otherwise, at console.cloud.google.com:\n"
-            "1. Enable the YouTube Data API v3.\n"
-            "2. Create an OAuth client ID, type \"TVs and Limited Input "
-            "devices\".\n"
-            "3. Paste the ID and secret into this add-on's settings, under "
-            "Account.",
-            "Nothing to sign in with")
-        return False
-
-    try:
-        started = oauth.request_code(client_id)
-    except oauth.OAuthError as exc:
-        kodiutils.ok_dialog(str(exc), "Sign-in failed")
-        return False
-
-    url = started.get("verification_url") or "https://www.google.com/device"
-    progress = xbmcgui.DialogProgress()
-    # Three lines, and all three carry something. A progress dialog shows
-    # three; this spent two of them on blank lines and a third on "On
-    # another device, open:", which pushed the code itself off the bottom
-    # -- the one thing the dialog exists to show. The scheme is dropped
-    # from the url for the same reason: it is width, not information.
-    progress.create("Sign in with a code",
-                    "On another device open [B]%s[/B]\n"
-                    "and enter this code:\n"
-                    "[B]%s[/B]"
-                    % (re.sub(r"^https?://(www\.)?", "", url),
-                       started.get("user_code")))
-    deadline = time.time() + min(int(started.get("expires_in") or 300), 900)
-    try:
-        token = oauth.poll_for_token(
-            client_id, secret, started["device_code"],
-            started.get("interval"), deadline,
-            cancelled=progress.iscanceled)
-    except oauth.OAuthError as exc:
-        progress.close()
-        kodiutils.ok_dialog(str(exc), "Sign-in failed")
-        return False
-    finally:
-        progress.close()
-
-    if not token:
-        return False
-
-    oauth.save(token)
-    ok, message, client_name = _verify_bearer()
-    if ok:
-        # Remember which identity answered, so every later call makes the
-        # request that works rather than the one that does not.
-        oauth.save(token, client_name=client_name)
-    if not ok:
-        oauth.forget()
-        kodiutils.ok_dialog(
-            "Google signed us in, but no client identity got a lineup from "
-            "that token:\n\n%s\n\nThe token has been discarded. Check the "
-            "account authorised is the one with the YouTube TV "
-            "subscription." % message,
-            "YouTube TV does not accept this")
-        return False
-    kodiutils.ok_dialog(message, "Signed in")
-    return True
-
-
-def _verify_bearer():
-    """Ask YouTube TV for the lineup with the bearer token, as each client.
-
-    One refusal is not an answer. A device-code token is minted for a
-    limited-input client, so being turned away while claiming to be the *web*
-    player says only that -- and the first run of this came back
-    "INVALID_ARGUMENT: Request contains an invalid argument", which is what a
-    malformed request looks like rather than what a rejected credential looks
-    like. So every identity the addon knows is tried and the outcomes are
-    reported together; the TV ones are the ones OAuth would plausibly suit.
-    """
-    try:
-        client = api.Api()
-    except auth.AuthError as exc:
-        return False, str(exc), ""
-
-    order = ["TVHTML5_UNPLUGGED", "TV_UNPLUGGED_ANDROID", "TV_UNPLUGGED_CAST",
-             "ANDROID_UNPLUGGED", "IOS_UNPLUGGED", "WEB_UNPLUGGED"]
-    tried = []
-    for name in order:
-        if name not in api.UNPLUGGED_CLIENTS:
-            continue
-        try:
-            stations = epg.parse_epg(client.epg(hours=2, client_name=name))
-        except Exception as exc:
-            tried.append("%s: %s" % (name, str(exc)[:160]))
-            kodiutils.log("oauth probe: %s refused -- %s" % (name, exc))
-            continue
-        if stations:
-            kodiutils.log("oauth probe: %s answered with %d station(s)"
-                          % (name, len(stations)))
-            return True, ("Signed in as %s. %d channels in your lineup."
-                          % (name, len(stations))), name
-        tried.append("%s: answered, but with an empty lineup" % name)
-        kodiutils.log("oauth probe: %s answered with an empty lineup" % name)
-    return False, "\n".join(tried), ""
+    xbmcplugin.endOfDirectory(HANDLE, updateListing=update)
 
 
 def _client(quiet=False):
@@ -235,21 +107,56 @@ def _client(quiet=False):
     except auth.AuthError:
         if not quiet:
             kodiutils.ok_dialog(
-                "Sign in first: choose Sign in, and authorise the code on your "
-                "phone or laptop.", "Not signed in")
+                "Choose %s on the add-on's menu first."
+                % kodiutils.localize(30106), "Not signed in")
         return None
 
 
 # -- routes ----------------------------------------------------------------
 
-def route_root():
+def _account_entry(label, plot, action):
+    # Not a folder: opening one puts Kodi's busy dialog over the code, and
+    # leaves the menu at an address that would log out again on a refresh.
+    add_dir(label, art="DefaultUser.png", plot=plot, folder=False,
+            action=action)
+
+
+def _redraw_root():
+    """Show the menu as it now is, logged in or out.
+
+    Chosen in the menu or the settings there is no listing to answer, so
+    whatever is on screen is asked to reload. Only an old favourite still
+    opens one of these as a folder, and that is owed a listing.
+    """
+    if HANDLE >= 0:
+        route_root(update=True)
+    else:
+        xbmc.executebuiltin("Container.Refresh")
+
+
+def route_login():
+    from lib import login
+    login.run()
+    _redraw_root()
+
+
+def route_signout():
+    if not auth.signed_in():
+        kodiutils.notify("Not signed in")
+    elif xbmcgui.Dialog().yesno("YouTube TV", "Forget the stored session?"):
+        auth.sign_out()
+        kodiutils.notify("Signed out")
+    _redraw_root()
+
+
+def route_root(update=False):
     # Read from the stored file rather than through oauth.access_token(),
     # which may go to Google to refresh -- not something to do while drawing
     # a menu.
     if not auth.signed_in():
-        add_dir("Sign in", plot="Authorise a code on your phone or laptop.",
-                action="signin")
-        finish()
+        _account_entry(kodiutils.localize(30106), kodiutils.localize(30107),
+                       "login")
+        finish(update=update)
         return
 
     add_dir("Home", plot="What YouTube TV puts on its own front page: "
@@ -275,8 +182,8 @@ def route_root():
                 action="browse", browse_id=category["browse_id"],
                 name=category["title"], params=category["params"])
     add_dir("Search", action="search")
-    add_dir("Sign out", action="signout")
-    finish()
+    _account_entry(kodiutils.localize(30108), "", "signout")
+    finish(update=update)
 
 
 def _fetch_stations(client, hours=3, pages=1):
@@ -2579,7 +2486,7 @@ def route_export_oauth():
         ("no Google API project is set up", client_id and secret),
         ("this add-on is not signed in", refresh_token)) if not value]
     if missing:
-        kodiutils.ok_dialog("Nothing to export yet: %s. Sign in first, then "
+        kodiutils.ok_dialog("Nothing to export yet: %s. Log in first, then "
                             "try again." % " and ".join(missing),
                             "Export sign-in")
         return
@@ -2641,8 +2548,10 @@ def main():
     if action == "test_connection":
         # A settings action: no directory to end.
         test_connection()
-    elif action == "signin":
-        _sign_in()
+    elif action in ("login", "signin"):
+        # "signin" is what it was called until 2027.1.2.
+        route_login()
+        return
     elif action == "export_oauth":
         route_export_oauth()
     elif action == "in_library":
@@ -2657,9 +2566,8 @@ def main():
     elif action == "clear_history":
         route_clear_history(params.get("what", ""))
     elif action == "signout":
-        if xbmcgui.Dialog().yesno("YouTube TV", "Forget the stored session?"):
-            auth.sign_out()
-            kodiutils.notify("Signed out")
+        route_signout()
+        return
     elif action == "channels":
         route_channels()
         return

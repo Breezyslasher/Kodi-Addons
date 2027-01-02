@@ -1028,7 +1028,7 @@ class Api(object):
             # refused here at the same time, which a bearer cannot be.
             raise auth.AuthError(
                 "YouTube TV refused the stored sign-in (%s returned HTTP %d). "
-                "Sign in again.%s"
+                "Log in again.%s"
                 % (endpoint, response.status_code,
                    " (%s)" % detail if detail else ""))
         if response.status_code != 200:
