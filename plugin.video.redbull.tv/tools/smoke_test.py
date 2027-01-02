@@ -499,6 +499,24 @@ for what, card, want in (
     report((want in li.label if want else li.label == "T") and plays == (what not in ("upcoming", "upcoming video", "never dated")),
            "card: " + what, "%r plays: %s" % (li.label, plays))
 
+# Each current address by itself: above, the fallback would hide one that stopped.
+def address(name, look):
+    try:
+        found = look()
+        report(bool(found), "address: " + name, "%d" % len(found))
+    except Exception as exc:  # noqa: BLE001
+        report(False, "address: " + name, "%s %s" % (type(exc).__name__, str(exc)[:80]))
+
+
+event = (replay or "").split("/page/")[-1]
+for page_id in ("PN-discover", "shows", "films", "calendar", "events"):
+    address("page " + page_id, lambda: addon.redbull.catalogue("products", page_id).get("collections"))
+address("a list", lambda: addon.redbull.catalogue("collections", "playlists::eb41f1f6-b718-41f2-b8dc-b449a9fb99c6", "?limit=20&offset=20").get("cards"))
+address("the 24/7 channels", addon.redbull._catalogue_channels)
+address("an event's buttons", lambda: addon.redbull.get_json(addon.redbull.REDBULL_DYNAMIC.format(country=addon.redbull.country, uid=event)).get("links"))
+for kind in addon.redbull.SEARCH_KINDS:
+    address("search " + kind, lambda: addon.redbull._search_page("snowboard", kind)["items"])
+
 # Each part on its old address, when the catalogue and its search are down.
 real_json, hits = addon.redbull.get_json, []
 
