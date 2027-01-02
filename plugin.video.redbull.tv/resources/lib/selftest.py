@@ -22,7 +22,6 @@ import xbmcaddon
 import xbmcgui
 
 ADDON_ID = 'plugin.video.redbull.tv'
-MAIN_LIST = 'discover'
 LIVE = 'linear-borb'                     # World of Red Bull, the main 24/7 channel
 # selftest=1 gives the test play an address of its own: Kodi keeps resume points
 # per address, and this short play must not clear the one of the title itself.
@@ -150,7 +149,7 @@ def check_login(profile):
         account.my_list_ids()
     except SignInError:
         if not account.signed_in():          # Red Bull refused the refresh token: the add-on signed out
-            raise Problem('Red Bull refuses the saved sign-in, sign in again')
+            raise Problem('Red Bull refuses the saved login, log in again')
         raise Problem('My List does not answer with the saved sign-in')
     return True, 'signed in, My List answers'
 
@@ -162,8 +161,7 @@ def check_session(redbull):
 
 
 def check_main_list(redbull):
-    content = redbull.get_content(redbull.get_product_url(MAIN_LIST))
-    rows = [c for c in content.get('collections') or [] if c.get('id')]
+    rows = [row for row in redbull.get_page(redbull.HOME) if not row['account']]
     if not rows:
         raise Problem('Discover has no rows')
     return rows, '{n} rows in Discover'.format(n=len(rows))
@@ -183,7 +181,7 @@ def play_uid(item):
 def check_row(redbull, rows):
     """The first of the first rows that has something to play."""
     for row in rows[:5]:
-        items = redbull.get_content(redbull.get_collection_url(row['id'])).get('items') or []
+        items = redbull.get_row(row['id'])['items']
         playable = [i for i in items if play_uid(i)]
         if playable:
             return playable[0], '{n} titles, {p} to play'.format(n=len(items), p=len(playable))

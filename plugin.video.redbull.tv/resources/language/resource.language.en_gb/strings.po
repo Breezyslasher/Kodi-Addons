@@ -141,27 +141,15 @@ msgid "{channel}: Red Bull TV's 24/7 channel."
 msgstr ""
 
 msgctxt "#30030"
-msgid "Sign in to Red Bull"
+msgid "Login"
 msgstr ""
 
 msgctxt "#30031"
-msgid "Signed in to Red Bull (select to sign out)"
+msgid "Logout"
 msgstr ""
 
 msgctxt "#30032"
-msgid "Sign in with your Red Bull account, by email code or with your phone. For My List and Continue watching. No password needed."
-msgstr ""
-
-msgctxt "#30033"
-msgid "Scan with your phone, or go to the address below and enter the code"
-msgstr ""
-
-msgctxt "#30034"
-msgid "{url}"
-msgstr ""
-
-msgctxt "#30035"
-msgid "Waiting for you to sign in... {minutes}:{seconds} left (Back to cancel)"
+msgid "Log in with your Red Bull account: a code by email, a code to enter on your phone or computer, or a QR code. For My List and Continue watching. No password needed."
 msgstr ""
 
 msgctxt "#30036"
@@ -169,7 +157,7 @@ msgid "Signed in to Red Bull"
 msgstr ""
 
 msgctxt "#30037"
-msgid "Sign out of your Red Bull account?"
+msgid "Log out of your Red Bull account?"
 msgstr ""
 
 msgctxt "#30038"
@@ -185,15 +173,15 @@ msgid "That code was not accepted. Check the email and try again."
 msgstr ""
 
 msgctxt "#30041"
-msgid "Red Bull wants a captcha, which Kodi cannot show. Sign in with a code on your phone instead?"
+msgid "Red Bull wants a captcha, which Kodi cannot show. Log in with a device code instead?"
 msgstr ""
 
 msgctxt "#30042"
-msgid "With my email (Red Bull emails a code to type in)"
+msgid "Email Code"
 msgstr ""
 
 msgctxt "#30043"
-msgid "With my phone (scan a QR code or enter a code)"
+msgid "Device Code"
 msgstr ""
 
 msgctxt "#30044"
@@ -246,4 +234,28 @@ msgstr ""
 
 msgctxt "#30059"
 msgid "Red Bull confirmed the code but did not hand Kodi a sign-in it can use. Try signing in with your email instead."
+msgstr ""
+
+msgctxt "#30056"
+msgid "QR Code"
+msgstr ""
+
+msgctxt "#30057"
+msgid "Red Bull login"
+msgstr ""
+
+msgctxt "#30058"
+msgid "{time} left. Press Back to cancel."
+msgstr ""
+
+msgctxt "#30060"
+msgid "On a phone or computer, go to [B]{page}[/B][CR]and enter the code  [B]{code}[/B]"
+msgstr ""
+
+msgctxt "#30061"
+msgid "That code has run out. Get a new one?"
+msgstr ""
+
+msgctxt "#30062"
+msgid "Athletes"
 msgstr ""

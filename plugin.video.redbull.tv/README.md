@@ -27,8 +27,9 @@ content available on [Red Bull TV](https://www.redbull.com/discover).
 ## Features
 
 * Live Red Bull TV: all nine 24/7 channels
-* Search (videos, films, shows, events)
-* Red Bull account: My List, Continue watching, resume and progress sync
+* Search (videos, films, shows, events, athletes)
+* Discover as Red Bull's own apps lay it out, and the pages of events and athletes
+* Red Bull account: My List, Continue watching, resume and progress sync. **Login** asks which way: Email Code, Device Code or QR Code
 * Watch events live & on-demand
 * Browse recommended and featured videos
 * Integration with Red Bull YouTube channel

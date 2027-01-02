@@ -33,7 +33,7 @@ class TitleItem:
 
     def __init__(self, title, path=None, art_dict=None, info_dict=None, prop_dict=None, stream_dict=None,
                  context_menu=None, subtitles_path=None,
-                 is_playable=False):
+                 is_playable=False, is_action=False):
         """ The constructor for the TitleItem class.
 
         :param str title:
@@ -45,6 +45,7 @@ class TitleItem:
         :param list[tuple[str, str]] context_menu:
         :param list[str] subtitles_path:
         :param bool is_playable:
+        :param bool is_action: path does something (a dialog), it lists nothing
         """
         self.title = title
         self.path = path
@@ -55,6 +56,7 @@ class TitleItem:
         self.context_menu = context_menu
         self.subtitles_path = subtitles_path
         self.is_playable = is_playable
+        self.is_action = is_action
 
     def __repr__(self):
         return "%r" % self.__dict__
@@ -158,7 +160,7 @@ def show_listing(title_items, category=None, sort=None, content=None, cache=True
         #  - item is a virtual directory/folder (not playable, path)
         #  - item is a playable file (playable, path)
         #  - item is non-actionable item (not playable, no path)
-        is_folder = bool(not title_item.is_playable and title_item.path)
+        is_folder = bool(not title_item.is_playable and not title_item.is_action and title_item.path)
         is_playable = bool(title_item.is_playable and title_item.path)
         list_item = xbmcgui.ListItem(label=title_item.title, path=title_item.path, offscreen=True)
 

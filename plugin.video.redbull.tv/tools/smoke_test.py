@@ -189,7 +189,51 @@ class Dialog(object):
         LOG.append("NOTIFY %r" % (a,))
 
     def input(self, *a, **k):
-        return "snowboard"
+        return self.inputs.pop(0) if self.inputs else "snowboard"
+
+    inputs, way, answer = [], -1, False
+
+    def contextmenu(self, items):
+        RESULT["ways"] = items
+        return Dialog.way
+
+    def yesno(self, *a, **k):
+        RESULT["asked"] = RESULT.get("asked", 0) + 1
+        return Dialog.answer
+
+
+class DialogProgress(object):
+    def create(self, heading, message=""):
+        RESULT["code box"] = (heading, message)
+
+    def update(self, percent, message=""):
+        RESULT["percent"] = percent
+
+    def iscanceled(self):
+        return False
+
+    def close(self):
+        RESULT["closed"] = True
+
+
+class WindowDialog(object):
+    def addControls(self, controls):
+        RESULT["controls"] = controls
+        RESULT["picture there"] = any(str(c).endswith(".png") and "login-" in str(c) and os.path.exists(c) for c in controls)
+
+    def show(self):
+        pass
+
+    def close(self):
+        RESULT["closed"] = True
+
+
+class Label(object):
+    def __init__(self, *a, **k):
+        self.text = a[4]
+
+    def setLabel(self, text):
+        RESULT["clock"] = text
 
 
 class Window(object):
@@ -211,6 +255,8 @@ class Window(object):
 
 g = _mod("xbmcgui")
 g.ListItem, g.Dialog, g.Window = ListItem, Dialog, Window
+g.DialogProgress, g.WindowDialog, g.ControlLabel = DialogProgress, WindowDialog, Label
+g.ControlImage = lambda left, top, width, height, name, **k: name
 g.NOTIFICATION_INFO, g.NOTIFICATION_ERROR, g.INPUT_ALPHANUM, g.INPUT_NUMERIC = "info", "error", 0, 1
 
 
@@ -248,11 +294,11 @@ sys.argv = ["plugin://plugin.video.redbull.tv/", "1", ""]
 import addon  # noqa: E402
 
 
-def run(path):
+def run(path, handle="1"):
     RESULT.clear()
     url = path if path.startswith("plugin://") else "plugin://plugin.video.redbull.tv" + path
     parts = urllib.parse.urlsplit(url)
-    argv = ["plugin://%s%s" % (parts.netloc, parts.path), "1", ("?" + parts.query) if parts.query else ""]
+    argv = ["plugin://%s%s" % (parts.netloc, parts.path), handle, ("?" + parts.query) if parts.query else ""]
     try:
         addon.run(argv)
     except Exception:  # noqa: BLE001
@@ -338,7 +384,8 @@ if len(chans) < 9:
     report(False, "24/7 channels listed", "%d, expected 9" % len(chans))
 for u, li, f in chans[1:3]:
     check_play("  24/7: " + li.label, u)
-disc = step("Discover", "/product/discover")
+disc = step("Discover", "/page/PN-discover")
+report(len(disc) >= 12, "Discover has the home page's rows", ", ".join(li.label for _, li, _ in disc))
 clip = episode = film = show = paged = None
 for u, li, f in disc[:10]:
     items = step("  " + li.label, u)
@@ -402,13 +449,218 @@ if paged:
 else:
     report(False, "next page", "no Discover list offered a second page")
 for u, li, f in root:
-    if "/collection/" in u or "/product/" in u and "discover" not in u:
+    if "/collection/" in u or "/page/" in u and "PN-discover" not in u:
         step("menu: " + li.label, u)
 found = step("search 'snowboard'", "/search")
 groups = [(u, li) for u, li, f in found if f and "/search/" in u]
 report(len(groups) >= 3, "  search groups", ", ".join(li.label for u, li in groups))
 for u, li in groups[:2]:
     step("    " + li.label, u)
+
+# Pages the v3 API no longer has: an athlete, a partner channel; an event has
+# its seasons here and its buttons there.
+athlete = [u for u, li, f in step("search: Athletes", [u for u, li in groups if "Athletes" in li.label][0]
+                                  if any("Athletes" in li.label for _, li in groups) else "/search/verstappen")
+           if "person-profiles" in u]
+if athlete:
+    step("  an athlete's videos", athlete[0])
+else:
+    report(False, "athletes in search", "none found")
+for what, uid in (("Premier Padel", "rrn:content:tv-partner-channels:7bbfd0ef-86fd-40fd-be46-f245c351b77a"),
+                  ("an event series", "rrn:content:event-series:ec7ccd54-b3be-522b-853d-429b926ae3ca")):
+    report(len(step("page: " + what, "/page/" + uid)) >= 2, "  " + what + " has its rows", "")
+# An event's buttons, from either address.
+past = [u for u, li, f in step("past events", "/collection/rrn:content:collections:70163e33-da10-4b87-9ad5-d8ac88c708f1") if "event-profiles" in u]
+replay = next((u for u in past[:6] if any("/play/" in iu for iu, ili, iff in step("  an event", u, want_items=False))), None)
+report(bool(replay), "an event has its replay button", "")
+real_address = addon.redbull.REDBULL_DYNAMIC
+for what, address in (("new", real_address), ("old", real_address.replace("dynamic", "nothing"))):
+    addon.redbull.REDBULL_DYNAMIC = address
+    links = addon.redbull.get_links((replay or "").split("/page/")[-1])
+    report(any(link.get("action") == "play" for link in links), "  buttons, %s address" % what, ", ".join(link.get("label") for link in links))
+addon.redbull.REDBULL_DYNAMIC = real_address
+real = addon.redbull.catalogue
+addon.redbull.catalogue = lambda *a, **k: {}
+step("Discover without the catalogue", "/page/PN-discover")
+addon.redbull.catalogue = real
+
+# A card's badge becomes the v3 status the labels are made from.
+for what, card, want in (
+        ("upcoming", {"id": "rrn:content:event-profiles:x", "badges": [{"type": "upcoming"}], "start_time": "2027-01-23T13:00:00.000Z"}, "UPCOMING Sat 23 Jan"),
+        ("upcoming video", {"id": "rrn:content:live-videos:x", "type": "video", "playable": False, "badges": [{"type": "upcoming"}],
+                            "start_time": "2027-01-23T13:00:00.000Z"}, "UPCOMING Sat 23 Jan"),
+        ("never dated", {"id": "rrn:content:live-videos:x", "type": "video", "playable": False, "badges": [{"type": "time_tba"}],
+                         "start_time": "2022-11-15T00:00:00.000Z"}, None),
+        ("live", {"id": "rrn:content:live-videos:x", "type": "video", "playable": True, "badges": [{"type": "on_now"}]}, "LIVE"),
+        ("replay", {"id": "rrn:content:live-videos:x", "type": "video", "playable": True, "badges": [{"type": "replay_available"}]}, None),
+        ("24/7 channel", {"id": "rrn:content:video-channels:x", "playable": True, "badges": [{"type": "on_now"}]}, None)):
+    li = addon.generate_list_item(addon.redbull.card_item(dict(card, title="T")), addon.PRODUCT)
+    plays = "/play/" in li.getPath()
+    report((want in li.label if want else li.label == "T") and plays == (what not in ("upcoming", "upcoming video", "never dated")),
+           "card: " + what, "%r plays: %s" % (li.label, plays))
+
+# Each part on its old address, when the catalogue and its search are down.
+real_json, hits = addon.redbull.get_json, []
+
+
+def no_catalogue(url, *args, **kwargs):
+    if "tv-api.redbull.com" in url:
+        hits.append(url)
+        raise IOError("down")
+    return real_json(url, *args, **kwargs)
+
+
+addon.redbull.get_json = no_catalogue
+for what, path in (("Shows", "/page/shows"), ("Calendar", "/page/calendar"), ("Channels", "/collection/playlists::d554f1ca-5a8a-4d5c-a562-419185d57979"),
+                   ("a list, page 2", "/collection/playlists::eb41f1f6-b718-41f2-b8dc-b449a9fb99c6?page=2"),
+                   ("search", "/search/snowboard"), ("a search group", "/search/snowboard/0"), ("Live TV", "/live")):
+    del hits[:]
+    got = step("old address: " + what, path)
+    report(len(got) >= 3 and hits, "  tried the new one first", "%d entries" % len(got))
+addon.redbull.get_json = real_json
+# And without the old API's session, browsing goes on.
+del hits[:]
+
+
+def no_v3(url, *args, **kwargs):
+    if "api.redbull.tv" in url:
+        hits.append(url)
+        raise IOError("down")
+    return real_json(url, *args, **kwargs)
+
+
+kept = addon.redbull._token
+addon.redbull._token, addon.redbull.get_json = None, no_v3
+for what, path in (("Shows", "/page/shows"), ("search", "/search/snowboard")):
+    report(len(step("no session: " + what, path)) >= 3, "  still opens", "session asked %d times" % len(hits))
+addon.redbull._token, addon.redbull.get_json, addon.redbull._no_session_at = kept, real_json, 0
+
+# Login, each way, up to where a person comes in; Red Bull's answers are made up.
+import account as _account  # noqa: E402
+asked, polls = [], []
+PNG = "data:image/png;base64,iVBORw0KGgo="
+
+
+def new_code():
+    asked.append(1)
+    return {"token": "ABC123", "uuid": "u", "qrcode": PNG, "interval": 0, "expires": addon.time.time() + 900,
+            "url": "https://account.redbull.com/activate?activationCode=ABC123"}
+
+
+real_account = (_account.Account.new_code, _account.Account.poll, addon.CODE_EVERY)
+_account.Account.new_code = staticmethod(new_code)
+_account.Account.poll = staticmethod(lambda uuid: polls.append(uuid) or ({"id_token": "made.up.token"} if len(polls) > 1 else None))
+addon.CODE_EVERY = 0
+for way, name in ((1, "Device Code"), (2, "QR Code")):
+    del polls[:]
+    Dialog.way = way
+    res = dict(run("/account/sign-in", "-1"))
+    stored = _account.Account(PROFILE).signed_in()
+    left = [f for f in os.listdir(PROFILE) if f.startswith("login-")]
+    shown = res.get("code box") if way == 1 else (res.get("clock"), res.get("picture there"))
+    report(stored and res.get("closed") and not left and "ok" not in res and "error" not in res
+           and ("ABC123" in str(shown) and "activate[" in str(shown) if way == 1 else res.get("picture there") and res.get("clock")),
+           "login: " + name, "%s %s; stored: %s" % (res.get("ways"), shown, stored))
+    _account.Account(PROFILE).sign_out()
+Dialog.way, Dialog.answer = -1, False
+res = run("/account/sign-in", "-1")
+report("error" not in res and not _account.Account(PROFILE).signed_in(), "login: given up", "nothing stored")
+# A code that runs out: a new one is offered.
+poll, mono, clock = _account.Account.poll, addon.time.monotonic, [0]
+_account.Account.poll = staticmethod(lambda uuid: None)
+addon.time.monotonic = lambda: clock.__setitem__(0, clock[0] + 400) or clock[0]
+Dialog.way = 1
+res = dict(run("/account/sign-in", "-1"))
+addon.time.monotonic = mono
+report(res.get("asked") == 1 and res.get("closed") and "error" not in res, "login: code ran out", "asked for a new one")
+_account.Account.new_code, _account.Account.poll = staticmethod(real_account[0]), staticmethod(real_account[1])
+addon.CODE_EVERY = real_account[2]
+# The new way (login.redbull.com's device codes), with made-up answers as in
+# RFC 8628: waiting, asked too often, then entered; and turned down.
+real_open, real_token = _account.build_opener, _account.token_request
+says = []
+
+
+class Opener(object):
+    def open(self, request, timeout=0):
+        import io
+        says.append(request.full_url)
+        return io.BytesIO(b'{"device_code": "D", "user_code": "WXYZ-1234", "verification_uri": "https://login.redbull.com/activate",'
+                          b'"verification_uri_complete": "https://login.redbull.com/activate?user_code=WXYZ-1234", "expires_in": 900, "interval": 5}')
+
+
+def token_says(replies):
+    def ask(data, timeout=25):
+        reply = replies.pop(0)
+        if isinstance(reply, str):
+            raise _account.SignInError('token: 403 {"error":"%s"}' % reply)
+        return reply
+    return ask
+
+
+_account.build_opener = lambda *a: Opener()
+import qr as _qr  # noqa: E402
+drawn, real_png = [], _qr.png
+_qr.png = lambda text, path, **k: drawn.append(text) or real_png(text, path, **k)
+real_max, mono, clock = addon.CODE_EVERY, addon.time.monotonic, [0]
+addon.time.monotonic = lambda: clock.__setitem__(0, clock[0] + 3) or clock[0]
+_account.Account.new_code, _account.Account.poll = real_account[0], staticmethod(real_account[1])
+for way, name in ((1, "Device Code"), (2, "QR Code")):
+    _account.token_request = token_says(["authorization_pending", "slow_down", {"id_token": "made.up.token", "access_token": "a", "refresh_token": "r"}])
+    Dialog.way = way
+    res = dict(run("/account/sign-in", "-1"))
+    shown = str(res.get("code box") if way == 1 else drawn)
+    report(_account.Account(PROFILE).signed_in() and "error" not in res and "ok" not in res and "WXYZ-1234" in shown, "login, new way: " + name, shown[:110])
+    _account.Account(PROFILE).sign_out()
+_account.token_request = token_says(["access_denied"])
+Dialog.way, Dialog.answer = 2, False
+res = dict(run("/account/sign-in", "-1"))
+report(res.get("asked") == 1 and "error" not in res and not _account.Account(PROFILE).signed_in(), "login, new way: turned down", "offers a new code")
+addon.time.monotonic, _qr.png = mono, real_png
+# A login is renewed with the client it was made with, an older one with the website's.
+import base64 as _b64  # noqa: E402
+asked_with = []
+_account.token_request = lambda data, timeout=25: asked_with.append(data["client_id"]) or dict(access_token="a")
+for payload in ({"aud": _account.DEVICE_CLIENT_ID}, {"aud": [_account.CLIENT_ID]}, {}):
+    acc = _account.Account(PROFILE)
+    acc.state = dict(refresh_token="r", id_token="x.%s.y" % _b64.urlsafe_b64encode(_json.dumps(payload).encode()).decode().rstrip("="))
+    acc._renew()
+    acc.sign_out()
+report(asked_with == [_account.DEVICE_CLIENT_ID, _account.CLIENT_ID, _account.CLIENT_ID], "login: renewed with its own client", "")
+_account.build_opener, _account.token_request = real_open, real_token
+# What counts as entered: the tokens, whatever the 'claimed' field says.
+real_http = _account._http_json
+got = []
+for reply in ({"uuid": "u", "claimed": ""}, {"uuid": "u", "access_token": "a", "id_token": "i", "refresh_token": "r"}):
+    _account._http_json = lambda url, timeout=20, reply=reply: reply
+    got.append(bool(_account.Account.poll({"uuid": "u"})))
+_account._http_json = real_http
+report(got == [False, True], "login: code entered", "waiting, then tokens: %s" % got)
+# The email way: a wrong code is asked again; a captcha offers the device code.
+tries = []
+
+
+class Flow(object):
+    def start(self, email):
+        if email == "cap@example.com":
+            raise _account.SignInError("captcha")
+
+    def finish(self, code):
+        tries.append(code)
+        if code != "222222":
+            raise _account.SignInError("the code was not accepted")
+        return {"id_token": "made.up.token"}
+
+
+real_flow, _account.EmailSignIn = _account.EmailSignIn, Flow
+Dialog.way, Dialog.inputs = 0, ["me@example.com", "111111", "222222"]
+res = dict(run("/account/sign-in", "-1"))
+report(tries == ["111111", "222222"] and _account.Account(PROFILE).signed_in() and "error" not in res, "login: Email Code", "second code taken")
+_account.Account(PROFILE).sign_out()
+Dialog.inputs = ["cap@example.com"]
+res = dict(run("/account/sign-in", "-1"))
+report(res.get("asked") == 1 and "error" not in res, "login: captcha", "device code offered")
+_account.EmailSignIn, Dialog.way, Dialog.inputs = real_flow, -1, []
 
 # Items the API sends now and then: a live event, an upcoming one (this
 # used to crash the listing), an episode with season/episode numbers.
@@ -439,9 +691,16 @@ try:
     from account import Account
     acc = Account(PROFILE)
     code = acc.new_code()
-    waiting = acc.poll(code["uuid"]) is None
-    ok = bool(code.get("token")) and "activationCode=" in code.get("url", "") and code.get("qrcode", "").startswith("data:image/png") and waiting
-    report(ok, "Red Bull sign-in (up to the person)", "code issued, QR code, link to account.redbull.com/activate, poll says not yet: %s" % waiting)
+    waiting = acc.poll(code) is None
+    new = bool(code.get("device_code"))      # not the older way, whose page loops
+    # Not with requests: its log would show the address, which holds the code
+    opens = new and "/device/confirmation" in _account.EmailSignIn()._open(code["link"])[1]
+    report(bool(new and code.get("token") and waiting and opens), "Red Bull sign-in (up to the person)",
+           "code issued by %s, its page opens: %s, poll says not yet: %s" % ("login.redbull.com" if new else "the older way", opens, waiting))
+    _account.Account._device_code, kept_way = staticmethod(lambda: (_ for _ in ()).throw(_account.SignInError("refused"))), _account.Account._device_code
+    old = acc.new_code()
+    _account.Account._device_code = staticmethod(kept_way)
+    report(old.get("qrcode", "").startswith("data:image/png") and acc.poll(old) is None, "  the older way is still there", "")
 except Exception as exc:  # noqa: BLE001
     report(False, "Red Bull sign-in (up to the person)", "%r" % exc)
 # The email sign-in's first step: the login page opens with an email
@@ -480,7 +739,7 @@ try:
     epg = addon.redbull.get_iptv_epg()
     n = sum(len(v) for v in epg.values())
     report(len(chans) >= 9 and all(epg.get(c["id"]) for c in chans), "IPTV channels and guide",
-           "%d channels, %d programmes (Red Bull publishes no schedule since 2026-12: one block each)" % (len(chans), n))
+           "%d channels, %d programmes (World of Red Bull: %d; a channel without a schedule gets one block)" % (len(chans), n, len(epg.get("redbulltv") or [])))
 except Exception as exc:  # noqa: BLE001
     report(False, "IPTV guide", "%r" % exc)
 

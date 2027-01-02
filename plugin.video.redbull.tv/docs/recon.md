@@ -84,7 +84,8 @@ The identifier step carries a Cloudflare Turnstile captcha (`auth0_v2`):
 from GitHub's runners Red Bull always demands it; from a home connection it
 did not. Kodi cannot show it, so the add-on then offers the other way: the
 Android TV app's activation code (`account.redbull.com/api/v1/activation/
-new-token` -> code + QR, `/poll/<uuid>` until claimed on a phone). The
+new-token` -> code + QR, `/poll/<uuid>` until claimed on a phone: the answer
+then holds the tokens; its `claimed` field is not the signal). The
 device-code and password grants are not enabled for the web client.
 
 **Data services** take the id_token, bare, in `Authorization`; the user id is
@@ -98,7 +99,10 @@ its `sub`:
 | `GET bookmarks.redbull.com/bookmark/v3/rbtv/users/<sub>[/<id>]` | playhead (ms), percentage, isComplete |
 | `wss://bookmarks.redbull.com/ws/bookmark/save?namespace=rbtv&uid=<sub>&token=<id_token>` | progress: `{productId, userId, playhead, duration, version: "v1.0"}` (ms), sent by the web player every 5 s; the add-on every 30 s and on stop |
 
-## The 24/7 schedule is gone (2026-12-03)
+## The 24/7 schedule was gone (2026-12-03 to 2027-01-02)
+
+Back on 2027-01-02: `v3/epg?complete=true` lists World of Red Bull's
+programmes again (53). What follows is how it was without.
 
 `v3/epg` (and `?complete=`, `epg/linear-borb`) answers 404. The website's own
 config names `api_ids.epg_product = "epg"`; that product
@@ -108,3 +112,51 @@ channel card's `upnext` (`/upnext/v5.1/rbtv/en_US/us/<channel>`) answers an
 empty list. So Red Bull publishes no programme schedule any more. The
 add-on gives IPTV Manager all nine channels, each with one two-day block
 under its own name, and reads `v3/epg` again if it comes back.
+
+## Pages: the apps' catalogue (2027-01-02)
+
+The apps and redbull.tv build their pages from `tv-api.redbull.com` (no
+token); the `v3` API serves the same ids with fewer rows, or none:
+
+| | |
+|---|---|
+| `GET /products/v5.3/rbtv/en_US/<country>/<id>` | a page: `collections` (ids only) |
+| `GET /collections/v5.3/rbtv/en_US/<country>/<id>?limit=&offset=` | a row: `label`, `meta.total`, `cards` (like `items`, with `media_resources`) |
+
+- The home page is the product `PN-discover` (`home_product` in redbull.tv's
+  config): 17 rows, where `v3/products/discover` has 11.
+- `list_type: reference` rows are the signed-in person's own (My list,
+  Continue watching): `request_data.url` says where they come from.
+- An event series had 12 rows here and 1 in v3; Premier Padel
+  (`tv-partner-channels`) 4 and 0. v3 still has an event's buttons.
+- Athletes (`person-profiles`) have pages here; v3 answers 404 "not active".
+- There is no `/v3/page` or `/v3/collections/builders` (404): `/page/<id>` is
+  redbull.tv's share link for a page.
+
+## The 8.x app's addresses (2027-01-02)
+
+The add-on asks the catalogue first and the `v3` API when that fails:
+
+| | |
+|---|---|
+| menus, lists, seasons | `tv-api.redbull.com` products and collections `v5.3` (same titles as v3) |
+| a page's buttons | `GET /products/dynamic/v5.2/rbtv/en_US/<country>/<id>`: `links` (the `v5.3` page has none) |
+| search | `GET /search/v5.1/rbtv/en_US/<country>/<kind>?q=&offset=`; kind: `top_results`, `videos`, `films`, `shows`, `events`, `talents` (athletes). 15 an answer whatever `limit` says, 45 in all |
+| the 24/7 channels | the row of `products/v5.3/.../epg`, then redbull.tv's page, then the built-in list |
+
+- A card has no `status`: its `badges` (`upcoming`, `time_tba`, `on_now`,
+  `replay_available`, `past_event`, `canceled`) and `start_time` say it.
+  No live event was on to see its badge; `on_now` is what the 24/7 channels have.
+- A card's `playable` is right where v3's search is not: replays v3 calls
+  unplayable play.
+- Cards have no `maturity` (age rating).
+- My List is not on `tv-api.redbull.com`: `/actions/<v3, v5.1, v5.3>/...`
+  answers 404 like any made-up address. It stays on `actions-service`.
+- Device and QR Code ask `login.redbull.com/oauth/device/code` (RFC 8628)
+  with the 8.x app's public client (found by the owner; redbull.com's own is
+  refused, 403 `unauthorized_client`), no `audience`. The page is
+  `login.redbull.com/activate`: confirm the code, then the usual login with
+  any captcha, Google or Apple. Turned down: 403 `access_denied`.
+- A login is renewed with the client it was made with (`aud` of the id_token).
+- The older activation code is the fallback; its page is broken
+  (`uim.redbull.com` is gone).
