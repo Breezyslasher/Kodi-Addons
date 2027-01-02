@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2027.1.1" provider-name="Breezyslasher">
+<addon id="plugin.video.shoutfactorytv" name="Shout! TV" version="2027.1.2" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
 		<import addon="inputstream.adaptive" version="20.0.0"/>
+		<import addon="script.module.inputstreamhelper" version="0.5.10" optional="true"/>
 	</requires>
 	<extension point="xbmc.python.pluginsource" library="default.py">
 		<provides>video</provides>
@@ -12,7 +13,7 @@
 		<summary lang="en_GB">Shout! TV (formerly Shout! Factory TV): cult films, classic TV and live channels (unofficial)</summary>
 		<description lang="en_GB">Browse and play Shout! TV's catalogue -- films and TV shows by row and genre, shows by season, and its live channels, also in Kodi's TV guide through IPTV Manager. Streams are clear HLS through InputStream Adaptive, with subtitles; no DRM module is needed.
 
-Shout! TV's free, ad-supported tier needs a free account: enter its email and password in the add-on settings (sign up at watch.shout-tv.com). A paid account works too.
+Shout! TV's free, ad-supported tier needs a free account: choose Sign in and use a code on your phone, or its email and password (sign up at watch.shout-tv.com). A paid account works too.
 
 This add-on uses Shout! TV's undocumented web API and may need updating when the service changes.</description>
 		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Shout! Studios or Endeavor Streaming.</disclaimer>
@@ -25,6 +26,17 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.2
+- One Sign in setting: with a code you enter at watch.shout-tv.com/tv-login
+  on a phone or computer (no password kept in Kodi), or email and password
+- The sign-in is renewed in time (Shout! TV's passes last 10 minutes)
+- Browse all: the whole catalogue A-Z or newest first, and film collections
+- Shout! TV's own favourites: films and episodes, and channels (shown first)
+- Popular and Upcoming, when Shout! TV has anything in them
+- A locked title says which plan it needs; settings: Show my plan
+- Paid titles with copy protection (Widevine) can play; not seen in use yet
+- Playback tries Shout! TV's newer service when the older one fails
+
 2027.1.1
 - Kodi's log no longer gets the path of another playing video, which can hold
   a network share's password
@@ -41,25 +53,6 @@ This add-on uses Shout! TV's undocumented web API and may need updating when the
 2026.12.20
 - A deleted list stays hidden until Shout! TV drops it (once it took
   over 14 hours), and the delete is sent again meanwhile
-
-2026.12.18.1
-- A deleted list stays hidden for up to 30 minutes (Shout! TV can take
-  longer than a minute and a half to drop it)
-
-2026.12.18
-- A deleted list no longer comes back in My List right after "List deleted"
-  (Shout! TV keeps listing it for minutes)
-
-2026.12.3 - Fixes
-- Progress is reported only for the title that is playing: starting one
-  title while another still played could post the first one's position as
-  the second one's.
-- One resume question: when Kodi asks "Resume from", its answer is used
-  and the add-on does not ask again.
-- IPTV Manager refreshes no longer fail noisily when no account is set or
-  the service is down.
-- Signing out forgets which account owns the lists, so another account's
-  lists can be deleted after switching.
 		</news>
 	</extension>
 </addon>
