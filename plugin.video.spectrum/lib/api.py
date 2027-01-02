@@ -761,10 +761,14 @@ class SpectrumTV(object):
         def one(uri):
             try:
                 return read(uri)
-            except ApiError:
+            except ApiError as exc:
+                self.log("a title's page: %s" % exc)
                 return None
         with ThreadPoolExecutor(6) as pool:
-            return [t for t in pool.map(one, uris) if t]
+            found = [t for t in pool.map(one, uris) if t]
+        if len(found) < len(uris):
+            self.log("%d of %d titles left out: no page, or nothing to play" % (len(uris) - len(found), len(uris)))
+        return found
 
     def continue_watching(self):
         return self._pages(["/nns/V1/event/providerassetid/" + quote(a, safe="") for a in self.positions()], self.movie)
