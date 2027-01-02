@@ -78,3 +78,32 @@ sharing it.
 - Does the licence server want a per-play token from D? (F/G)
 - Any device-registration or concurrent-stream call? Look in the sign-in and
   play HARs.
+
+## Account details
+
+From the website's own code (public JS, 2027-01-02); no signed-in answer has
+been captured, so the add-on treats every field as optional.
+
+- `GET User` → `userSubscriptionType`: `Subscription` or `Affiliate`. The site
+  asks for the next call only for `Subscription`.
+- `GET StoreUser/AccountDetails` (session token; 401 "Session token is
+  required" without one) → `storeSubscriptionState` (Receiptless, Pending,
+  Subscribed, Dunning, Paused, Expired, Cancelling, Suspended, Processing),
+  `subscriptionType` (Recurly and Stripe are billed by Starz; Google, Apple,
+  Roku, Affiliate...), `cancelledAt`, `resumeSubscriptionDate`,
+  `recurlySubDetails.isFreeTrial`, and `subscriptionInfo` /
+  `previousSubscriptionInfo`: `subscriptionName`, `price`,
+  `subscriptionExpiration`, `canceledAt`, `freeTrial` ("Yes"),
+  `purchasedThrough`, `linkToManageSubscription`.
+- It also holds `directBillingDetails.billingInfo` (card type, last four
+  digits): never read by the add-on.
+- `GET StoreUser/accountstate`: the site asks for it only in the Dunning state;
+  not used.
+
+## Signing in with a QR code
+
+Starz has no call for a QR picture (`Activate/Code` answers only `code`,
+`redirectUrl`, `purchaseUrl`, `activationUrl`; checked 2027-01-02), so the
+add-on draws one (`lib/qr.py`). It holds `https://www.starz.com/activate/<code>`,
+the website's own route: it redirects to `/us/en/login/activate?activateCode=`
+and opens the sign-in page with the code kept.

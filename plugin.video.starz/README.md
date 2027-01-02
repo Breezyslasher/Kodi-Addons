@@ -56,6 +56,9 @@ calls and opens an issue when one changes.
   title stays listed; playing one above the profile's limits asks for the
   PIN, which Kodi then remembers until it restarts.
 - Not in Kodi: changing your email, password or PIN (use starz.com)
+- **Account and subscription** (Settings → Account): your plan, its status, price,
+  renewal or end date, who bills it and how many of Starz's 6 devices are used.
+  Read only; card details are never read
 - **Manage devices** (Settings → Account): log out other devices. Starz allows 6; at the limit,
   playback offers to log one out and tries again.
 - Sign out: ends the session on Starz and removes this Kodi from your Starz
@@ -65,12 +68,14 @@ calls and opens an issue when one changes.
 
 Settings → Account → Sign in, or *Sign in* in the add-on's main menu, offers:
 
-- **Email and password.** Kodi links itself the way starz.com/activate does,
+- **Email / Password.** Kodi links itself the way starz.com/activate does,
   which needs no captcha.
-- **Activation code.** Kodi shows a 4-character code; enter it at
-  starz.com/activate on a phone or computer. Use this if your Starz account
-  signs in with **Google or Apple**: sign in on the website the usual way,
-  then enter the code.
+- **Device Code.** Kodi shows a 4-character code; enter it at
+  starz.com/activate on a phone or computer.
+- **QR Code.** Scan it with a phone: Starz's sign-in page opens with the code
+  already filled in.
+
+Use a code or the QR if your Starz account signs in with **Google or Apple**.
 
 TV-provider (cable/satellite) sign-in is not supported: the Starz website
 code captured so far has no TV-provider flow, only Google and Apple sign-in
