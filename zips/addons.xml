@@ -5188,7 +5188,7 @@ Known gaps: the service is ad-supported and its web player requests ads separate
 		</assets>
 	</extension>
 </addon>
-<addon id="plugin.video.aswim" name="Adult Swim" version="2027.1.2" provider-name="Breezyslasher">
+<addon id="plugin.video.aswim" name="Adult Swim" version="2027.1.3" provider-name="Breezyslasher">
 	<requires>
 		<import addon="xbmc.python" version="3.0.1"/>
 		<import addon="script.module.requests" version="2.31.0"/>
@@ -5214,6 +5214,14 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 			<fanart>resources/fanart.jpg</fanart>
 		</assets>
 		<news>
+2027.1.3
+- Clips: over 4,000 free clips by show, on the main menu and in each show
+- Recently added, and Leaving soon with the day an episode goes
+- Shows the website's own list leaves out, such as Last Stream on the Left
+- Some 340 free videos that would not play now do
+- Free videos have a second source for when the first one fails
+- Captions for many episodes and clips, and a description for each show
+
 2027.1.2
 - TV provider tokens and sign-in codes stay out of the log
 - The Test connection play no longer clears the resume point of the title it plays
@@ -5237,11 +5245,34 @@ This add-on uses Adult Swim's undocumented website API and may need updating whe
 2026.12.29.1
 - Settings: Test connection checks that the add-on works here and shows a
   report for bug reports (no private data)
-
-2026.12.29
-- An episode Adult Swim still lists but has removed says it is no longer
-  available, instead of a generic error
 		</news>
+	</extension>
+</addon>
+<addon id="plugin.video.aswim" name="Adult Swim" version="2027.1.2" provider-name="Breezyslasher">
+	<requires>
+		<import addon="xbmc.python" version="3.0.1"/>
+		<import addon="script.module.requests" version="2.31.0"/>
+		<import addon="inputstream.adaptive" version="20.0.0"/>
+	</requires>
+	<extension point="xbmc.python.pluginsource" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Free Adult Swim episodes and the 24/7 live streams (unofficial)</summary>
+		<description lang="en_GB">Browse Adult Swim's shows and play the episodes it offers free on adultswim.com, plus its 24/7 live marathon streams (Rick and Morty, Aqua Teen Hunger Force, The Venture Bros., Robot Chicken, Samurai Jack and more). Streams are AES-128 HLS through InputStream Adaptive; no DRM module is needed.
+
+Without an account the free episodes are listed. Sign in with your TV provider (YouTube TV, DIRECTV, Xfinity, Spectrum and about 400 more) from the main menu to unlock the rest: Kodi shows a QR code, you scan it with your phone and sign in there, so no password is typed into Kodi. Adult Swim's site is US-only.
+
+This add-on uses Adult Swim's undocumented website API and may need updating when the site changes.</description>
+		<disclaimer lang="en_GB">Unofficial. Not affiliated with or endorsed by Adult Swim or Warner Bros. Discovery.</disclaimer>
+		<language>en</language>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<source>https://github.com/Breezyslasher/Kodi-Addons</source>
+		<assets>
+			<icon>resources/icon.png</icon>
+			<fanart>resources/fanart.jpg</fanart>
+		</assets>
 	</extension>
 </addon>
 <addon id="plugin.video.aswim" name="Adult Swim" version="2027.1.1.1" provider-name="Breezyslasher">
