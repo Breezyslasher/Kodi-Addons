@@ -7,7 +7,7 @@ import platform
 import xbmc
 import xbmcaddon
 
-from lib.api import ApiError
+from lib.api import ApiError, NoAnswer
 
 
 def version_of(addon_id):
@@ -57,7 +57,9 @@ def run(on_step, api):
     def stream(chans):
         opened = api.live_stream(chans[0]["id"])
         try:
-            r = api.s.get(opened["manifest_url"], timeout=20)
+            if api.stop():
+                raise NoAnswer("Kodi is closing")
+            r = api.s.get(opened["manifest_url"], timeout=api.timeout)
             if not r.ok or b"<MPD" not in r.content:
                 raise ApiError("manifest: HTTP %d" % r.status_code)
         finally:

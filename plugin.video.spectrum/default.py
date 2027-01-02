@@ -14,7 +14,7 @@ import xbmcplugin
 
 from lib import kodiutils as ku
 from lib.api import (ApiError, AuthError, NeedsHomeNetwork, NotEntitled, NotHere,
-                     ORIGINALS, RECORDING, SpectrumTV, TooManyStreams)
+                     ORIGINALS, RECORDING, SpectrumTV, TIMEOUT, TooManyStreams)
 
 BASE = sys.argv[0]
 HANDLE = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].lstrip("-").isdigit() else -1
@@ -22,6 +22,8 @@ SIGNIN = "signin.json"               # the tokens; readable by this user only
 RECENTS = "recents.json"             # the last channels played, newest first (local)
 RECENTS_MAX = 20
 DVR = "dvr.json"                     # whether the plan has Cloud DVR, asked once a day
+REGION = "region.json"               # the account's area, asked once a day
+QUICK = 5                            # seconds for sign-in and Test connection: Kodi's exit waits for them
 PLAYING = "spectrum.playing"         # home window property the service reads
 L = ku.localize
 
@@ -42,10 +44,11 @@ def recents_add(channel_id):
     ku.write_json(RECENTS, ids[:RECENTS_MAX])
 
 
-def get_api():
+def get_api(timeout=TIMEOUT):
     return SpectrumTV(ku.read_json(SIGNIN, {}) or {}, save=lambda s: ku.write_json(SIGNIN, s),
                       load=lambda: ku.read_json(SIGNIN, {}) or {}, log=ku.log,
-                      stop=xbmc.Monitor().abortRequested)
+                      stop=xbmc.Monitor().abortRequested, timeout=timeout,
+                      load_region=lambda: ku.read_json(REGION, {}), save_region=lambda r: ku.write_json(REGION, r))
 
 
 def end(content="videos", cache=True):
@@ -557,30 +560,31 @@ def sign_in():
 
 
 def sign_in_password():
-    user = ku.input_text(L(30046))
+    user = ku.input_text(L(30103))
     if not user or not user.strip():
         return False
     password = ku.input_text(L(30047), hidden=True)
     if not password:
         return False
     try:
-        get_api().password_sign_in(user.strip(), password)
+        get_api(QUICK).password_sign_in(user.strip(), password)
     except AuthError as exc:
         ku.log_error("password sign-in refused: %s" % exc)
         ku.ok_dialog(L(30048))
         return False
     except ApiError as exc:
         ku.log_error("password sign-in: %s" % exc)
-        ku.ok_dialog(L(30026))
+        if not xbmc.Monitor().abortRequested():     # an open window would hold up the exit
+            ku.ok_dialog(L(30026))
         return False
     return True
 
 
 def sign_in_auto():
     """Ask Spectrum for the no-password in-home sign-in. It works on the
-    account's own Spectrum line, reached directly or routed there over a VPN."""
+    account's own Spectrum line."""
     try:
-        get_api().auto_sign_in()
+        get_api(QUICK).auto_sign_in()
     except NeedsHomeNetwork as exc:
         ku.log_error("auto sign-in needs the home network: %s" % exc)
         ku.ok_dialog(L(30044))
@@ -591,7 +595,8 @@ def sign_in_auto():
         return False
     except ApiError as exc:
         ku.log_error("auto sign-in: %s" % exc)
-        ku.ok_dialog(L(30026))
+        if not xbmc.Monitor().abortRequested():
+            ku.ok_dialog(L(30026))
         return False
     return True
 
@@ -600,6 +605,7 @@ def sign_out(api):
     if api.signed_in:
         api.sign_out()
     ku.delete_file(SIGNIN)
+    ku.delete_file(REGION)
     ku.set_setting("account", "")
     ku.notify(L(30035))
     xbmc.executebuiltin("Container.Refresh")
@@ -695,7 +701,7 @@ def router(paramstring):
         elif action == "sign_out":
             sign_out(api)
         elif action == "test_connection":
-            test_connection(api)
+            test_connection(get_api(QUICK))
     except Exception as exc:  # noqa: BLE001  say it, don't crash Kodi
         ku.log_error("%s failed: %r" % (action, exc))
         if isinstance(exc, AuthError):

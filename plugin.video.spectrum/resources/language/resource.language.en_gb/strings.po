@@ -78,7 +78,7 @@ msgctxt "#30042"
 msgid "Automatic (on your Spectrum internet at home)"
 msgstr ""
 
-msgctxt "#30046"
+msgctxt "#30103"
 msgid "Spectrum username or email"
 msgstr ""
 
@@ -91,11 +91,11 @@ msgid "Spectrum did not accept that username or password."
 msgstr ""
 
 msgctxt "#30044"
-msgid "Automatic sign-in needs your Spectrum home internet. At home it just works; away from home, connect Kodi to your home network with a VPN (such as Tailscale) first, then sign in again."
+msgid "Automatic sign-in needs your Spectrum home internet. Away from home, sign in with your username and password."
 msgstr ""
 
 msgctxt "#30045"
-msgid "Automatic sign-in did not work here. Connect Kodi to your Spectrum internet at home, or sign in with a computer."
+msgid "Automatic sign-in did not work here. Sign in with your username and password."
 msgstr ""
 
 msgctxt "#30050"
