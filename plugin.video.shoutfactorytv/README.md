@@ -40,14 +40,15 @@ This version is rebuilt on the API the new web app uses. Its version
 ## Setup
 
 Shout! TV's free, ad-supported tier needs a free account: sign up at
-watch.shout-tv.com, then enter the email and password in the add-on
-settings. A paid account works too.
+watch.shout-tv.com, then open the add-on and sign in
+with a code (enter it at watch.shout-tv.com/tv-login on a phone or computer) or
+with the email and password. A paid account works too.
 
 ## Settings
 
 | Setting | Default | What it does |
 |---|---|---|
-| Email / Password | | Your Shout! TV account |
+| Sign in | | With a code (no password is kept) or with email and password |
 | Play through InputStream Adaptive | on | Off plays the HLS with Kodi's own player |
 | Autoplay the next episode | on | Queues the next episode when one starts |
 | Sync watch progress to Shout! TV | on | Reports your position while playing |

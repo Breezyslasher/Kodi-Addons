@@ -368,6 +368,160 @@ if live_hits:
 pu, _ = first(hits, True, "#32100")
 if pu:
     step("  search page 2", q(pu))
+# Browse all: every kind, sorted, paged; a collection opens
+step("Browse all", "action=browse_menu")
+for kind, sort in (("VOD", "title"), ("VOD", ""), ("SERIES", "title"), ("SERIES", ""), ("PLAYLIST", "title")):
+    res = step("  browse %s %s" % (kind, sort or "newest"), "action=browse&kind=%s&sort=%s" % (kind, sort))
+    want = {"VOD": "action=play&", "SERIES": "action=series", "PLAYLIST": "action=playlist"}[kind]
+    if not all(want in u or "action=browse" in u for u, li, f in res):
+        print("FAIL  browse %s returned other types" % kind)
+        failures.append("browse " + kind)
+    if kind == "VOD" and sort:
+        nu, _ = first(res, True, "#32100")
+        page2 = step("  browse page 2", q(nu)) if nu else []
+        if not page2 or page2[0][0] == res[0][0]:
+            print("FAIL  browse: no second page")
+            failures.append("browse page 2")
+    if kind == "PLAYLIST" and res:
+        step("    collection " + res[0][1].label[:22], q(res[0][0]))
+step("Popular (often empty)", "action=popular", want_items=False)
+step("Upcoming (often empty)", "action=upcoming", want_items=False)
+
+
+def until(ask, want, tries=8):
+    """ask() == want, within a few seconds: favourites show a change late."""
+    import time
+    for _ in range(tries):
+        if ask() == want:
+            return True
+        time.sleep(2)
+    return False
+
+
+def check(name, ok):
+    print("%s  %s" % ("OK  " if ok else "FAIL", name))
+    if not ok:
+        failures.append(name)
+
+
+# Favourites: added, listed, removed; left as they were found.
+api_ = default.get_api()
+fav_id = next((urllib.parse.parse_qs(q(u))["id"][0] for u, li, f in films if "action=play&" in u), None)
+if fav_id:
+    there = lambda: fav_id in [str(i.get("id")) for i in api_.favourites()[0]]  # noqa: E731
+    before = there()
+    run("action=fav_set&id=%s&on=1" % fav_id)
+    check("favourite film added", until(there, True))
+    step("  Favourites", "action=favourites")
+    run("action=fav_set&id=%s&on=0" % fav_id)
+    check("favourite film removed", until(there, False))
+    if before:
+        api_.set_favourite(fav_id, True)
+chans = api_.channels()
+if chans:
+    ch = chans[-1]
+    marked = lambda: bool(api_._get("/api/v4/event/%s" % ch["id"]).get("favouriteChannel"))  # noqa: E731
+    before = marked()
+    run("action=fav_channel&id=%s&on=1" % ch["channel"])
+    check("favourite channel added", until(marked, True))
+    run("action=fav_channel&id=%s&on=0" % ch["channel"])
+    check("favourite channel removed", until(marked, False))
+    if before:
+        api_.set_favourite_channel(ch["channel"], True)
+
+
+# The newer playback route, used when the older one fails.
+def _down(*a):
+    raise default.ApiError("test: v4 down")
+
+
+older = default.ShoutTV._playback
+default.ShoutTV._playback = _down
+if fav_id:
+    check_play("film through v5", "action=play&id=%s" % fav_id)
+if chans:
+    check_play("channel through v5", "action=play_live&id=%s" % chans[0]["id"])
+default.ShoutTV._playback = older
+
+# A paid title with Widevine only (made up: none was found in the catalogue).
+LOCKED = {"url": "https://x.example/a.mpd", "drm": {"url": "https://lic.example/wv", "jwtToken": "a.b c"}}
+default.ShoutTV._playback = lambda self, path: ({"title": "t", "accessLevel": "GRANTED"}, {"hls": [], "dash": [LOCKED]})
+res = run("action=play&id=1")
+key = res["li"].props.get("inputstream.adaptive.license_key", "") if res.get("resolved") else ""
+check("Widevine title set up", key.startswith("https://lic.example/wv|Authorization=Bearer%20a.b%20c&X-DRM-INFO=")
+      and key.endswith("|R{SSM}|"))
+
+
+def _denied(*a):
+    raise default.NotEntitled({"accessLevel": "DENIED", "licences": [{"name": "Monthly Subscription"}]})
+
+
+default.ShoutTV._playback = _denied
+run("action=play&id=1")
+check("locked title names its plan", "Monthly Subscription" in LOG[-1] and not RESULT.get("resolved"))
+default.ShoutTV._playback = older
+
+# Sign in with a code, as a device with no email or password: the test account
+# approves the code the way the website does.
+from unittest import mock  # noqa: E402
+
+
+class Progress(object):
+    def __init__(self):
+        self.left = 50                 # updates, half a second each: then give up
+
+    def create(self, heading, text=""):
+        code = re.search(r"\b(\d{6})\b", text)
+        if code and APPROVE:
+            base = default.ShoutTV.login.__globals__["BASE"]
+            session = api_._send("POST", "/api/v3/token/alt/pin/%s/session" % code.group(1), base=base)
+            bound = api_._send("POST", "/api/v3/token/alt/pin/session/%s" % session["id"],
+                               {"refreshToken": api_.state["refresh"], "journey": "SIGN_IN"}, base=base)
+            print("      code approved; answer has %s" % sorted(bound))
+
+    def update(self, *a):
+        import time
+        time.sleep(0.5)
+        self.left -= 1
+
+    def iscanceled(self):
+        return not APPROVE or self.left < 0
+
+    def close(self):
+        pass
+
+
+g.DialogProgress, APPROVE = Progress, True
+tv = default.ShoutTV(state={})
+code = tv.request_code()
+check("a code not entered yet: not signed in", tv.redeem_code(code) is False and not tv.signed_in())
+kept = {k: SETTINGS[k] for k in ("email", "password")}
+with mock.patch.object(default, "save_state"):
+    try:
+        by_pass = default.ShoutTV(state={})
+        # Refused here, not by Shout! TV: wrong tries could lock the test account
+        with mock.patch.object(default.ShoutTV, "login", side_effect=default.BadLogin("refused")):
+            INPUTS[:] = [kept["email"], "wrong"]
+            check("wrong password: refused, the settings left alone",
+                  default.password_login(by_pass) is False and not by_pass.signed_in()
+                  and SETTINGS["password"] == kept["password"])
+        INPUTS[:] = [kept["email"], kept["password"]]
+        check("signed in with email and password", default.password_login(by_pass) and len(by_pass.home()) > 3)
+        check("signed in with a code", default.sign_in(tv) and tv.signed_in() and tv.has_account())
+        check("  no password kept in the settings", not SETTINGS["email"] and not SETTINGS["password"])
+        check("  pages open without a password", len(tv.home()) > 3)
+        tv.state["token_at"] = 0
+        tv.ensure_login()              # Shout! TV refuses to renew a new token: it is kept
+        check("  a renewal asked too early keeps the sign-in", tv.state.get("by_code") and len(tv.home()) > 3)
+    except (default.ApiError, requests.RequestException) as exc:
+        check("signed in with a code: %s" % scrub(exc)[:150], False)
+    SETTINGS.update(kept)
+    APPROVE = False
+    check("cancelled: stays signed out", default.code_login(default.ShoutTV(state={})) is False)
+
+run("action=plan")
+check("Show my plan", "plan" in LOG[-1] and "not responding" not in LOG[-1])
+
 sm = step("search menu", "action=search_menu")
 for kind in ("vod", "series", "live"):
     res = step("  search %s 'night'" % kind, "action=search&q=night&kind=%s" % kind, want_items=(kind != "series"))
