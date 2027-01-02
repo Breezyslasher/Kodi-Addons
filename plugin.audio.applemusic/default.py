@@ -36,8 +36,12 @@ def url(**params):
 
 
 def art(attrs, size=600):
-    tmpl = ((attrs or {}).get("artwork") or {}).get("url") or ""
-    return tmpl.replace("{w}", str(size)).replace("{h}", str(size)).replace("{f}", "jpg")
+    artwork = (attrs or {}).get("artwork") or {}
+    tmpl = artwork.get("url") or ""
+    # {c} is the crop, in pictures asked for with art[...:url]=c (the
+    # concerts hub's artists): left in, the address is a 404.
+    return (tmpl.replace("{w}", str(size)).replace("{h}", str(size)).replace("{f}", "jpg")
+            .replace("{c}", artwork.get("defaultCropCode") or "bb"))
 
 
 def folder(label, thumb="", menu=None, **params):
@@ -594,8 +598,10 @@ def artist(api, artist_id, section=None):
 CONCERTS_FILE = "concerts.json"
 
 
-def info_item(label, plot=""):
+def info_item(label, plot="", thumb=""):
     li = xbmcgui.ListItem(label)
+    if thumb:
+        li.setArt({"thumb": thumb, "icon": thumb, "fanart": thumb})
     if plot:
         li.getMusicInfoTag().setComment(plot)
     li.setProperty("IsPlayable", "false")
@@ -726,13 +732,15 @@ def concert_page(api, concert_id):
         return end()
     a = res.get("attributes") or {}
     venue, _, address = concert_venue(res)
-    info_item(concert_when(a), a.get("name") or "")
+    artists = concert_artists(res)
+    thumb = art((artists[0].get("attributes") or {}) if artists else {})
+    info_item(concert_when(a), a.get("name") or "", thumb)
     if venue:
-        info_item("Venue: %s" % venue, address)
-    add_any(concert_artists(res))
+        info_item("Venue: %s" % venue, address, thumb)
+    add_any(artists)
     sellers = [t.get("vendor") for t in (a.get("tickets") or []) if t.get("vendor")]
     if sellers:
-        info_item("Tickets: %s" % ", ".join(sellers), a.get("url") or "")
+        info_item("Tickets: %s" % ", ".join(sellers), a.get("url") or "", thumb)
     end()
 
 
